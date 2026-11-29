@@ -48,7 +48,7 @@ def test_saves_the_upload_limit(admin_browser: TestClient) -> None:
 
     assert (response.status_code, response.headers["location"]) == (303, "/admin/settings?saved=true")
     assert server_settings(admin_browser).current().max_image_upload_bytes == 50 * MIB
-    assert admin_browser.app.state.jobs.list_jobs(admin_browser.app.state.auth.list_users()[0]) == []
+    assert admin_browser.app.state.jobs.list_jobs() == []
     assert "The settings have been saved." in admin_browser.get(response.headers["location"]).text
 
 
@@ -63,7 +63,7 @@ def test_saves_the_video_upload_limit(admin_browser: TestClient) -> None:
 def test_a_new_path_template_starts_a_relayout_job(admin_browser: TestClient) -> None:
     response = save(admin_browser, path_template="{category}/{year}")
 
-    [job] = admin_browser.app.state.jobs.list_jobs(admin_browser.app.state.auth.list_users()[0])
+    [job] = admin_browser.app.state.jobs.list_jobs()
     assert job.kind == "relayout"
     assert response.headers["location"] == f"/admin/settings?saved=true&relayout_job={job.id}"
     page = admin_browser.get(response.headers["location"]).text

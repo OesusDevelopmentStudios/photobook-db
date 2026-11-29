@@ -15,7 +15,6 @@ from sqlalchemy import ColumnElement, delete, select, update
 
 from photobook_db.db import Database
 from photobook_db.db.models import Job
-from photobook_db.services.auth import Role, UserInfo
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
@@ -142,24 +141,18 @@ class JobsService:
         self._wake_up.set()
         return info
 
-    def get_job(self, job_id: int, user: UserInfo) -> JobInfo:
-        """A user sees only their own jobs; others are 404. Admins see all jobs."""
+    def get_job(self, job_id: int) -> JobInfo:
+        """Raises 404 not_found."""
         with self._database.session() as session:
             job = session.get(Job, job_id)
-            if job is None or (user.role != Role.ADMIN and job.created_by != user.id):
+            if job is None:
                 raise Problem(404, "not_found", "Job not found")
 
             return _job_info(job)
 
-    def list_jobs(self, user: UserInfo, status: JobStatus | None = None) -> list[JobInfo]:
+    def list_jobs(self) -> list[JobInfo]:
         """Newest first, at most LIST_LIMIT."""
         query = select(Job).order_by(Job.id.desc()).limit(LIST_LIMIT)
-        if user.role != Role.ADMIN:
-            query = query.where(Job.created_by == user.id)
-
-        if status is not None:
-            query = query.where(Job.status == status)
-
         with self._database.session() as session:
             return [_job_info(job) for job in session.scalars(query)]
 

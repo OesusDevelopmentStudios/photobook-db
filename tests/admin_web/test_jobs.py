@@ -36,10 +36,9 @@ def start_import(browser: TestClient, **fields: str):  # -> Response
 
 
 def finished(browser: TestClient, job_id: int) -> JobInfo:
-    admin = browser.app.state.auth.list_users()[0]
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        job = browser.app.state.jobs.get_job(job_id, admin)
+        job = browser.app.state.jobs.get_job(job_id)
         if job.status in (JobStatus.DONE, JobStatus.FAILED):
             return job
 
@@ -78,7 +77,7 @@ def test_rescan_finds_new_folders_and_keeps_what_was_entered(admin_browser: Test
     assert '<option value="camera">camera</option>' in response.text
     assert chosen_folder(response.text) == ["holiday"]
     assert ">summer</textarea>" in response.text and " checked>" in response.text
-    assert admin_browser.app.state.jobs.list_jobs(admin_browser.app.state.auth.list_users()[0]) == []
+    assert admin_browser.app.state.jobs.list_jobs() == []
 
 
 def test_import_page_has_a_tag_field_per_namespace(admin_browser: TestClient) -> None:
@@ -174,7 +173,7 @@ def test_import_that_cannot_start_shows_why(admin_browser: TestClient, fields: d
     assert response.status_code == 422
     assert message in response.text
     assert chosen_folder(response.text) == [fields["source_subdir"]] and " checked>" in response.text
-    assert admin_browser.app.state.jobs.list_jobs(admin_browser.app.state.auth.list_users()[0]) == []
+    assert admin_browser.app.state.jobs.list_jobs() == []
 
 
 # --- Progress

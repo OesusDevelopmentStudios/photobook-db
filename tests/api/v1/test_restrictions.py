@@ -106,7 +106,7 @@ def test_restricted_tags_are_never_suggested(client: TestClient, setup: Setup) -
 
 
 def test_lifting_a_restriction_applies_at_once(client: TestClient, setup: Setup) -> None:
-    client.patch(f"/api/v1/admin/users/{setup.restricted_user_id}", json={"restricted_tags": []}, headers=setup.admin)
+    client.app.state.access.set_restricted_terms(setup.restricted_user_id, [])
 
     assert setup.private_id in found(client, setup.restricted_user, {"apply_hidden_filters": False})[0]
 
@@ -198,16 +198,6 @@ def check_autocomplete_hides(client: TestClient, setup: Setup) -> None:
     assert "rating:private" not in [item["tag"] for item in response.json()["items"]]
 
 
-def expect_admins_only(method: str) -> Callable[[TestClient, Setup], None]:
-    def check(client: TestClient, setup: Setup) -> None:
-        body = {"new_tag": "rating:public"} if method == "PATCH" else None
-        response = client.request(method, "/api/v1/tags/rating/private", json=body, headers=setup.restricted_user)
-        assert response.status_code == 403
-        assert "rating:private" in tags_of(client, setup, setup.private_id)
-
-    return check
-
-
 def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
     for media_id in (setup.private_id, setup.safe_id):  # the private one first: for an admin, the cover
         client.patch(f"/api/v1/media/{media_id}", json={"add_tags": ["album:trip"]}, headers=setup.admin)
@@ -235,11 +225,6 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
     return check
 
 
-def check_creating_is_for_admins(client: TestClient, setup: Setup) -> None:
-    response = client.post("/api/v1/tags", json={"tag": "rating:public"}, headers=setup.restricted_user)
-    assert response.status_code == 403
-
-
 # Every route that reads or changes images, and how it must treat a restricted image. A new image route
 # must be added here; test_every_media_route_is_checked fails until it is.
 ACCESS_RULES = {
@@ -259,10 +244,7 @@ ACCESS_RULES = {
     ("POST", "/api/v1/media/{media_id}/stream"): expect_video_not_found("/api/v1/media/{media_id}/stream", "POST"),
     ("POST", "/api/v1/media/{media_id}/rotation"): expect_not_found("POST", "/api/v1/media/{media_id}/rotation"),
     ("GET", "/api/v1/tags"): check_autocomplete_hides,
-    ("POST", "/api/v1/tags"): check_creating_is_for_admins,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
-    ("PATCH", "/api/v1/tags/{namespace}/{name}"): expect_admins_only("PATCH"),
-    ("DELETE", "/api/v1/tags/{namespace}/{name}"): expect_admins_only("DELETE"),
 }
 
 

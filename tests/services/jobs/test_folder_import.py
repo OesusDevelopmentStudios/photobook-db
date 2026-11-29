@@ -50,7 +50,7 @@ class Server:
         job = self.folder_import.start(source_subdir, remove_originals, tags or [], self.admin.id)
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            job = self.jobs.get_job(job.id, self.admin)
+            job = self.jobs.get_job(job.id)
             if job.status in (JobStatus.DONE, JobStatus.FAILED):
                 return job
 
@@ -223,7 +223,7 @@ def test_folders_outside_the_import_folder_are_refused(
     problem = problem_of(lambda: server.folder_import.start(source_subdir, False, [], server.admin.id))
 
     assert (problem.status, problem.title) == (422, "Invalid folder")
-    assert server.jobs.list_jobs(server.admin) == []
+    assert server.jobs.list_jobs() == []
 
 
 @pytest.mark.parametrize("source_subdir", ["holiday", "trip/beach.jpg"])
@@ -255,10 +255,10 @@ def test_folder_removed_before_the_job_runs_fails_the_job(server: Server, trip: 
     server.jobs.start()
 
     deadline = time.monotonic() + 10
-    while server.jobs.get_job(job.id, server.admin).status != JobStatus.FAILED and time.monotonic() < deadline:
+    while server.jobs.get_job(job.id).status != JobStatus.FAILED and time.monotonic() < deadline:
         time.sleep(0.01)
 
-    assert server.jobs.get_job(job.id, server.admin).error == "Folder not found. The import folder has no 'trip/day 2'."
+    assert server.jobs.get_job(job.id).error == "Folder not found. The import folder has no 'trip/day 2'."
 
 
 # --- Folders to choose from

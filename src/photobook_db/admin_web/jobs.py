@@ -39,7 +39,7 @@ class TagField:
 
 @router.get("", response_class=HTMLResponse)
 def jobs_page(request: Request, session: AdminPage, removed: int | None = None) -> HTMLResponse:
-    jobs = request.app.state.jobs.list_jobs(session.user)
+    jobs = request.app.state.jobs.list_jobs()
     context = {
         "session": session,
         "jobs": jobs,
@@ -101,7 +101,7 @@ def start_import(
 @router.get("/{job_id}", response_class=HTMLResponse)
 def job_page(request: Request, session: AdminPage, job_id: int) -> HTMLResponse:
     try:
-        job: JobInfo = request.app.state.jobs.get_job(job_id, session.user)
+        job: JobInfo = request.app.state.jobs.get_job(job_id)
     except Problem:
         raise PageError(404, "This job does not exist.") from None
 

@@ -21,6 +21,6 @@ def overview(request: Request, session: AdminPage) -> HTMLResponse:
         "media_count": state.media.media_count(),
         "user_count": len(state.auth.list_users()),
         "settings": state.server_settings.current(),
-        "recent_jobs": state.jobs.list_jobs(session.user)[:RECENT_JOBS],
+        "recent_jobs": state.jobs.list_jobs()[:RECENT_JOBS],
     }
     return templates.TemplateResponse(request, "overview.html", context)

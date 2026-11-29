@@ -7,7 +7,6 @@ from photobook_db.services.jobs._folder_import import FolderImport
 from photobook_db.services.jobs._meta_tags import MetaTagging
 from photobook_db.services.jobs._relayout import Relayout
 from photobook_db.services.jobs._service import (
-    LIST_LIMIT,
     SUCCESSFUL_JOB_LIFETIME,
     JobContext,
     JobHandler,
@@ -19,7 +18,6 @@ from photobook_db.services.jobs._service import (
 )
 
 __all__ = [
-    "LIST_LIMIT",
     "SUCCESSFUL_JOB_LIFETIME",
     "FolderImport",
     "JobContext",

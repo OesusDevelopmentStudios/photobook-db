@@ -12,15 +12,12 @@ from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.auth import AuthService, Authentication, Role, StreamService, not_authenticated
 from photobook_db.services.media import MediaService, RotationService
 from photobook_db.services.importer import ImporterService
-from photobook_db.services.jobs import FolderImport, JobsService
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
-from photobook_db.services.server_settings import ServerSettings
 from photobook_db.services.storage import StorageService
-from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
 from photobook_db.utils.problems import Problem
 
@@ -36,10 +33,6 @@ def auth_service(request: Request) -> AuthService:
     return request.app.state.auth
 
 
-def tag_admin(request: Request) -> TagAdmin:
-    return request.app.state.tag_admin
-
-
 def tags_service(request: Request) -> TagsService:
     return request.app.state.tags
 
@@ -50,14 +43,6 @@ def media_service(request: Request) -> MediaService:
 
 def importer_service(request: Request) -> ImporterService:
     return request.app.state.importer
-
-
-def folder_import(request: Request) -> FolderImport:
-    return request.app.state.folder_import
-
-
-def jobs_service(request: Request) -> JobsService:
-    return request.app.state.jobs
 
 
 def preferences_service(request: Request) -> PreferencesService:
@@ -78,10 +63,6 @@ def same_machine(request: Request) -> SameMachine:
 
 def search_service(request: Request) -> SearchService:
     return request.app.state.search
-
-
-def server_settings(request: Request) -> ServerSettings:
-    return request.app.state.server_settings
 
 
 def storage_service(request: Request) -> StorageService:
@@ -149,18 +130,14 @@ def current_admin(authentication: Annotated[Authentication, Depends(current_auth
 AccessServiceDependency = Annotated[AccessService, Depends(access_service)]
 AuthServiceDependency = Annotated[AuthService, Depends(auth_service)]
 TagsServiceDependency = Annotated[TagsService, Depends(tags_service)]
-TagAdminDependency = Annotated[TagAdmin, Depends(tag_admin)]
 MediaServiceDependency = Annotated[MediaService, Depends(media_service)]
 ImporterServiceDependency = Annotated[ImporterService, Depends(importer_service)]
-JobsServiceDependency = Annotated[JobsService, Depends(jobs_service)]
-FolderImportDependency = Annotated[FolderImport, Depends(folder_import)]
 PreferencesServiceDependency = Annotated[PreferencesService, Depends(preferences_service)]
 PreviewsServiceDependency = Annotated[PreviewsService, Depends(previews_service)]
 RotationServiceDependency = Annotated[RotationService, Depends(rotation_service)]
 VideoProbeDependency = Annotated[VideoProbe, Depends(video_probe)]
 SameMachineDependency = Annotated[SameMachine, Depends(same_machine)]
 SearchServiceDependency = Annotated[SearchService, Depends(search_service)]
-ServerSettingsDependency = Annotated[ServerSettings, Depends(server_settings)]
 StorageServiceDependency = Annotated[StorageService, Depends(storage_service)]
 StreamServiceDependency = Annotated[StreamService, Depends(stream_service)]
 CurrentAuthentication = Annotated[Authentication, Depends(current_authentication)]

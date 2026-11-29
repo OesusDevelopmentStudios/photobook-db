@@ -74,7 +74,7 @@ class Library:
         assert job is not None
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            job = self.jobs.get_job(job.id, self.admin)
+            job = self.jobs.get_job(job.id)
             if job.status in (JobStatus.DONE, JobStatus.FAILED):
                 return job
 
