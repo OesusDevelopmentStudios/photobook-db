@@ -13,23 +13,55 @@ from pathlib import Path
 
 from PIL import Image
 
+from photobook_db.services.previews._layout import StoryboardLayout, storyboard_layout
+from photobook_db.services.previews._pictures import upright_image_fitting, webp, write_atomically
 from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.storyboard._layout import StoryboardLayout, storyboard_layout
 from photobook_db.utils.problems import Problem
 
-# Each frame is a seek of its own, so the time a storyboard takes depends on its frame count, not on the video's
-# length; a few at once are much faster on a server with a few cores.
+THUMBNAIL_SIZES = (256, 1024)  # longest side in pixels
+THUMBNAIL_QUALITY = 80
+POSTER_LATEST_MS = 10_000  # a video's poster frame is at most this far in
+# Each storyboard frame is a seek of its own, so the time a storyboard takes depends on its frame count, not on the
+# video's length; a few at once are much faster on a server with a few cores.
 FRAME_WORKERS = min(4, os.cpu_count() or 1)
 # A video FFmpeg reads only very slowly must not keep a request for long: frames not started by then are left out.
 DEADLINE_SECONDS = 120.0
-WEBP_QUALITY = 75
+STORYBOARD_QUALITY = 75
 
 
-class StoryboardService:
-    def __init__(self, storyboard_dir: Path, video_probe: VideoProbe) -> None:
-        self._storyboard_dir = storyboard_dir
+class PreviewsService:
+    def __init__(self, previews_dir: Path, video_probe: VideoProbe) -> None:
+        self._previews_dir = previews_dir
         self._video_probe = video_probe
-        self._locks = _LocksByKey()
+        self._storyboard_locks = _LocksByKey()
+
+    def thumbnail_path(self, sha256: str, size: int, revision: int = 0) -> Path:
+        """<size>/<first two hex digits>/<sha256>.webp, or <sha256>-<revision>.webp once the file changed: no
+        folder gets too many files."""
+        if size not in THUMBNAIL_SIZES:
+            raise ValueError(f"Thumbnail sizes are {THUMBNAIL_SIZES}, not {size}")
+
+        name = sha256 if revision == 0 else f"{sha256}-{revision}"
+        return self._previews_dir / str(size) / sha256[:2] / f"{name}.webp"
+
+    def create_thumbnails(
+        self, path: Path, sha256: str, revision: int = 0, video_duration_ms: int | None = None
+    ) -> None:
+        """Of the image, or of a video's poster frame (video_duration_ms is a video's duration; None for an image).
+        Decodes the whole picture, so damaged data is found here: raises 415 unsupported_media_type."""
+        largest = max(THUMBNAIL_SIZES)
+        if video_duration_ms is None:
+            picture = upright_image_fitting(path, largest)
+        else:
+            picture = upright_image_fitting(io.BytesIO(self._poster_frame(path, video_duration_ms)), largest)
+
+        for size in sorted(THUMBNAIL_SIZES, reverse=True):
+            picture.thumbnail((size, size))  # each smaller size from the previous one, not the original
+            write_atomically(self.thumbnail_path(sha256, size, revision), webp(picture, THUMBNAIL_QUALITY))
+
+    def delete_thumbnails(self, sha256: str, revision: int = 0) -> None:
+        for size in THUMBNAIL_SIZES:
+            self.thumbnail_path(sha256, size, revision).unlink(missing_ok=True)
 
     def storyboard(self, video_path: Path, sha256: str, duration_ms: int, width: int, height: int) -> StoryboardLayout:
         """The video's storyboard, made on the first call; width and height as the video is shown. Two calls for
@@ -38,7 +70,7 @@ class StoryboardService:
         if stored is not None:
             return stored
 
-        with self._locks.holding(sha256):
+        with self._storyboard_locks.holding(sha256):
             stored = self._stored_layout(sha256)  # made while this call waited
             if stored is not None:
                 return stored
@@ -48,14 +80,14 @@ class StoryboardService:
 
             layout = storyboard_layout(duration_ms, width, height)
             sprite = self._sprite(video_path, layout)
-            _write_atomically(self.sprite_path(sha256), _webp(sprite))
+            write_atomically(self.sprite_path(sha256), webp(sprite, STORYBOARD_QUALITY))
             # Written last: a layout on disk means its sprite is complete.
-            _write_atomically(self._layout_path(sha256), json.dumps(layout.to_json()).encode())
+            write_atomically(self._layout_path(sha256), json.dumps(layout.to_json()).encode())
             return layout
 
     def sprite_path(self, sha256: str) -> Path:
         """storyboard/<first two hex digits>/<sha256>.webp; it exists once storyboard() has returned."""
-        return self._storyboard_dir / sha256[:2] / f"{sha256}.webp"
+        return self._previews_dir / "storyboard" / sha256[:2] / f"{sha256}.webp"
 
     def _layout_path(self, sha256: str) -> Path:
         return self.sprite_path(sha256).with_suffix(".json")
@@ -67,6 +99,21 @@ class StoryboardService:
             return None  # not made yet, or damaged: made again
 
         return layout if self.sprite_path(sha256).exists() else None
+
+    def _poster_frame(self, path: Path, duration_ms: int) -> bytes:
+        """At a tenth of the video, at most 10 s in, past a black start or a fade; else its first picture."""
+        largest = max(THUMBNAIL_SIZES)
+        frame = self._video_probe.frame(path, min(duration_ms // 10, POSTER_LATEST_MS), largest)
+        frame = frame if frame is not None else self._video_probe.frame(path, 0, largest)
+        if frame is None:
+            raise Problem(
+                415,
+                "unsupported_media_type",
+                "The video cannot be decoded",
+                "FFmpeg reads the file but cannot decode its pictures.",
+            )
+
+        return frame
 
     def _sprite(self, video_path: Path, layout: StoryboardLayout) -> Image.Image:
         deadline = time.monotonic() + DEADLINE_SECONDS
@@ -112,20 +159,6 @@ def _gaps_filled(frames: list[Image.Image | None]) -> list[Image.Image]:
 
     # On a tie the earlier frame: it is what was on screen just before.
     return [made[min(made, key=lambda found: abs(found - index))] for index in range(len(frames))]
-
-
-def _webp(sprite: Image.Image) -> bytes:
-    buffer = io.BytesIO()
-    sprite.save(buffer, format="WEBP", quality=WEBP_QUALITY)
-    return buffer.getvalue()
-
-
-def _write_atomically(path: Path, content: bytes) -> None:
-    """Under another name first, so a crash never leaves half a file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".partial")
-    partial.write_bytes(content)
-    os.replace(partial, path)
 
 
 class _LocksByKey:

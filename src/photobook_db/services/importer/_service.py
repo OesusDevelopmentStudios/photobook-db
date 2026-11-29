@@ -19,10 +19,10 @@ from photobook_db.services.importer._inspection import (
 )
 from photobook_db.services.importer._meta_tags import meta_tags
 from photobook_db.services.video_probe import VideoProbe
+from photobook_db.services.previews import PreviewsService
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService, file_name
 from photobook_db.services.tags import TagName, TagsService
-from photobook_db.services.thumbnails import THUMBNAIL_SIZES, ThumbnailsService
 from photobook_db.utils.problems import Problem
 
 MIB = 1024 * 1024
@@ -33,7 +33,6 @@ UPLOAD_LIMIT_RANGE = (MIB, 10 * GIB)  # what an admin may set
 MAX_VIDEO_UPLOAD_BYTES_SETTING = "max_video_upload_bytes"
 DEFAULT_MAX_VIDEO_UPLOAD_BYTES = 4 * GIB
 VIDEO_UPLOAD_LIMIT_RANGE = (MIB, 64 * GIB)
-POSTER_LATEST_MS = 10_000  # a video's poster frame is at most this far in
 
 
 @dataclass(frozen=True)
@@ -62,7 +61,7 @@ class ImporterService:
         media: MediaService,
         tags: TagsService,
         storage: StorageService,
-        thumbnails: ThumbnailsService,
+        previews: PreviewsService,
         settings: SettingsService,
         video_probe: VideoProbe,
         now: Callable[[], datetime] = local_now,
@@ -70,7 +69,7 @@ class ImporterService:
         self._media = media
         self._tags = tags
         self._storage = storage
-        self._thumbnails = thumbnails
+        self._previews = previews
         self._settings = settings
         self._video_probe = video_probe
         self._now = now
@@ -118,7 +117,7 @@ class ImporterService:
         except Exception:
             self._storage.delete_library_file(stored_path)
             if self._media.find_id_by_sha256(sha256) is None:  # not another upload of the same file
-                self._thumbnails.delete_thumbnails(sha256)
+                self._previews.delete_thumbnails(sha256)
 
             raise
 
@@ -141,30 +140,6 @@ class ImporterService:
 
         # The checksum finds a source that changed while it was copied.
         return self.import_media(incoming, replace(metadata, client_sha256=sha256), user_id, restrictions)
-
-    def make_thumbnails(self, path: Path, sha256: str, revision: int = 0, video_duration_ms: int | None = None) -> None:
-        """The grid's thumbnails: of the image, or of a video's poster frame (video_duration_ms is a video's duration;
-        None for an image). Raises 415 if the picture cannot be decoded."""
-        if video_duration_ms is None:
-            self._thumbnails.create_thumbnails(path, sha256, revision)
-            return
-
-        frame = self._poster_frame(path, video_duration_ms)
-        if frame is None:
-            raise Problem(
-                415,
-                "unsupported_media_type",
-                "The video cannot be decoded",
-                "FFmpeg reads the file but cannot decode its pictures.",
-            )
-
-        self._thumbnails.create_thumbnails_from_frame(frame, sha256, revision)
-
-    def _poster_frame(self, path: Path, duration_ms: int) -> bytes | None:
-        """At a tenth of the video, at most 10 s in, past a black start or a fade; else its first picture."""
-        largest = max(THUMBNAIL_SIZES)
-        frame = self._video_probe.frame(path, min(duration_ms // 10, POSTER_LATEST_MS), largest)
-        return frame if frame is not None else self._video_probe.frame(path, 0, largest)
 
     def meta_tags_of(self, path: Path) -> list[TagName]:
         """Of a stored file, as an upload of it would get them. Raises 415 unsupported_media_type."""
@@ -207,10 +182,11 @@ class ImporterService:
             raise
 
         try:  # decodes the whole image, or a video's frame: finds damaged data
-            self.make_thumbnails(incoming, sha256, video_duration_ms=facts.video.duration_ms if facts.video else None)
+            duration_ms = facts.video.duration_ms if facts.video else None
+            self._previews.create_thumbnails(incoming, sha256, video_duration_ms=duration_ms)
         except Exception:
             incoming.unlink(missing_ok=True)
-            self._thumbnails.delete_thumbnails(sha256)
+            self._previews.delete_thumbnails(sha256)
             raise
 
         return sha256, tags, facts, taken_at

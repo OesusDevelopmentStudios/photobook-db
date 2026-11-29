@@ -26,7 +26,7 @@ from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
-from photobook_db.services.thumbnails import ThumbnailsService
+from photobook_db.services.previews import PreviewsService
 from photobook_db.utils.problems import Problem
 
 from ...tag_lists import user_tags
@@ -41,18 +41,18 @@ class Library:
     def __init__(self, database: Database, tmp_path: Path) -> None:
         self.database = database
         self.library_dir = tmp_path / "library"
-        self.thumbnails_dir = tmp_path / "thumbnails"
+        self.previews_dir = tmp_path / "thumbnails"
         self.settings = SettingsService(database)
         self.tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, self.settings, self.library_dir, self.tags.namespace_names)
-        self.thumbnails = ThumbnailsService(self.thumbnails_dir)
-        self.images = MediaService(database, self.tags, self.storage)
         self.video_probe = VideoProbe()
+        self.previews = PreviewsService(self.previews_dir, self.video_probe)
+        self.images = MediaService(database, self.tags, self.storage)
         self.importer = ImporterService(
             self.images,
             self.tags,
             self.storage,
-            self.thumbnails,
+            self.previews,
             self.settings,
             self.video_probe,
             now=lambda: IMPORT_TIME,
@@ -81,7 +81,7 @@ class Library:
     def assert_nothing_stored(self) -> None:
         assert self.library_files() == []
         assert list((self.library_dir / ".incoming").iterdir()) == []
-        assert not self.thumbnails_dir.exists() or not any(self.thumbnails_dir.rglob("*.webp"))
+        assert not self.previews_dir.exists() or not any(self.previews_dir.rglob("*.webp"))
         with self.database.session() as session:
             assert session.scalar(select(func.count()).select_from(MediaRow)) == 0
 
@@ -120,7 +120,7 @@ def test_stores_the_image_where_its_tags_and_date_say(library: Library) -> None:
     assert [str(tag) for tag in record.tags] == [  # with the file's meta tags, which the server adds
         "author:sample_artist", "category:photo", "general:summer", "meta:jpeg", "meta:low_res", "meta:still_image"
     ]
-    assert library.thumbnails.thumbnail_path(sha256, 256).exists()
+    assert library.previews.thumbnail_path(sha256, 256).exists()
 
 
 def test_records_who_imported_the_image(library: Library) -> None:
@@ -205,7 +205,7 @@ def test_refuses_a_duplicate_and_keeps_the_existing_image(library: Library) -> N
     assert problem.extra["existing_media_id"] == first.id
     assert not again.exists()
     assert library.library_files() == [first.storage_path]
-    assert library.thumbnails.thumbnail_path(first.sha256, 256).exists()
+    assert library.previews.thumbnail_path(first.sha256, 256).exists()
     assert user_tags(library.images.get_media(first.id).tags) == []
 
 

@@ -16,6 +16,7 @@ from photobook_db.db import DATABASE_FILE_NAME, open_database
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService
 from photobook_db.services.preferences import PreferencesService
+from photobook_db.services.previews import PreviewsService
 from photobook_db.services.rotation import RotationService
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
@@ -26,11 +27,9 @@ from photobook_db.services.importer import ImporterService
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
-from photobook_db.services.storyboard import StoryboardService
 from photobook_db.services.stream import StreamService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
-from photobook_db.services.thumbnails import ThumbnailsService
 from photobook_db.utils.access_log import hide_signatures_in_access_log
 from photobook_db.utils.problems import install_problem_handlers
 
@@ -70,17 +69,16 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.storage = StorageService(database, settings, config.library_dir, folder_namespaces)
         app.state.storage.finish_interrupted_moves()  # before any request can touch the files
         app.state.storage.clean_incoming()  # uploads a restart interrupted
-        app.state.thumbnails = ThumbnailsService(config.data_dir / "thumbnails")
-        app.state.storyboards = StoryboardService(config.data_dir / "thumbnails" / "storyboard", app.state.video_probe)
+        app.state.previews = PreviewsService(config.data_dir / "thumbnails", app.state.video_probe)
         app.state.streams = StreamService(settings)
         hide_signatures_in_access_log()  # after Uvicorn has set up its logging
         app.state.media = MediaService(database, app.state.tags, app.state.storage)
-        app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.thumbnails)
+        app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.previews)
         app.state.search = SearchService(database, app.state.tags.namespace_names)
         app.state.preferences = PreferencesService(database, app.state.tags.namespace_names)
         app.state.access = AccessService(database, app.state.tags.namespace_names)
         app.state.importer = ImporterService(
-            app.state.media, app.state.tags, app.state.storage, app.state.thumbnails, settings, app.state.video_probe
+            app.state.media, app.state.tags, app.state.storage, app.state.previews, settings, app.state.video_probe
         )
         app.state.jobs = JobsService(database)
         app.state.folder_import = FolderImport(app.state.jobs, app.state.importer, app.state.tags, config.import_dir)

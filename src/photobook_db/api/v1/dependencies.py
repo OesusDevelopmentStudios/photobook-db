@@ -14,17 +14,16 @@ from photobook_db.services.media import MediaService
 from photobook_db.services.importer import ImporterService
 from photobook_db.services.jobs import FolderImport, JobsService
 from photobook_db.services.preferences import PreferencesService
+from photobook_db.services.previews import PreviewsService
 from photobook_db.services.rotation import RotationService
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.server_settings import ServerSettings
 from photobook_db.services.storage import StorageService
-from photobook_db.services.storyboard import StoryboardService
 from photobook_db.services.stream import StreamService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
-from photobook_db.services.thumbnails import ThumbnailsService
 from photobook_db.utils.problems import Problem
 
 # auto_error=False: a missing token is answered with our own 401 problem, not FastAPI's error.
@@ -91,12 +90,8 @@ def storage_service(request: Request) -> StorageService:
     return request.app.state.storage
 
 
-def thumbnails_service(request: Request) -> ThumbnailsService:
-    return request.app.state.thumbnails
-
-
-def storyboard_service(request: Request) -> StoryboardService:
-    return request.app.state.storyboards
+def previews_service(request: Request) -> PreviewsService:
+    return request.app.state.previews
 
 
 def stream_service(request: Request) -> StreamService:
@@ -162,15 +157,14 @@ ImporterServiceDependency = Annotated[ImporterService, Depends(importer_service)
 JobsServiceDependency = Annotated[JobsService, Depends(jobs_service)]
 FolderImportDependency = Annotated[FolderImport, Depends(folder_import)]
 PreferencesServiceDependency = Annotated[PreferencesService, Depends(preferences_service)]
+PreviewsServiceDependency = Annotated[PreviewsService, Depends(previews_service)]
 RotationServiceDependency = Annotated[RotationService, Depends(rotation_service)]
 VideoProbeDependency = Annotated[VideoProbe, Depends(video_probe)]
 SameMachineDependency = Annotated[SameMachine, Depends(same_machine)]
 SearchServiceDependency = Annotated[SearchService, Depends(search_service)]
 ServerSettingsDependency = Annotated[ServerSettings, Depends(server_settings)]
 StorageServiceDependency = Annotated[StorageService, Depends(storage_service)]
-StoryboardServiceDependency = Annotated[StoryboardService, Depends(storyboard_service)]
 StreamServiceDependency = Annotated[StreamService, Depends(stream_service)]
-ThumbnailsServiceDependency = Annotated[ThumbnailsService, Depends(thumbnails_service)]
 CurrentAuthentication = Annotated[Authentication, Depends(current_authentication)]
 CurrentAdmin = Annotated[Authentication, Depends(current_admin)]
 CurrentRestrictions = Annotated[Restrictions, Depends(current_restrictions)]

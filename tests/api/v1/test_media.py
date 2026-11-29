@@ -308,12 +308,12 @@ def test_thumbnail_unchanged_since_last_time_is_304(
 
 
 def test_missing_thumbnail_is_made_again(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    client.app.state.thumbnails.delete_thumbnails(uploaded["sha256"])
+    client.app.state.previews.delete_thumbnails(uploaded["sha256"])
 
     response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", headers=headers)
 
     assert response.status_code == 200
-    assert client.app.state.thumbnails.thumbnail_path(uploaded["sha256"], 256).exists()
+    assert client.app.state.previews.thumbnail_path(uploaded["sha256"], 256).exists()
 
 
 # After the file changed, e.g. a saved rotation: new ETags, and thumbnails of their own
@@ -332,7 +332,7 @@ def test_a_new_revision_has_new_etags_and_thumbnails(
     assert image["revision"] == 1
     assert file.headers["etag"] == f'"{uploaded["sha256"]}-1"'
     assert thumbnail.headers["etag"] == f'"{uploaded["sha256"]}-1-256"'
-    assert client.app.state.thumbnails.thumbnail_path(uploaded["sha256"], 256, revision=1).exists()
+    assert client.app.state.previews.thumbnail_path(uploaded["sha256"], 256, revision=1).exists()
 
 
 # --- Turning images
@@ -367,7 +367,7 @@ def test_turns_a_jpeg_in_its_exif_orientation(client: TestClient, headers: dict[
 
 
 def test_makes_new_thumbnails_after_a_turn(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    thumbnails = client.app.state.thumbnails
+    thumbnails = client.app.state.previews
 
     rotate(client, headers, uploaded["id"], 90)
 

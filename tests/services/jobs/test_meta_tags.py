@@ -24,7 +24,7 @@ from photobook_db.services.jobs import JobInfo, JobKind, JobsService, JobStatus,
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
-from photobook_db.services.thumbnails import ThumbnailsService
+from photobook_db.services.previews import PreviewsService
 
 
 class Library:
@@ -35,7 +35,7 @@ class Library:
         self.storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
         self.images = MediaService(database, tags, self.storage)
         self.importer = ImporterService(
-            self.images, tags, self.storage, ThumbnailsService(tmp_path / "t"), settings, VideoProbe()
+            self.images, tags, self.storage, PreviewsService(tmp_path / "t", VideoProbe()), settings, VideoProbe()
         )
         self.jobs = JobsService(database)
         self.meta_tagging = MetaTagging(self.jobs, self.images, self.storage, self.importer)

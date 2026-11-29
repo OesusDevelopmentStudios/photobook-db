@@ -15,7 +15,7 @@ import pytest
 from PIL import Image
 
 from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.storyboard import StoryboardService, _service
+from photobook_db.services.previews import PreviewsService, _service
 from photobook_db.utils.problems import Problem
 
 SHA256 = "ab" * 32
@@ -56,8 +56,8 @@ class FakeProbe:
         return buffer.getvalue()
 
 
-def make_service(tmp_path: Path, probe: FakeProbe | VideoProbe) -> StoryboardService:
-    return StoryboardService(tmp_path / "storyboard", probe)  # type: ignore[arg-type]
+def make_service(tmp_path: Path, probe: FakeProbe | VideoProbe) -> PreviewsService:
+    return PreviewsService(tmp_path, probe)  # type: ignore[arg-type]
 
 
 def refused(action: Callable[[], object]) -> Problem:
@@ -66,7 +66,7 @@ def refused(action: Callable[[], object]) -> Problem:
     return raised.value
 
 
-def frame_colours(service: StoryboardService, frame_count: int, columns: int = 10) -> list[tuple[int, int, int]]:
+def frame_colours(service: PreviewsService, frame_count: int, columns: int = 10) -> list[tuple[int, int, int]]:
     """The colour in the middle of each frame of the stored sprite."""
     with Image.open(service.sprite_path(SHA256)) as sprite:
         rgb = sprite.convert("RGB")

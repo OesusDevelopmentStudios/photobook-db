@@ -22,7 +22,7 @@ from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagName, TagsService
-from photobook_db.services.thumbnails import ThumbnailsService
+from photobook_db.services.previews import PreviewsService
 from photobook_db.utils.problems import Problem
 
 from ...tag_lists import user_tags
@@ -35,7 +35,7 @@ class Library:
         self.tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, settings, self.library_dir, self.tags.namespace_names)
         self.images = MediaService(database, self.tags, self.storage)
-        thumbnails = ThumbnailsService(tmp_path / "thumbnails")
+        thumbnails = PreviewsService(tmp_path / "thumbnails", VideoProbe())
         self.importer = ImporterService(self.images, self.tags, self.storage, thumbnails, settings, VideoProbe())
         self.access = AccessService(database, self.tags.namespace_names)
         self.preferences = PreferencesService(database, self.tags.namespace_names)

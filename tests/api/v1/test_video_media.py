@@ -137,7 +137,7 @@ def test_an_image_has_no_storyboard(
 def test_a_server_without_ffmpeg_has_no_storyboards(
     client: TestClient, headers: dict[str, str], coast: dict[str, int], path: str
 ) -> None:
-    client.app.state.storyboards._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
+    client.app.state.previews._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 
     response = client.get(f"/api/v1/media/{coast['video']}/{path}", headers=headers)
 
@@ -269,7 +269,7 @@ def test_uploads_a_video(client: TestClient, headers: dict[str, str], tmp_path: 
 @needs_ffmpeg
 def test_makes_a_videos_thumbnail_again(client: TestClient, headers: dict[str, str], tmp_path: Path) -> None:
     video = upload_video(client, headers, video_bytes(tmp_path)).json()
-    client.app.state.thumbnails.delete_thumbnails(video["sha256"])
+    client.app.state.previews.delete_thumbnails(video["sha256"])
 
     response = client.get(f"/api/v1/media/{video['id']}/thumbnail", headers=headers)
 

@@ -19,21 +19,19 @@ from photobook_db.api.v1.dependencies import (
     MediaServiceDependency,
     ImporterServiceDependency,
     PreferencesServiceDependency,
+    PreviewsServiceDependency,
     RotationServiceDependency,
     SearchServiceDependency,
     StorageServiceDependency,
-    StoryboardServiceDependency,
     StreamServiceDependency,
     TagsServiceDependency,
-    ThumbnailsServiceDependency,
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import UploadMetadata
+from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
 from photobook_db.services.search import DEFAULT_LIMIT, MAX_LIMIT, MediaKinds, Order, SearchRequest, Sort
 from photobook_db.services.storage import StorageService
-from photobook_db.services.storyboard import StoryboardLayout, StoryboardService
-from photobook_db.services.thumbnails import THUMBNAIL_SIZES
 from photobook_db.utils.problems import Problem, problem_responses
 from photobook_db.utils.time import as_utc
 
@@ -374,8 +372,7 @@ def get_media_thumbnail(
     restrictions: CurrentRestrictions,
     media_service: MediaServiceDependency,
     storage: StorageServiceDependency,
-    thumbnails: ThumbnailsServiceDependency,
-    importer: ImporterServiceDependency,
+    previews: PreviewsServiceDependency,
     size: Annotated[int, Query(json_schema_extra={"enum": list(THUMBNAIL_SIZES)})] = 256,
     rev: Annotated[
         int | None,
@@ -397,9 +394,9 @@ def get_media_thumbnail(
     if _client_has(request, etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
 
-    thumbnail = thumbnails.thumbnail_path(record.sha256, size, record.revision)
+    thumbnail = previews.thumbnail_path(record.sha256, size, record.revision)
     if not thumbnail.exists():  # e.g. the thumbnail folder was cleared: make them again
-        importer.make_thumbnails(
+        previews.create_thumbnails(
             storage.absolute_path(record.storage_path),
             record.sha256,
             record.revision,
@@ -419,10 +416,10 @@ def get_storyboard(
     restrictions: CurrentRestrictions,
     media_service: MediaServiceDependency,
     storage: StorageServiceDependency,
-    storyboards: StoryboardServiceDependency,
+    previews: PreviewsServiceDependency,
 ) -> Storyboard:
     record = _visible_video(media_id, restrictions, media_service)
-    layout = _storyboard_of(record, storage, storyboards)
+    layout = _storyboard_of(record, storage, previews)
     return Storyboard(**layout.to_json(), sprite=f"/api/v1/media/{record.id}/storyboard/sprite")
 
 
@@ -442,7 +439,7 @@ def get_storyboard_sprite(
     restrictions: CurrentRestrictions,
     media_service: MediaServiceDependency,
     storage: StorageServiceDependency,
-    storyboards: StoryboardServiceDependency,
+    previews: PreviewsServiceDependency,
 ) -> Response:
     record = _visible_video(media_id, restrictions, media_service)
     etag = f'"{record.sha256}-storyboard"'
@@ -450,8 +447,8 @@ def get_storyboard_sprite(
     if _client_has(request, etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
 
-    _storyboard_of(record, storage, storyboards)  # e.g. the thumbnail folder was cleared: made again
-    return FileResponse(storyboards.sprite_path(record.sha256), media_type="image/webp", headers=headers)
+    _storyboard_of(record, storage, previews)  # e.g. the thumbnail folder was cleared: made again
+    return FileResponse(previews.sprite_path(record.sha256), media_type="image/webp", headers=headers)
 
 
 @router.post(
@@ -479,8 +476,8 @@ def _visible_video(media_id: int, restrictions: Restrictions, media_service: Med
     return record
 
 
-def _storyboard_of(record: MediaRecord, storage: StorageService, storyboards: StoryboardService) -> StoryboardLayout:
-    return storyboards.storyboard(
+def _storyboard_of(record: MediaRecord, storage: StorageService, previews: PreviewsService) -> StoryboardLayout:
+    return previews.storyboard(
         storage.absolute_path(record.storage_path), record.sha256, record.duration_ms or 0, record.width, record.height
     )
 

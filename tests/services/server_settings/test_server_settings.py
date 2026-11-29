@@ -14,7 +14,7 @@ from photobook_db.services.server_settings import ServerSettings, ServerSettings
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
-from photobook_db.services.thumbnails import ThumbnailsService
+from photobook_db.services.previews import PreviewsService
 from photobook_db.utils.problems import Problem
 
 DEFAULTS = ServerSettingsInfo(
@@ -35,7 +35,7 @@ def server_settings(database: Database, tmp_path: Path) -> ServerSettings:
     storage = StorageService(database, settings, Path("/srv/library"), tags.namespace_names)
     images = MediaService(database, tags, storage)
     importer = ImporterService(
-        images, tags, storage, ThumbnailsService(tmp_path / "thumbnails"), settings, VideoProbe()
+        images, tags, storage, PreviewsService(tmp_path / "thumbnails", VideoProbe()), settings, VideoProbe()
     )
     relayout = Relayout(JobsService(database), images)
     return ServerSettings(storage, importer, relayout, settings, Path("/srv/import"))

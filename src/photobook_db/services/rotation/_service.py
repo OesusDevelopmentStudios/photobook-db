@@ -8,7 +8,7 @@ from PIL import Image
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.storage import StorageService
-from photobook_db.services.thumbnails import ThumbnailsService
+from photobook_db.services.previews import PreviewsService
 from photobook_db.utils import image_limits  # noqa: F401  (allows the large JPEGs the importer accepts)
 from photobook_db.utils.exif_orientation import read_orientation, turned_orientation, with_orientation
 from photobook_db.utils.problems import Problem
@@ -32,10 +32,10 @@ _KEPT_INFO = ("icc_profile", "dpi", "transparency")
 
 
 class RotationService:
-    def __init__(self, media: MediaService, storage: StorageService, thumbnails: ThumbnailsService) -> None:
+    def __init__(self, media: MediaService, storage: StorageService, previews: PreviewsService) -> None:
         self._media = media
         self._storage = storage
-        self._thumbnails = thumbnails
+        self._previews = previews
 
     def rotate(self, media_id: int, clockwise_degrees: int, restrictions: Restrictions) -> MediaRecord:
         """Turns the image clockwise from how it is shown now, in its file; then its size, the next revision and
@@ -53,9 +53,9 @@ class RotationService:
 
             quarter_turn = clockwise_degrees != 180
             width, height = (record.height, record.width) if quarter_turn else (record.width, record.height)
-            self._thumbnails.create_thumbnails(file_path, record.sha256, record.revision + 1)
+            self._previews.create_thumbnails(file_path, record.sha256, record.revision + 1)
             changed = self._media.record_file_change(media_id, width, height, len(content))
-            self._thumbnails.delete_thumbnails(record.sha256, record.revision)
+            self._previews.delete_thumbnails(record.sha256, record.revision)
             return changed
 
 

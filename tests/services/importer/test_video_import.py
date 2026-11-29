@@ -86,7 +86,7 @@ def test_poster_frame_is_the_thumbnail_upright(library: Library) -> None:
     record = library.import_media(rotated, UploadMetadata("upright.mp4"), None)
 
     assert (record.width, record.height) == (240, 320)
-    with Image.open(library.thumbnails.thumbnail_path(record.sha256, 256)) as thumbnail:
+    with Image.open(library.previews.thumbnail_path(record.sha256, 256)) as thumbnail:
         assert thumbnail.size == (192, 256)  # portrait, as shown
         assert thumbnail.format == "WEBP"
 
@@ -172,18 +172,18 @@ def test_still_refuses_files_that_are_neither(library: Library) -> None:
 
 def test_makes_a_videos_thumbnails_again(library: Library) -> None:
     record = library.import_media(incoming_video(library, *picture(), "-c:v", "mpeg4"), UploadMetadata("a.mp4"), None)
-    library.thumbnails.delete_thumbnails(record.sha256)
+    library.previews.delete_thumbnails(record.sha256)
 
-    library.importer.make_thumbnails(
+    library.previews.create_thumbnails(
         library.storage.absolute_path(record.storage_path), record.sha256, video_duration_ms=record.duration_ms
     )
 
-    assert library.thumbnails.thumbnail_path(record.sha256, 1024).exists()
+    assert library.previews.thumbnail_path(record.sha256, 1024).exists()
 
 
 def test_a_video_is_never_turned(library: Library) -> None:
     record = library.import_media(incoming_video(library, *picture(), "-c:v", "mpeg4"), UploadMetadata("a.mp4"), None)
-    rotation = RotationService(library.images, library.storage, library.thumbnails)
+    rotation = RotationService(library.images, library.storage, library.previews)
 
     with pytest.raises(Problem) as raised:
         rotation.rotate(record.id, 90, NO_RESTRICTIONS)

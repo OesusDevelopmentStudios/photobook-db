@@ -3,7 +3,7 @@
 
 import pytest
 
-from photobook_db.services.storyboard import StoryboardLayout, storyboard_layout
+from photobook_db.services.previews import StoryboardLayout, storyboard_layout
 
 
 @pytest.mark.parametrize(

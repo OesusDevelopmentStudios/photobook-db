@@ -20,7 +20,7 @@ from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
-from photobook_db.services.thumbnails import ThumbnailsService
+from photobook_db.services.previews import PreviewsService
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
@@ -37,7 +37,7 @@ class Library:
         tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, settings, self.library_dir, tags.namespace_names)
         self.images = MediaService(database, tags, self.storage)
-        thumbnails = ThumbnailsService(tmp_path / "thumbnails")
+        thumbnails = PreviewsService(tmp_path / "thumbnails", VideoProbe())
         self.importer = ImporterService(self.images, tags, self.storage, thumbnails, settings, VideoProbe())
 
     def add_media(self, colour: str, tags: tuple[str, ...]) -> MediaRecord:
