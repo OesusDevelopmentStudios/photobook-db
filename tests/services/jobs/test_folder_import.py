@@ -17,7 +17,7 @@ from photobook_db.db import Database
 from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.media import MediaService
 from photobook_db.services.importer import ImporterService
-from photobook_db.services.media_probe import MediaProbe
+from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.jobs import FolderImport, JobInfo, JobKind, JobsService, JobStatus
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
@@ -37,7 +37,7 @@ class Server:
         self.storage = StorageService(database, settings, self.library_dir, tags.namespace_names)
         self.images = MediaService(database, tags, self.storage)
         thumbnails = ThumbnailsService(tmp_path / "thumbnails")
-        importer = ImporterService(self.images, tags, self.storage, thumbnails, settings, MediaProbe())
+        importer = ImporterService(self.images, tags, self.storage, thumbnails, settings, VideoProbe())
         self.jobs = JobsService(database)
         self.folder_import = FolderImport(self.jobs, importer, tags, import_dir)
         self.jobs.register(JobKind.FOLDER_IMPORT, self.folder_import.run)
@@ -321,7 +321,7 @@ def test_videos_have_their_own_limit(server: Server, import_dir: Path) -> None:
 @needs_ffmpeg
 def test_without_ffmpeg_videos_are_unsupported(server: Server, import_dir: Path) -> None:
     video = write_video(import_dir / "holiday" / "waves.mp4")
-    server.folder_import._importer._media_probe = MediaProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
+    server.folder_import._importer._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 
     job = server.import_folder("holiday")
 

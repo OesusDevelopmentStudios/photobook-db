@@ -19,7 +19,7 @@ from sqlalchemy import update
 
 from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.auth import Role
-from photobook_db.services.media_probe import MediaProbe
+from photobook_db.services.video_probe import VideoProbe
 from photobook_db.utils.time import utc_now
 
 PASSWORD = "correct horse battery"
@@ -137,7 +137,7 @@ def test_an_image_has_no_storyboard(
 def test_a_server_without_ffmpeg_has_no_storyboards(
     client: TestClient, headers: dict[str, str], coast: dict[str, int], path: str
 ) -> None:
-    client.app.state.storyboards._media_probe = MediaProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
+    client.app.state.storyboards._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 
     response = client.get(f"/api/v1/media/{coast['video']}/{path}", headers=headers)
 
@@ -333,7 +333,7 @@ def test_a_video_over_the_video_limit_is_refused(client: TestClient, headers: di
 
 @needs_ffmpeg
 def test_a_server_without_ffmpeg_says_why(client: TestClient, headers: dict[str, str], tmp_path: Path) -> None:
-    client.app.state.importer._media_probe = MediaProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
+    client.app.state.importer._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 
     response = upload_video(client, headers, video_bytes(tmp_path))
 

@@ -4,7 +4,7 @@
 """What FFmpeg knows of a video: its container, streams, size and dates, and its frames. The only service that runs
 FFmpeg; without it installed, the server works as before and knows no videos."""
 
-from photobook_db.services.media_probe._probe_output import VideoInfo
-from photobook_db.services.media_probe._service import MediaProbe
+from photobook_db.services.video_probe._probe_output import VideoInfo
+from photobook_db.services.video_probe._service import VideoProbe
 
-__all__ = ["MediaProbe", "VideoInfo"]
+__all__ = ["VideoProbe", "VideoInfo"]

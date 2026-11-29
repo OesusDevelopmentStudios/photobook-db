@@ -16,7 +16,7 @@ from photobook_db.db.models import Namespace, Tag, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import ImporterService, UploadMetadata
-from photobook_db.services.media_probe import MediaProbe
+from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
@@ -38,7 +38,7 @@ class Library:
         self.storage = StorageService(database, settings, self.library_dir, tags.namespace_names)
         self.images = MediaService(database, tags, self.storage)
         thumbnails = ThumbnailsService(tmp_path / "thumbnails")
-        self.importer = ImporterService(self.images, tags, self.storage, thumbnails, settings, MediaProbe())
+        self.importer = ImporterService(self.images, tags, self.storage, thumbnails, settings, VideoProbe())
 
     def add_media(self, colour: str, tags: tuple[str, ...]) -> MediaRecord:
         """Taken in 2024, so its folder is <category>/<author>/2024."""

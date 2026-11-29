@@ -22,7 +22,7 @@ from photobook_db.services.importer import (
     ImporterService,
     UploadMetadata,
 )
-from photobook_db.services.media_probe import MediaProbe
+from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
@@ -47,14 +47,14 @@ class Library:
         self.storage = StorageService(database, self.settings, self.library_dir, self.tags.namespace_names)
         self.thumbnails = ThumbnailsService(self.thumbnails_dir)
         self.images = MediaService(database, self.tags, self.storage)
-        self.media_probe = MediaProbe()
+        self.video_probe = VideoProbe()
         self.importer = ImporterService(
             self.images,
             self.tags,
             self.storage,
             self.thumbnails,
             self.settings,
-            self.media_probe,
+            self.video_probe,
             now=lambda: IMPORT_TIME,
         )
 

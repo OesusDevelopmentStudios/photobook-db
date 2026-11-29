@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from photobook_db.services.media_probe import MediaProbe
+from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.storyboard._layout import StoryboardLayout, storyboard_layout
 from photobook_db.utils.problems import Problem
 
@@ -26,9 +26,9 @@ WEBP_QUALITY = 75
 
 
 class StoryboardService:
-    def __init__(self, storyboard_dir: Path, media_probe: MediaProbe) -> None:
+    def __init__(self, storyboard_dir: Path, video_probe: VideoProbe) -> None:
         self._storyboard_dir = storyboard_dir
-        self._media_probe = media_probe
+        self._video_probe = video_probe
         self._locks = _LocksByKey()
 
     def storyboard(self, video_path: Path, sha256: str, duration_ms: int, width: int, height: int) -> StoryboardLayout:
@@ -43,7 +43,7 @@ class StoryboardService:
             if stored is not None:
                 return stored
 
-            if not self._media_probe.available():
+            if not self._video_probe.available():
                 raise storyboard_unavailable("The server has no FFmpeg to read videos with.")
 
             layout = storyboard_layout(duration_ms, width, height)
@@ -76,7 +76,7 @@ class StoryboardService:
             if time.monotonic() > deadline:
                 return None
 
-            return _decoded(self._media_probe.frame(video_path, at_ms, max(size)), size)
+            return _decoded(self._video_probe.frame(video_path, at_ms, max(size)), size)
 
         with ThreadPoolExecutor(FRAME_WORKERS) as pool:
             frames = _gaps_filled(list(pool.map(frame_at, layout.frame_times_ms())))

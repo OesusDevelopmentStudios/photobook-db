@@ -6,7 +6,7 @@
 from datetime import datetime
 from typing import Any
 
-from photobook_db.services.media_probe._probe_output import video_info_from
+from photobook_db.services.video_probe._probe_output import video_info_from
 
 MP4_START = b"\x00\x00\x00\x20ftypisom"
 WEBM_START = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82\x84webm"

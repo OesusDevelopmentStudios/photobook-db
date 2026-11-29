@@ -18,7 +18,7 @@ from photobook_db.services.importer._inspection import (
     videos_not_supported,
 )
 from photobook_db.services.importer._meta_tags import meta_tags
-from photobook_db.services.media_probe import MediaProbe
+from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService, file_name
 from photobook_db.services.tags import TagName, TagsService
@@ -64,7 +64,7 @@ class ImporterService:
         storage: StorageService,
         thumbnails: ThumbnailsService,
         settings: SettingsService,
-        media_probe: MediaProbe,
+        video_probe: VideoProbe,
         now: Callable[[], datetime] = local_now,
     ) -> None:
         self._media = media
@@ -72,7 +72,7 @@ class ImporterService:
         self._storage = storage
         self._thumbnails = thumbnails
         self._settings = settings
-        self._media_probe = media_probe
+        self._video_probe = video_probe
         self._now = now
 
     def max_upload_bytes(self) -> int:
@@ -163,8 +163,8 @@ class ImporterService:
     def _poster_frame(self, path: Path, duration_ms: int) -> bytes | None:
         """At a tenth of the video, at most 10 s in, past a black start or a fade; else its first picture."""
         largest = max(THUMBNAIL_SIZES)
-        frame = self._media_probe.frame(path, min(duration_ms // 10, POSTER_LATEST_MS), largest)
-        return frame if frame is not None else self._media_probe.frame(path, 0, largest)
+        frame = self._video_probe.frame(path, min(duration_ms // 10, POSTER_LATEST_MS), largest)
+        return frame if frame is not None else self._video_probe.frame(path, 0, largest)
 
     def meta_tags_of(self, path: Path) -> list[TagName]:
         """Of a stored file, as an upload of it would get them. Raises 415 unsupported_media_type."""
@@ -178,11 +178,11 @@ class ImporterService:
             if not_an_image.code != "unsupported_media_type":
                 raise
 
-            video = self._media_probe.probe(path)
+            video = self._video_probe.probe(path)
             if video is not None:
                 return video_facts(video)
 
-            detected = None if self._media_probe.available() else sniffed_video_type(path)
+            detected = None if self._video_probe.available() else sniffed_video_type(path)
             if detected is not None:
                 raise videos_not_supported(detected) from None
 

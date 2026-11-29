@@ -23,7 +23,7 @@ from photobook_db.services.server_settings import ServerSettings
 from photobook_db.services.media import MediaService
 from photobook_db.services.jobs import FolderImport, JobKind, JobsService, MetaTagging, Relayout
 from photobook_db.services.importer import ImporterService
-from photobook_db.services.media_probe import MediaProbe
+from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.storyboard import StoryboardService
@@ -62,7 +62,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         database = open_database(config.data_dir / DATABASE_FILE_NAME)
         app.state.database = database
         app.state.auth = AuthService(database)
-        app.state.media_probe = MediaProbe()  # looks for FFmpeg once, at start
+        app.state.video_probe = VideoProbe()  # looks for FFmpeg once, at start
         settings = app.state.settings = SettingsService(database)
         # Tags and storage ask each other: which namespaces exist, which ones form folder names.
         app.state.tags = TagsService(database, lambda: app.state.storage.path_template_namespaces())
@@ -71,7 +71,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.storage.finish_interrupted_moves()  # before any request can touch the files
         app.state.storage.clean_incoming()  # uploads a restart interrupted
         app.state.thumbnails = ThumbnailsService(config.data_dir / "thumbnails")
-        app.state.storyboards = StoryboardService(config.data_dir / "thumbnails" / "storyboard", app.state.media_probe)
+        app.state.storyboards = StoryboardService(config.data_dir / "thumbnails" / "storyboard", app.state.video_probe)
         app.state.streams = StreamService(settings)
         hide_signatures_in_access_log()  # after Uvicorn has set up its logging
         app.state.media = MediaService(database, app.state.tags, app.state.storage)
@@ -80,7 +80,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.preferences = PreferencesService(database, app.state.tags.namespace_names)
         app.state.access = AccessService(database, app.state.tags.namespace_names)
         app.state.importer = ImporterService(
-            app.state.media, app.state.tags, app.state.storage, app.state.thumbnails, settings, app.state.media_probe
+            app.state.media, app.state.tags, app.state.storage, app.state.thumbnails, settings, app.state.video_probe
         )
         app.state.jobs = JobsService(database)
         app.state.folder_import = FolderImport(app.state.jobs, app.state.importer, app.state.tags, config.import_dir)

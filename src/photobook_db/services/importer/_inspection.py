@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 """What an uploaded file is: its type from the content (never the name), its size as shown, when it was
-taken, and its SHA-256. Images are read by Pillow; videos by FFmpeg, through the media_probe service."""
+taken, and its SHA-256. Images are read by Pillow; videos by FFmpeg, through the video_probe service."""
 
 import hashlib
 from dataclasses import dataclass
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import ExifTags, Image, UnidentifiedImageError
 
-from photobook_db.services.media_probe import VideoInfo
+from photobook_db.services.video_probe import VideoInfo
 from photobook_db.utils.image_limits import max_pixels
 from photobook_db.utils.problems import Problem
 
@@ -35,7 +35,7 @@ SUPPORTED_TYPES = {
     "AVIF": FileType("image/avif", "avif"),
 }
 
-# The video containers the server takes, by the name media_probe gives them
+# The video containers the server takes, by the name video_probe gives them
 VIDEO_TYPES = {
     "mp4": FileType("video/mp4", "mp4"),
     "mov": FileType("video/quicktime", "mov"),

@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from photobook_db.services.media_probe._probe_output import VideoInfo, video_info_from
+from photobook_db.services.video_probe._probe_output import VideoInfo, video_info_from
 
 _logger = logging.getLogger(__name__)
 
@@ -17,7 +17,7 @@ FRAME_TIMEOUT_SECONDS = 60.0
 _FILE_START_BYTES = 64  # enough for an EBML header's document type
 
 
-class MediaProbe:
+class VideoProbe:
     """Runs ffprobe and ffmpeg as subprocesses, never through a shell, with the path as an argument."""
 
     def __init__(self, ffprobe: str = "ffprobe", ffmpeg: str = "ffmpeg") -> None:

@@ -13,7 +13,7 @@ from PIL import Image
 
 from photobook_db.db import Database
 from photobook_db.services.importer import UploadMetadata
-from photobook_db.services.media_probe import MediaProbe
+from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.rotation import RotationService
 from photobook_db.utils.problems import Problem
 
@@ -137,7 +137,7 @@ def test_a_video_may_be_larger_than_the_image_limit(library: Library) -> None:
 
 def test_refuses_a_video_without_a_decodable_picture(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
     incoming = incoming_video(library, *picture(), "-c:v", "mpeg4")
-    monkeypatch.setattr(library.media_probe, "frame", lambda *_arguments: None)
+    monkeypatch.setattr(library.video_probe, "frame", lambda *_arguments: None)
 
     problem = refused(lambda: library.import_media(incoming, UploadMetadata("broken.mp4"), None))
 
@@ -149,7 +149,7 @@ def test_refuses_a_video_without_a_decodable_picture(library: Library, monkeypat
 # Without FFmpeg the server says why it refuses a video, not that the file is no image.
 def test_without_ffmpeg_says_videos_are_not_supported(library: Library) -> None:
     incoming = incoming_video(library, *picture(), "-c:v", "mpeg4")
-    library.importer._media_probe = MediaProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
+    library.importer._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 
     problem = refused(lambda: library.import_media(incoming, UploadMetadata("waves.mp4"), None))
 

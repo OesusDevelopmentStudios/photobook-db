@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from photobook_db.services.media_probe import MediaProbe
+from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.storyboard import StoryboardService, _service
 from photobook_db.utils.problems import Problem
 
@@ -56,7 +56,7 @@ class FakeProbe:
         return buffer.getvalue()
 
 
-def make_service(tmp_path: Path, probe: FakeProbe | MediaProbe) -> StoryboardService:
+def make_service(tmp_path: Path, probe: FakeProbe | VideoProbe) -> StoryboardService:
     return StoryboardService(tmp_path / "storyboard", probe)  # type: ignore[arg-type]
 
 
@@ -216,7 +216,7 @@ def test_with_ffmpeg(tmp_path: Path) -> None:
          "-vf", colour, "-c:v", "mpeg4", "-q:v", "2", str(video)],
         check=True,
     )
-    service = make_service(tmp_path, MediaProbe())
+    service = make_service(tmp_path, VideoProbe())
 
     layout = service.storyboard(video, SHA256, 3_000, 320, 180)
 

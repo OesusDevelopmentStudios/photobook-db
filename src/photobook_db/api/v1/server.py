@@ -13,7 +13,7 @@ import photobook_db
 from photobook_db.api.v1.dependencies import (
     AuthServiceDependency,
     CurrentAuthentication,
-    MediaProbeDependency,
+    VideoProbeDependency,
     SameMachineDependency,
 )
 from photobook_db.utils.problems import problem_responses
@@ -33,13 +33,13 @@ class ServerInfo(BaseModel):
 
 
 @router.get("/info", summary="Server name and versions (public)")
-def server_info(auth: AuthServiceDependency, media_probe: MediaProbeDependency) -> ServerInfo:
+def server_info(auth: AuthServiceDependency, video_probe: VideoProbeDependency) -> ServerInfo:
     return ServerInfo(
         name=SERVER_NAME,
         version=photobook_db.__version__,
         api_version=API_VERSION,
         setup_required=auth.is_setup_required(),
-        video_support=media_probe.available(),
+        video_support=video_probe.available(),
     )
 
 
