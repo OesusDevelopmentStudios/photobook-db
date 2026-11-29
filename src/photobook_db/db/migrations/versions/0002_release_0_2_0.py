@@ -7,8 +7,8 @@
 - namespaces with fixed values, rating and category: their values are their tags, so the ratings the settings
   listed become tags (also with no image), and so do the categories photo and artwork;
 - what the server stores is media, photos and videos: the tables image and image_tag become media and media_tag
-  (image_id becomes media_id, also in file_move), with a video's kind, duration, codecs, bitrate and frame rate,
-  and its recording time as a date source;
+  (image_id becomes media_id, also in file_move and in relayout jobs), with a video's kind, duration, codecs,
+  bitrate and frame rate, and its recording time as a date source;
 - when each tag was put on a medium: an album's media are in the order they were added to it. Links from before
   get their medium's import time, the only date known for them.
 The tables are made anew and the rows copied, so that every constraint and index is named after its new table;
@@ -62,6 +62,7 @@ def upgrade() -> None:
         "SELECT image_id, tag_id, (SELECT imported_at FROM image WHERE image.id = image_tag.image_id) FROM image_tag"
     )
     _move_file_moves(old="image", new="media")
+    _rename_relayout_keys(old="image", new="media")
     op.drop_table("image_tag")
     op.drop_table("image")
 
@@ -77,6 +78,7 @@ def downgrade() -> None:
     op.execute(f"INSERT INTO image ({columns}) SELECT {columns} FROM media")
     op.execute("INSERT INTO image_tag (image_id, tag_id) SELECT media_id, tag_id FROM media_tag")
     _move_file_moves(old="media", new="image")
+    _rename_relayout_keys(old="media", new="image")
     op.drop_table("media_tag")
     op.drop_table("media")
     _unfix_values()
@@ -178,6 +180,25 @@ def _move_file_moves(old: str, new: str) -> None:
     )
     op.drop_table("file_move")
     op.rename_table(NEW_FILE_MOVE, "file_move")
+
+
+def _rename_relayout_keys(old: str, new: str) -> None:
+    connection = op.get_bind()
+    jobs = connection.execute(sa.text("SELECT id, params, result FROM job WHERE kind = 'relayout'")).all()
+    for job_id, params_json, result_json in jobs:
+        params = _renamed(json.loads(params_json), f"{old}_ids", f"{new}_ids")
+        result = None if result_json is None else json.loads(result_json)
+        if result is not None and "failed" in result:
+            result["failed"] = [_renamed(failure, f"{old}_id", f"{new}_id") for failure in result["failed"]]
+
+        connection.execute(
+            sa.text("UPDATE job SET params = :params, result = :result WHERE id = :id"),
+            {"id": job_id, "params": json.dumps(params), "result": None if result is None else json.dumps(result)},
+        )
+
+
+def _renamed(values: dict[str, object], old: str, new: str) -> dict[str, object]:
+    return {new if key == old else key: value for key, value in values.items()}
 
 
 def _create_media_tables() -> None:

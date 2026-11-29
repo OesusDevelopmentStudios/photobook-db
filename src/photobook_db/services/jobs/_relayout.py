@@ -24,8 +24,7 @@ class Relayout:
         return self._jobs.submit(JobKind.RELAYOUT, params, user_id)
 
     def run(self, context: JobContext) -> dict[str, Any]:
-        # "image_ids": a job queued before the server called them media
-        media_ids = context.params.get("media_ids", context.params.get("image_ids"))
+        media_ids = context.params.get("media_ids")
         if media_ids is None:
             media_ids = self._media.all_media_ids()
 

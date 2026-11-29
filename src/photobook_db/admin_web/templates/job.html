@@ -56,8 +56,7 @@
     {% else %}
     <tr><th>Photo or video</th><th>Problem</th></tr>
     {% for failure in job.result.failed %}
-    {# image_id: a job from before the server called them media #}
-    <tr><td>{{ failure.media_id | default(failure.image_id) }}</td><td><code>{{ failure.code }}</code></td></tr>
+    <tr><td>{{ failure.media_id }}</td><td><code>{{ failure.code }}</code></td></tr>
     {% endfor %}
     {% endif %}
 </table>

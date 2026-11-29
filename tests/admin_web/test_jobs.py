@@ -267,12 +267,11 @@ def test_shows_a_meta_tags_job(admin_browser: TestClient) -> None:
     assert "<dt>Tagged</dt><dd>0</dd>" in page
 
 
-@pytest.mark.parametrize("key", ["media_id", "image_id"], ids=["now", "from before media"])
-def test_shows_which_files_failed(admin_browser: TestClient, key: str) -> None:
+def test_shows_which_files_failed(admin_browser: TestClient) -> None:
     job = admin_browser.app.state.jobs.submit(JobKind.META_TAGS, {}, None)
     finished(admin_browser, job.id)
     with admin_browser.app.state.database.session() as session:
-        failed = {"tagged": 0, "failed": [{key: 7, "code": "unreadable"}]}
+        failed = {"tagged": 0, "failed": [{"media_id": 7, "code": "unreadable"}]}
         session.execute(update(Job).where(Job.id == job.id).values(result=failed))
         session.commit()
 

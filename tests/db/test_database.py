@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import json
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -232,7 +233,8 @@ def tag_names(database_path: Path, namespace: str) -> list[str]:
 
 def add_0_1_0_rows(database_path: Path) -> None:
     """What a 0.1.0 server holds: a user, a namespace of its own, two photos with tags (a category and a rating
-    among them, which were tags only once a photo had them), a file move and the ratings the settings allowed."""
+    among them, which were tags only once a photo had them), a file move, the ratings the settings allowed, a
+    queued relayout of one photo and a finished one that failed for the other."""
     execute(
         database_path,
         "INSERT INTO user (id, username, password_hash, role, created_at) "
@@ -253,6 +255,10 @@ def add_0_1_0_rows(database_path: Path) -> None:
         "INSERT INTO file_move (id, image_id, from_path, to_path, created_at) "
         "VALUES (4, 8, 'dunes.png', 'photo/dunes.png', '2025-01-01 00:00:00')",
         "INSERT INTO setting (key, value) VALUES ('rating_values', '[\"public\", \"members_only\"]')",
+        "INSERT INTO job (id, kind, status, params, progress_done, result, created_at) VALUES "
+        "(1, 'relayout', 'queued', '{\"image_ids\": [3]}', 0, NULL, '2025-01-01 00:00:00'), "
+        "(2, 'relayout', 'done', '{}', 2, '{\"moved\": 1, \"unchanged\": 0, \"failed\": [{\"image_id\": 8, "
+        "\"code\": \"move_failed\"}]}', '2025-01-01 00:00:00')",
     )
 
 
@@ -262,6 +268,7 @@ MOVE_ROWS = "SELECT id, {table}_id, from_path, to_path, created_at FROM file_mov
 NAMESPACE_ROWS = "SELECT id, name, single_value, is_builtin FROM namespace ORDER BY id"
 TAG_ROWS = "SELECT id, namespace_id, name FROM tag ORDER BY id"
 SETTING_ROWS = "SELECT key, value FROM setting ORDER BY key"
+JOB_ROWS = "SELECT id, params, result FROM job ORDER BY id"
 
 
 def table_rows(database_path: Path, table: str) -> list[list[tuple[object, ...]]]:
@@ -293,6 +300,13 @@ def test_upgrade_from_0_1_0_keeps_every_row_under_the_new_names(database_path: P
     }
     tables = {name for kind, name, _sql in schema(database_path) if kind == "table"}
     assert {"media", "media_tag", "file_move"} <= tables and not {"image", "image_tag"} & tables
+    jobs = [(job_id, json.loads(params), json.loads(result or "null")) for job_id, params, result in rows(
+        database_path, JOB_ROWS
+    )]
+    assert jobs == [
+        (1, {"media_ids": [3]}, None),
+        (2, {}, {"moved": 1, "unchanged": 0, "failed": [{"media_id": 8, "code": "move_failed"}]}),
+    ]
 
 
 def test_upgrade_from_0_1_0_adds_meta_and_the_fixed_values(database_path: Path) -> None:
@@ -316,14 +330,14 @@ def test_undoing_0_2_0_gives_back_the_0_1_0_database(database_path: Path, tmp_pa
     migrate(database_path, RELEASE_0_1_0)
     add_0_1_0_rows(database_path)
     before = [table_rows(database_path, "image")] + [
-        rows(database_path, query) for query in (NAMESPACE_ROWS, TAG_ROWS, SETTING_ROWS)
+        rows(database_path, query) for query in (NAMESPACE_ROWS, TAG_ROWS, SETTING_ROWS, JOB_ROWS)
     ]
     migrate(database_path, RELEASE_0_2_0)
 
     migrate(database_path, RELEASE_0_1_0, downgrade=True)
 
     after = [table_rows(database_path, "image")] + [
-        rows(database_path, query) for query in (NAMESPACE_ROWS, TAG_ROWS, SETTING_ROWS)
+        rows(database_path, query) for query in (NAMESPACE_ROWS, TAG_ROWS, SETTING_ROWS, JOB_ROWS)
     ]
     assert after == before
     # The same tables, indexes and constraints as 0.1.0 made

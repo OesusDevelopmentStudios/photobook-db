@@ -74,17 +74,6 @@ def library(database: Database, tmp_path: Path) -> Iterator[Library]:
     started.jobs.stop()
 
 
-# A server of the version before stored the list under this name; a job it queued runs after the upgrade.
-def test_a_job_queued_with_image_ids_still_moves_those(library: Library) -> None:
-    listed = library.add_media("red", ("category:photo",))
-    library.add_media("teal", ("category:photo",))
-    library.storage.set_path_template("{year}")
-
-    job = library.wait_for(library.jobs.submit(JobKind.RELAYOUT, {"image_ids": [listed.id]}, library.admin.id))
-
-    assert job.result == {"moved": 1, "unchanged": 0, "failed": []}
-
-
 def test_moves_every_file_to_the_new_layout(library: Library) -> None:
     library.add_media("red", ("category:photo", "author:sample_artist"))
     library.add_media("green", ("category:artwork",))
