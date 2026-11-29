@@ -21,7 +21,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 class LoginRequest(BaseModel):
     username: str = Field(max_length=100)
     password: str = Field(max_length=PASSWORD_MAX_LENGTH)
-    device_name: str = Field(min_length=1, max_length=DEVICE_NAME_MAX_LENGTH, examples=["laptop (photobook 0.1.0)"])
+    device_name: str = Field(min_length=1, max_length=DEVICE_NAME_MAX_LENGTH, examples=["laptop (photobook 0.2.0)"])
 
 
 class UserSummary(BaseModel):
@@ -31,7 +31,7 @@ class UserSummary(BaseModel):
 
 
 class CreatedToken(BaseModel):
-    token_id: int
+    id: int
     token: str = Field(description="Shown only in this response; the server keeps just its SHA-256")
     user: UserSummary
 
@@ -41,12 +41,16 @@ class CurrentUser(UserSummary):
 
 
 class DeviceToken(BaseModel):
-    token_id: int
+    id: int
     device_name: str
     created_at: datetime
     last_used_at: datetime
     expires_at: datetime | None = Field(description="Web admin logins end; device tokens last until revoked")
     is_current: bool = Field(description="The token this request was sent with")
+
+
+class DeviceTokenList(BaseModel):
+    items: list[DeviceToken]
 
 
 @router.post(
@@ -57,7 +61,7 @@ class DeviceToken(BaseModel):
 )
 def create_token(login: LoginRequest, auth: AuthServiceDependency) -> CreatedToken:
     new_token = auth.create_token(login.username, login.password, login.device_name)
-    return CreatedToken(token_id=new_token.info.id, token=new_token.token, user=_user_summary(new_token.user))
+    return CreatedToken(id=new_token.info.id, token=new_token.token, user=_user_summary(new_token.user))
 
 
 @router.get("/me", summary="The logged-in user", responses=problem_responses(401))
@@ -92,8 +96,9 @@ def change_own_password(
 
 
 @router.get("/tokens", summary="The logged-in user's devices", responses=problem_responses(401))
-def list_tokens(authentication: CurrentAuthentication, auth: AuthServiceDependency) -> list[DeviceToken]:
-    return [_device_token(token, authentication.token_id) for token in auth.list_tokens(authentication.user.id)]
+def list_tokens(authentication: CurrentAuthentication, auth: AuthServiceDependency) -> DeviceTokenList:
+    tokens = auth.list_tokens(authentication.user.id)
+    return DeviceTokenList(items=[_device_token(token, authentication.token_id) for token in tokens])
 
 
 @router.delete(
@@ -112,7 +117,7 @@ def _user_summary(user: UserInfo) -> UserSummary:
 
 def _device_token(token: TokenInfo, current_token_id: int) -> DeviceToken:
     return DeviceToken(
-        token_id=token.id,
+        id=token.id,
         device_name=token.device_name,
         created_at=as_utc(token.created_at),
         last_used_at=as_utc(token.last_used_at),

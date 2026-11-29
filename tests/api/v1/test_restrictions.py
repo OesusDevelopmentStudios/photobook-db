@@ -75,7 +75,7 @@ def tags_of(client: TestClient, setup: Setup, media_id: int) -> list[str]:
 
 @pytest.mark.parametrize(
     "params",
-    [{}, {"q": "rating:private"}, {"q": "summer", "apply_hidden_filters": False}],
+    [{}, {"q": "rating:private"}, {"q": "summer", "include_hidden": True}],
     ids=["everything", "searching for the restricted tag", "without hidden filters"],
 )
 def test_search_never_shows_restricted_media(client: TestClient, setup: Setup, params: dict[str, object]) -> None:
@@ -108,7 +108,7 @@ def test_restricted_tags_are_never_suggested(client: TestClient, setup: Setup) -
 def test_lifting_a_restriction_applies_at_once(client: TestClient, setup: Setup) -> None:
     client.app.state.access.set_restricted_terms(setup.restricted_user_id, [])
 
-    assert setup.private_id in found(client, setup.restricted_user, {"apply_hidden_filters": False})[0]
+    assert setup.private_id in found(client, setup.restricted_user, {"include_hidden": True})[0]
 
 
 # --- Uploading and tagging
@@ -172,12 +172,12 @@ def expect_not_found(method: str, path: str) -> Callable[[TestClient, Setup], No
 
 def check_search_excludes(client: TestClient, setup: Setup) -> None:
     assert setup.private_id not in found(
-        client, setup.restricted_user, {"q": "summer", "apply_hidden_filters": False}
+        client, setup.restricted_user, {"q": "summer", "include_hidden": True}
     )[0]
 
 
 def check_count_excludes(client: TestClient, setup: Setup) -> None:
-    params = {"q": "summer", "apply_hidden_filters": False}
+    params = {"q": "summer", "include_hidden": True}
     assert client.get("/api/v1/media/count", params=params, headers=setup.restricted_user).json()["count"] == 1
     assert client.get("/api/v1/media/count", params=params, headers=setup.admin).json()["count"] == 2
 

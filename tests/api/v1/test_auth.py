@@ -109,7 +109,7 @@ def test_lists_own_devices_and_marks_the_current_one(client: TestClient, auth: A
     response = client.get("/api/v1/auth/tokens", headers=bearer(laptop_token))
 
     assert response.status_code == 200
-    devices = response.json()
+    devices = response.json()["items"]
     assert [(device["device_name"], device["is_current"]) for device in devices] == [
         ("laptop", True),
         ("phone", False),
@@ -120,7 +120,7 @@ def test_lists_own_devices_and_marks_the_current_one(client: TestClient, auth: A
 def test_revoking_the_current_token_logs_out(client: TestClient, auth: AuthService) -> None:
     auth.create_user("restricted_user", PASSWORD, Role.USER)
     token = log_in(client, "restricted_user")
-    token_id = client.get("/api/v1/auth/tokens", headers=bearer(token)).json()[0]["token_id"]
+    token_id = client.get("/api/v1/auth/tokens", headers=bearer(token)).json()["items"][0]["id"]
 
     response = client.delete(f"/api/v1/auth/tokens/{token_id}", headers=bearer(token))
 
@@ -134,7 +134,7 @@ def test_cannot_revoke_another_users_token(client: TestClient, auth: AuthService
     restricted_users_token = log_in(client, "restricted_user")
     restricted_users_token_id = client.get(
         "/api/v1/auth/tokens", headers=bearer(restricted_users_token)
-    ).json()[0]["token_id"]
+    ).json()["items"][0]["id"]
     admin_token = log_in(client, "admin_user")
 
     response = client.delete(f"/api/v1/auth/tokens/{restricted_users_token_id}", headers=bearer(admin_token))

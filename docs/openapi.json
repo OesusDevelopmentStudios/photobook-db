@@ -110,11 +110,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/DeviceToken"
-                  },
-                  "type": "array",
-                  "title": "Response List Tokens Api V1 Auth Tokens Get"
+                  "$ref": "#/components/schemas/DeviceTokenList"
                 }
               }
             }
@@ -466,16 +462,16 @@
             "description": "next_cursor of the previous page"
           },
           {
-            "name": "apply_hidden_filters",
+            "name": "include_hidden",
             "in": "query",
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "false skips your hidden-by-default filters",
-              "default": true,
-              "title": "Apply Hidden Filters"
+              "description": "Also the media your hidden-by-default filters match",
+              "default": false,
+              "title": "Include Hidden"
             },
-            "description": "false skips your hidden-by-default filters"
+            "description": "Also the media your hidden-by-default filters match"
           },
           {
             "name": "album",
@@ -497,15 +493,22 @@
             "description": "Only this album's media: the name of an album: tag, e.g. trip"
           },
           {
-            "name": "media",
+            "name": "media_kind",
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/MediaKinds",
-              "description": "image, video, or all (the default)",
-              "default": "all"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only images or only videos; left out: both",
+              "title": "Media Kind"
             },
-            "description": "image, video, or all (the default)"
+            "description": "Only images or only videos; left out: both"
           }
         ],
         "responses": {
@@ -689,16 +692,16 @@
             "description": "Search query, e.g. category:artwork -rating:private"
           },
           {
-            "name": "apply_hidden_filters",
+            "name": "include_hidden",
             "in": "query",
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "false skips your hidden-by-default filters",
-              "default": true,
-              "title": "Apply Hidden Filters"
+              "description": "Also the media your hidden-by-default filters match",
+              "default": false,
+              "title": "Include Hidden"
             },
-            "description": "false skips your hidden-by-default filters"
+            "description": "Also the media your hidden-by-default filters match"
           },
           {
             "name": "album",
@@ -720,15 +723,22 @@
             "description": "Only this album's media: the name of an album: tag, e.g. trip"
           },
           {
-            "name": "media",
+            "name": "media_kind",
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/MediaKinds",
-              "description": "image, video, or all (the default)",
-              "default": "all"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only images or only videos; left out: both",
+              "title": "Media Kind"
             },
-            "description": "image, video, or all (the default)"
+            "description": "Only images or only videos; left out: both"
           }
         ],
         "responses": {
@@ -1231,7 +1241,8 @@
           "200": {
             "description": "Successful Response",
             "content": {
-              "image/*": {}
+              "image/*": {},
+              "video/*": {}
             }
           },
           "304": {
@@ -2094,9 +2105,9 @@
       },
       "CreatedToken": {
         "properties": {
-          "token_id": {
+          "id": {
             "type": "integer",
-            "title": "Token Id"
+            "title": "Id"
           },
           "token": {
             "type": "string",
@@ -2109,7 +2120,7 @@
         },
         "type": "object",
         "required": [
-          "token_id",
+          "id",
           "token",
           "user"
         ],
@@ -2148,9 +2159,9 @@
       },
       "DeviceToken": {
         "properties": {
-          "token_id": {
+          "id": {
             "type": "integer",
-            "title": "Token Id"
+            "title": "Id"
           },
           "device_name": {
             "type": "string",
@@ -2187,7 +2198,7 @@
         },
         "type": "object",
         "required": [
-          "token_id",
+          "id",
           "device_name",
           "created_at",
           "last_used_at",
@@ -2195,6 +2206,22 @@
           "is_current"
         ],
         "title": "DeviceToken"
+      },
+      "DeviceTokenList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceToken"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "DeviceTokenList"
       },
       "FieldError": {
         "properties": {
@@ -2262,7 +2289,7 @@
             "minLength": 1,
             "title": "Device Name",
             "examples": [
-              "laptop (photobook 0.1.0)"
+              "laptop (photobook 0.2.0)"
             ]
           }
         },
@@ -2294,14 +2321,13 @@
         ],
         "title": "MediaCount"
       },
-      "MediaKinds": {
+      "MediaKind": {
         "type": "string",
         "enum": [
           "image",
-          "video",
-          "all"
+          "video"
         ],
-        "title": "MediaKinds"
+        "title": "MediaKind"
       },
       "MediaLinks": {
         "properties": {
@@ -2466,17 +2492,6 @@
             ],
             "title": "Media Kind"
           },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Ms"
-          },
           "video": {
             "anyOf": [
               {
@@ -2485,7 +2500,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Videos only; an image's object has none"
           }
         },
         "type": "object",
@@ -2898,32 +2914,11 @@
         "type": "object",
         "title": "TagChanges"
       },
-      "TagCountItem": {
-        "properties": {
-          "tag": {
-            "type": "string",
-            "title": "Tag",
-            "examples": [
-              "general:beach"
-            ]
-          },
-          "media_count": {
-            "type": "integer",
-            "title": "Media Count"
-          }
-        },
-        "type": "object",
-        "required": [
-          "tag",
-          "media_count"
-        ],
-        "title": "TagCountItem"
-      },
       "TagCountList": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/TagCountItem"
+              "$ref": "#/components/schemas/TagWithCount"
             },
             "type": "array",
             "title": "Items",
@@ -3142,6 +3137,10 @@
       },
       "VideoDetails": {
         "properties": {
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms"
+          },
           "video_codec": {
             "type": "string",
             "title": "Video Codec",
@@ -3190,6 +3189,7 @@
         },
         "type": "object",
         "required": [
+          "duration_ms",
           "video_codec",
           "audio_codec",
           "bitrate",

@@ -82,7 +82,6 @@ def counted(client: TestClient, headers: dict[str, str], **params: object) -> in
     return response.json()["count"]
 
 
-# As a client from before videos searches: without the parameter
 def test_finds_photos_and_videos_unless_asked(
     client: TestClient, headers: dict[str, str], coast: dict[str, int]
 ) -> None:
@@ -91,14 +90,14 @@ def test_finds_photos_and_videos_unless_asked(
 
 
 def test_finds_one_kind_when_asked(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    assert found(client, headers, media="image") == [coast["photo"]]
-    assert found(client, headers, media="video") == [coast["video"]]
-    assert counted(client, headers, media="image") == 1
-    assert counted(client, headers, media="video") == 1
+    assert found(client, headers, media_kind="image") == [coast["photo"]]
+    assert found(client, headers, media_kind="video") == [coast["video"]]
+    assert counted(client, headers, media_kind="image") == 1
+    assert counted(client, headers, media_kind="video") == 1
 
 
 def test_refuses_an_unknown_kind(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    response = client.get("/api/v1/media", headers=headers, params={"media": "sound"})
+    response = client.get("/api/v1/media", headers=headers, params={"media_kind": "sound"})
 
     assert response.status_code == 422
     assert response.json()["code"] == "validation_error"
@@ -109,8 +108,9 @@ def test_a_video_has_its_details(client: TestClient, headers: dict[str, str], co
 
     assert video["media_kind"] == "video"
     assert video["taken_at_source"] == "container"
-    assert video["duration_ms"] == 222400
-    assert video["video"] == {"video_codec": "h264", "audio_codec": "aac", "bitrate": 8120000, "frame_rate": 29.97}
+    assert video["video"] == {
+        "duration_ms": 222400, "video_codec": "h264", "audio_codec": "aac", "bitrate": 8120000, "frame_rate": 29.97
+    }
 
 
 # An image's object only gains its kind: a client from before videos sees nothing else new.
@@ -225,7 +225,6 @@ def test_an_image_has_no_video_fields(client: TestClient, headers: dict[str, str
     photo = client.get(f"/api/v1/media/{coast['photo']}", headers=headers).json()
 
     assert photo["media_kind"] == "image"
-    assert "duration_ms" not in photo
     assert "video" not in photo
 
 
@@ -262,7 +261,7 @@ def test_uploads_a_video(client: TestClient, headers: dict[str, str], tmp_path: 
     assert (video["media_kind"], video["mime_type"]) == ("video", "video/mp4")
     assert video["video"]["video_codec"] == "mpeg4"
     assert "meta:video" in video["tags"]
-    assert found(client, headers, media="video") == [video["id"]]
+    assert found(client, headers, media_kind="video") == [video["id"]]
 
 
 # A cleared thumbnail folder: the poster frame is made again on request.
@@ -328,7 +327,7 @@ def test_a_video_over_the_video_limit_is_refused(client: TestClient, headers: di
 
     assert response.status_code == 413
     assert (response.json()["code"], response.json()["limit_bytes"]) == ("file_too_large", len(content) - 1)
-    assert found(client, headers, media="all") == []
+    assert found(client, headers) == []
 
 
 @needs_ffmpeg

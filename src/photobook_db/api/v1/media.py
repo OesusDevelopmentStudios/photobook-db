@@ -26,11 +26,12 @@ from photobook_db.api.v1.dependencies import (
     StreamServiceDependency,
     TagsServiceDependency,
 )
+from photobook_db.api.v1.tags import TagWithCount
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
-from photobook_db.services.search import DEFAULT_LIMIT, MAX_LIMIT, MediaKinds, Order, SearchRequest, Sort
+from photobook_db.services.search import DEFAULT_LIMIT, MAX_LIMIT, MediaKind, Order, SearchRequest, Sort
 from photobook_db.services.storage import StorageService
 from photobook_db.utils.problems import Problem, problem_responses
 from photobook_db.utils.time import as_utc
@@ -42,13 +43,11 @@ THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
 # The parameters that choose which media a search finds, shared by the search and its count
 SearchText = Annotated[str, Query(max_length=2000, description="Search query, e.g. category:artwork -rating:private")]
-ApplyHiddenFilters = Annotated[bool, Query(description="false skips your hidden-by-default filters")]
+IncludeHidden = Annotated[bool, Query(description="Also the media your hidden-by-default filters match")]
 AlbumName = Annotated[
     str | None, Query(max_length=200, description="Only this album's media: the name of an album: tag, e.g. trip")
 ]
-MediaChoice = Annotated[
-    MediaKinds, Query(description="image, video, or all (the default)")
-]
+MediaKindFilter = Annotated[MediaKind | None, Query(description="Only images or only videos; left out: both")]
 
 
 class MediaLinks(BaseModel):
@@ -59,6 +58,7 @@ class MediaLinks(BaseModel):
 
 
 class VideoDetails(BaseModel):
+    duration_ms: int
     video_codec: str = Field(examples=["h264"])
     audio_codec: str | None = Field(description="null: no sound", examples=["aac"])
     bitrate: int | None = Field(description="Bits per second, of the whole file")
@@ -88,9 +88,9 @@ class MediaObject(BaseModel):
     )
     links: MediaLinks
     media_kind: Literal["image", "video"]
-    # Only for videos; an image's object has neither.
-    duration_ms: int | None = Field(default=None, exclude_if=lambda value: value is None)
-    video: VideoDetails | None = Field(default=None, exclude_if=lambda value: value is None)
+    video: VideoDetails | None = Field(
+        default=None, exclude_if=lambda value: value is None, description="Videos only; an image's object has none"
+    )
 
 
 class MediaList(BaseModel):
@@ -120,13 +120,8 @@ class StreamUrl(BaseModel):
     expires_at: datetime = Field(description="Also ends when this login ends, or the user may no longer see it")
 
 
-class TagCountItem(BaseModel):
-    tag: str = Field(examples=["general:beach"])
-    media_count: int
-
-
 class TagCountList(BaseModel):
-    items: list[TagCountItem] = Field(description="Every tag of the media item, in its object's order")
+    items: list[TagWithCount] = Field(description="Every tag of the media item, in its object's order")
 
 
 class MediaCount(BaseModel):
@@ -192,11 +187,11 @@ def search_media(
     seed: Annotated[int | None, Query(description="Required for sort=random: same seed, same order")] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: Annotated[str | None, Query(max_length=500, description="next_cursor of the previous page")] = None,
-    apply_hidden_filters: ApplyHiddenFilters = True,
+    include_hidden: IncludeHidden = False,
     album: AlbumName = None,
-    media: MediaChoice = MediaKinds.ALL,
+    media_kind: MediaKindFilter = None,
 ) -> MediaList:
-    hidden_filters = preferences.hidden_filters(authentication.user.id) if apply_hidden_filters else []
+    hidden_filters = [] if include_hidden else preferences.hidden_filters(authentication.user.id)
     request = SearchRequest(
         query=q,
         sort=sort,
@@ -206,7 +201,7 @@ def search_media(
         cursor=cursor,
         hidden_filters=tuple(hidden_filters),
         album=album,
-        media=media,
+        media_kind=media_kind,
     )
     page = search.search(request, restrictions.visible_media_filter())
     return MediaList(
@@ -224,12 +219,12 @@ def count_media(
     search: SearchServiceDependency,
     preferences: PreferencesServiceDependency,
     q: SearchText = "",
-    apply_hidden_filters: ApplyHiddenFilters = True,
+    include_hidden: IncludeHidden = False,
     album: AlbumName = None,
-    media: MediaChoice = MediaKinds.ALL,
+    media_kind: MediaKindFilter = None,
 ) -> MediaCount:
-    hidden_filters = preferences.hidden_filters(authentication.user.id) if apply_hidden_filters else []
-    found = search.count(q, tuple(hidden_filters), restrictions.visible_media_filter(), album, media)
+    hidden_filters = [] if include_hidden else preferences.hidden_filters(authentication.user.id)
+    found = search.count(q, tuple(hidden_filters), restrictions.visible_media_filter(), album, media_kind)
     return MediaCount(count=found.count, effective_query=found.effective_query)
 
 
@@ -326,14 +321,18 @@ def get_tag_counts(
 ) -> TagCountList:
     media = media_service.get_visible_media(media_id, restrictions)
     counts = tags.media_counts(list(media.tags))
-    return TagCountList(items=[TagCountItem(tag=str(count.tag), media_count=count.media_count) for count in counts])
+    return TagCountList(items=[TagWithCount(tag=str(count.tag), media_count=count.media_count) for count in counts])
 
 
 @router.get(
     "/{media_id}/file",
     summary="The original file; supports Range and If-None-Match. The token, or a URL from POST /media/{id}/stream",
     response_class=FileResponse,
-    responses={200: {"content": {"image/*": {}}}, 304: {"description": "Not modified"}, **problem_responses(401, 404)},
+    responses={
+        200: {"content": {"image/*": {}, "video/*": {}}},
+        304: {"description": "Not modified"},
+        **problem_responses(401, 404),
+    },
 )
 def get_media_file(
     media_id: int,
@@ -535,7 +534,6 @@ def _media_object(record: MediaRecord) -> MediaObject:
             storyboard=f"{base}/storyboard" if record.media_kind == "video" else None,
         ),
         media_kind=record.media_kind,  # type: ignore[arg-type]
-        duration_ms=record.duration_ms,
         video=_video_details(record),
     )
 
@@ -545,6 +543,7 @@ def _video_details(record: MediaRecord) -> VideoDetails | None:
         return None
 
     return VideoDetails(
+        duration_ms=record.duration_ms or 0,
         video_codec=record.video_codec or "",
         audio_codec=record.audio_codec,
         bitrate=record.bitrate,

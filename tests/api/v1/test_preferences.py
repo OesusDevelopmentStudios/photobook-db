@@ -61,5 +61,5 @@ def test_search_hides_filtered_media_by_default(client: TestClient, headers: dic
         return {item["id"] for item in body["items"]}, body["effective_query"]
 
     assert found({}) == ({shown}, "-rating:private")
-    assert found({"apply_hidden_filters": False}) == ({shown, hidden}, "")
+    assert found({"include_hidden": True}) == ({shown, hidden}, "")
     assert found({"q": "rating:private"}) == ({hidden}, "rating:private")

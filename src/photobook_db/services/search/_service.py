@@ -33,10 +33,9 @@ class Sort(StrEnum):
     ALBUM = "album"  # when the album tag was added, then by file name; only with an album
 
 
-class MediaKinds(StrEnum):
+class MediaKind(StrEnum):
     IMAGE = "image"
     VIDEO = "video"
-    ALL = "all"
 
 
 class Order(StrEnum):
@@ -54,7 +53,7 @@ class SearchRequest:
     cursor: str | None = None  # next_cursor of the previous page
     hidden_filters: tuple[str, ...] = ()
     album: str | None = None  # only this album's media, e.g. "vacation_2015"
-    media: MediaKinds = MediaKinds.ALL
+    media_kind: MediaKind | None = None  # None: both
 
 
 @dataclass(frozen=True)
@@ -96,7 +95,7 @@ class SearchService:
         sort_keys = _sort_keys(request.sort, request.seed, links)
         descending = request.sort not in (Sort.RANDOM, Sort.ALBUM) and request.order == Order.DESC
         statement = _in_album(select(Media.id, *sort_keys), links)
-        statement = statement.where(matching_condition(filtered.tree), visible_media, _of_media(request.media))
+        statement = statement.where(matching_condition(filtered.tree), visible_media, _of_kind(request.media_kind))
         if request.cursor is not None:
             last_values, last_id = _decode_cursor(request.cursor, request.sort)
             statement = statement.where(_after(sort_keys, last_values, last_id, descending))
@@ -118,13 +117,13 @@ class SearchService:
         hidden_filters: tuple[str, ...],
         visible_media: ColumnElement[bool],
         album: str | None = None,
-        media: MediaKinds = MediaKinds.ALL,
+        media_kind: MediaKind | None = None,
     ) -> SearchCount:
         """How many media search() finds over all its pages. Raises 400 invalid_query or 422 invalid_tag."""
         filtered = self._filtered(query, hidden_filters)
         links = None if album is None else _album_links(album)
         statement = _in_album(select(func.count(Media.id)), links)
-        statement = statement.where(matching_condition(filtered.tree), visible_media, _of_media(media))
+        statement = statement.where(matching_condition(filtered.tree), visible_media, _of_kind(media_kind))
         with self._database.session() as session:
             count = session.scalar(statement) or 0
 
@@ -180,8 +179,8 @@ class SearchService:
         return apply_hidden_filters(query, tree, list(hidden_filters), namespace_names)
 
 
-def _of_media(media: MediaKinds) -> ColumnElement[bool]:
-    return true() if media == MediaKinds.ALL else Media.media_kind == media.value
+def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
+    return true() if media_kind is None else Media.media_kind == media_kind.value
 
 
 def _album_links(album: str) -> Subquery:
