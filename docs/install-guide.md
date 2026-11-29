@@ -14,7 +14,7 @@ The install script does all of this for you. It asks where things go, each with 
 curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh
 ```
 
-Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.1.0` for a fixed release. To do it by
+Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.2.0` for a fixed release. To do it by
 hand instead, follow the steps below.
 
 ## What you need
