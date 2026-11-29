@@ -64,11 +64,11 @@ def tags(database: Database) -> TagsService:
 
 
 def suggestions(tags: TagsService, prefix: str = "", namespace: str | None = None, limit: int = 20) -> list[str]:
-    return [str(match.tag) for match in tags.autocomplete(prefix, namespace, limit)]
+    return [str(match.tag) for match in tags.tag_page(prefix, namespace, limit).items]
 
 
 def test_most_used_tags_come_first(tags: TagsService) -> None:
-    matches = tags.autocomplete()
+    matches = tags.tag_page().items
 
     assert [(str(match.tag), match.media_count) for match in matches][:2] == [
         ("author:sample_artist", 3),
@@ -77,7 +77,7 @@ def test_most_used_tags_come_first(tags: TagsService) -> None:
 
 
 def test_tags_without_images_come_last(tags: TagsService) -> None:
-    found = tags.autocomplete(limit=100)
+    found = tags.tag_page(limit=100).items
     counts = [match.media_count for match in found]
 
     assert counts == sorted(counts, reverse=True) and counts[-1] == 0

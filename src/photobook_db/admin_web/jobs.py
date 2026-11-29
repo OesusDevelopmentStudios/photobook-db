@@ -164,7 +164,7 @@ def _tag_fields(request: Request, entered: dict[str, str]) -> list[TagField]:
         if namespace.allowed_values is not None:  # fixed values, e.g. the ratings
             fields.append(TagField(namespace.name, "choice", value, list(namespace.allowed_values)))
         elif namespace.single_value:
-            known = [match.tag.name for match in tags.autocomplete(namespace=namespace.name, limit=SUGGESTIONS)]
+            known = [match.tag.name for match in tags.tag_page(namespace=namespace.name, limit=SUGGESTIONS).items]
             fields.append(TagField(namespace.name, "single", value, known))
         else:
             fields.append(TagField(namespace.name, "several", value, []))

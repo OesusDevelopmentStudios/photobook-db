@@ -14,7 +14,7 @@ from photobook_db.services.storage import StorageService
 from photobook_db.utils.problems import Problem
 
 WEB_ACCENT_COLOR_SETTING = "web_accent_color"
-DEFAULT_WEB_ACCENT_COLOR = "#3daee9"  # the Plasma default, so the pages match a stock KDE desktop
+_DEFAULT_WEB_ACCENT_COLOR = "#3daee9"  # the Plasma default, so the pages match a stock KDE desktop
 _COLOR_PATTERN = re.compile("#[0-9a-f]{6}")
 
 
@@ -78,7 +78,7 @@ class ServerSettings:
 
         web_accent_color = None
         if changes.web_accent_color is not None:
-            web_accent_color = checked_web_accent_color(changes.web_accent_color)
+            web_accent_color = _checked_web_accent_color(changes.web_accent_color)
 
         if web_accent_color is not None:
             self._settings.set(WEB_ACCENT_COLOR_SETTING, web_accent_color)
@@ -98,10 +98,10 @@ class ServerSettings:
 
     def web_accent_color(self) -> str:
         """Read by every web admin page, so on its own rather than through current()."""
-        return self._settings.get(WEB_ACCENT_COLOR_SETTING) or DEFAULT_WEB_ACCENT_COLOR
+        return self._settings.get(WEB_ACCENT_COLOR_SETTING) or _DEFAULT_WEB_ACCENT_COLOR
 
 
-def checked_web_accent_color(text: str) -> str:
+def _checked_web_accent_color(text: str) -> str:
     """"#3DAEE9" → "#3daee9". Raises 422 validation_error."""
     color = text.strip().lower()
     if not _COLOR_PATTERN.fullmatch(color):
@@ -117,9 +117,7 @@ def checked_web_accent_color(text: str) -> str:
 
 
 __all__ = [
-    "DEFAULT_WEB_ACCENT_COLOR",
     "ServerSettings",
     "ServerSettingsInfo",
     "SettingsChanges",
-    "checked_web_accent_color",
 ]

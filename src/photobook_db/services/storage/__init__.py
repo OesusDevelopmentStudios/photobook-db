@@ -5,23 +5,16 @@
 
 from photobook_db.services.storage._paths import (
     DEFAULT_PATH_TEMPLATE,
-    FOLDER_NAME_MAX_BYTES,
-    UNKNOWN_FOLDER,
-    VARIOUS_FOLDER,
     PathTemplate,
     file_name,
     folder_name,
     folder_path,
     parse_path_template,
 )
-from photobook_db.services.storage._service import PATH_TEMPLATE_SETTING, StorageService
+from photobook_db.services.storage._service import StorageService
 
 __all__ = [
     "DEFAULT_PATH_TEMPLATE",
-    "PATH_TEMPLATE_SETTING",
-    "FOLDER_NAME_MAX_BYTES",
-    "UNKNOWN_FOLDER",
-    "VARIOUS_FOLDER",
     "PathTemplate",
     "StorageService",
     "file_name",

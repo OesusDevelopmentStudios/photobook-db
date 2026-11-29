@@ -15,12 +15,12 @@ from pathlib import Path
 
 from photobook_db.utils.problems import Problem
 
-APP_SPECIFIC_MESSAGE = b"photobook-db"
+_APP_SPECIFIC_MESSAGE = b"photobook-db"
 
 
 def app_specific_id(machine_id: str) -> str:
     """What a client on the computer with this machine ID sends."""
-    return hmac.new(machine_id.strip().encode(), APP_SPECIFIC_MESSAGE, hashlib.sha256).hexdigest()
+    return hmac.new(machine_id.strip().encode(), _APP_SPECIFIC_MESSAGE, hashlib.sha256).hexdigest()
 
 
 class SameMachine:
@@ -53,4 +53,4 @@ def _expected_id(machine_id_file: Path) -> str | None:
     return app_specific_id(machine_id) if machine_id else None
 
 
-__all__ = ["APP_SPECIFIC_MESSAGE", "SameMachine", "app_specific_id"]
+__all__ = ["SameMachine", "app_specific_id"]

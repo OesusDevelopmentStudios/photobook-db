@@ -38,7 +38,6 @@ SHARED_COLUMNS = (
     "id", "sha256", "storage_path", "original_filename", "mime_type", "width", "height", "file_size", "taken_at",
     "taken_at_source", "taken_at_utc_offset_minutes", "imported_at", "updated_at", "imported_by_user_id", "revision",
 )
-VIDEO_COLUMNS = ("media_kind", "duration_ms", "video_codec", "audio_codec", "bitrate", "frame_rate")
 NEW_FILE_MOVE = "file_move_new"
 
 namespace_table = sa.table(

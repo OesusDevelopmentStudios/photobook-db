@@ -165,18 +165,6 @@ class TagsService:
 
         return [TagCount(tag, counts.get(tag, 0)) for tag in tags]
 
-    def autocomplete(
-        self,
-        prefix: str = "",
-        namespace: str | None = None,
-        limit: int = 20,
-        is_hidden: Callable[[TagName], bool] | None = None,
-    ) -> list[TagCount]:
-        """Tags starting with `prefix`, most used first. "author:sam" searches one namespace, "sam" all of them.
-        Tags for which `is_hidden` says so are left out (a restricted user's tags). `media_count` counts all
-        media, also ones a restricted user cannot see."""
-        return self._most_used(prefix, namespace, limit, is_hidden, after=None)
-
     def tag_page(
         self,
         prefix: str = "",
@@ -185,7 +173,9 @@ class TagsService:
         is_hidden: Callable[[TagName], bool] | None = None,
         cursor: str | None = None,
     ) -> TagPage:
-        """As autocomplete(), a page at a time, for browsing every tag of a namespace. Media tagged meanwhile
+        """Tags starting with `prefix`, most used first. "author:sam" searches one namespace, "sam" all of them.
+        Tags for which `is_hidden` says so are left out (a restricted user's tags). `media_count` counts all
+        media, also ones a restricted user cannot see. Media tagged meanwhile
         change the counts, so a tag may be skipped or repeated across pages. Raises 422 validation_error for a
         damaged cursor."""
         after = None if cursor is None else _decode_cursor(cursor)

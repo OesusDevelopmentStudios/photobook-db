@@ -5,7 +5,6 @@
 
 from photobook_db.services.tags._names import (
     GENERAL_NAMESPACE,
-    RESERVED_NAMESPACE_NAMES,
     TagName,
     normalized_namespace_name,
     normalized_tag_name,
@@ -23,7 +22,6 @@ __all__ = [
     "GENERAL_NAMESPACE",
     "META_NAMESPACE",
     "NamespaceInfo",
-    "RESERVED_NAMESPACE_NAMES",
     "TagCount",
     "TagName",
     "TagPage",

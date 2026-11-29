@@ -3,6 +3,6 @@
 
 """Turning a library image, saved into its file without losing quality."""
 
-from photobook_db.services.rotation._service import ROTATIONS, RotationService
+from photobook_db.services.rotation._service import RotationService
 
-__all__ = ["ROTATIONS", "RotationService"]
+__all__ = ["RotationService"]

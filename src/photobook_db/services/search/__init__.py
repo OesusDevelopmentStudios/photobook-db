@@ -4,7 +4,6 @@
 """Searching media with the query language: parsing queries and turning them into database queries."""
 
 from photobook_db.services.search._parser import (
-    DATE_FIELDS,
     All,
     AnyOf,
     DateMatch,
@@ -37,7 +36,6 @@ from photobook_db.services.search._service import (
 
 __all__ = [
     "AlbumSummary",
-    "DATE_FIELDS",
     "DEFAULT_LIMIT",
     "MAX_LIMIT",
     "MAX_TERMS",
