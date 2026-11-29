@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+from photobook_db.services.importer._inspection import MediaFacts
 from photobook_db.services.tags import META_NAMESPACE, TagName
 
 # The file type's tag, by MIME type
@@ -25,7 +26,16 @@ _HI_RES_SIZE = (1600, 1200)
 _ABSURD_RES_SIZE = (3200, 2400)
 
 
-def meta_tags_for(mime_type: str, width: int, height: int, animated: bool) -> list[TagName]:
+def meta_tags(facts: MediaFacts) -> list[TagName]:
+    """The server's own tags for a file: what it is, read from the file itself."""
+    video = facts.video
+    if video is None:
+        return image_meta_tags(facts.type.mime_type, facts.width, facts.height, facts.animated)
+
+    return video_meta_tags(video.container, video.width, video.height, video.audio_codec is not None, video.duration_ms)
+
+
+def image_meta_tags(mime_type: str, width: int, height: int, animated: bool) -> list[TagName]:
     """The kind of picture, its file type and its size class. A rotation swaps width and height, which changes
     none of them."""
     names = ["animated" if animated else "still_image"]

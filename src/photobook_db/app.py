@@ -87,7 +87,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.jobs.register(JobKind.FOLDER_IMPORT, app.state.folder_import.run)
         relayout = Relayout(app.state.jobs, app.state.media)
         app.state.jobs.register(JobKind.RELAYOUT, relayout.run)
-        meta_tagging = MetaTagging(app.state.jobs, app.state.media, app.state.storage)
+        meta_tagging = MetaTagging(app.state.jobs, app.state.media, app.state.storage, app.state.importer)
         app.state.jobs.register(JobKind.META_TAGS, meta_tagging.run)
         app.state.server_settings = ServerSettings(
             app.state.storage, app.state.importer, relayout, settings, config.import_dir

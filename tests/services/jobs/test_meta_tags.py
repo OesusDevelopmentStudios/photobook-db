@@ -3,6 +3,8 @@
 
 """Meta tags for images stored before the server set them on import, with real files and the real worker."""
 
+import shutil
+import subprocess
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -36,7 +38,7 @@ class Library:
             self.images, tags, self.storage, ThumbnailsService(tmp_path / "t"), settings, MediaProbe()
         )
         self.jobs = JobsService(database)
-        self.meta_tagging = MetaTagging(self.jobs, self.images, self.storage)
+        self.meta_tagging = MetaTagging(self.jobs, self.images, self.storage, self.importer)
         self.jobs.register(JobKind.META_TAGS, self.meta_tagging.run)
         self.admin = AuthService(database).create_user("admin_user", "correct horse battery", Role.ADMIN)
 
@@ -48,6 +50,17 @@ class Library:
         image = self.importer.import_media(incoming, UploadMetadata(f"{colour}.gif", tags=tags), None, Restrictions([]))
         self._remove_meta_tags(image.id)
         return image
+
+    def add_older_video(self) -> MediaRecord:
+        incoming = self.importer.new_incoming_path()
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=1",
+             "-c:v", "mpeg4", "-f", "mp4", str(incoming)],
+            check=True,
+        )
+        video = self.importer.import_media(incoming, UploadMetadata("waves.mp4"), None, Restrictions([]))
+        self._remove_meta_tags(video.id)
+        return video
 
     def _remove_meta_tags(self, media_id: int) -> None:
         meta_tag_ids = select(Tag.id).join(Namespace).where(Namespace.name == "meta")
@@ -95,6 +108,16 @@ def test_gives_older_images_their_meta_tags(library: Library, worker: None) -> N
     assert library.finished(job).result == {"tagged": 2, "failed": []}
     assert library.tags_of(still) == ["general:summer", "meta:gif", "meta:low_res", "meta:still_image"]
     assert library.tags_of(moving) == ["general:summer", "meta:animated", "meta:gif", "meta:low_res"]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg is not installed")
+def test_a_video_gets_the_meta_tags_of_a_video(library: Library, worker: None) -> None:
+    video = library.add_older_video()
+
+    job = library.finished(library.meta_tagging.start_if_needed())  # type: ignore[arg-type]
+
+    assert job.result == {"tagged": 1, "failed": []}
+    assert library.tags_of(video) == ["meta:low_res", "meta:mp4", "meta:no_sound", "meta:video"]
 
 
 def test_nothing_to_do_when_every_image_has_them(library: Library) -> None:

@@ -17,8 +17,8 @@ from photobook_db.services.importer._inspection import (
     video_facts,
     videos_not_supported,
 )
+from photobook_db.services.importer._meta_tags import meta_tags
 from photobook_db.services.media_probe import MediaProbe
-from photobook_db.services.meta_tags import meta_tags_for, video_meta_tags
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService, file_name
 from photobook_db.services.tags import TagName, TagsService
@@ -166,6 +166,10 @@ class ImporterService:
         frame = self._media_probe.frame(path, min(duration_ms // 10, POSTER_LATEST_MS), largest)
         return frame if frame is not None else self._media_probe.frame(path, 0, largest)
 
+    def meta_tags_of(self, path: Path) -> list[TagName]:
+        """Of a stored file, as an upload of it would get them. Raises 415 unsupported_media_type."""
+        return meta_tags(self._inspect(path))
+
     def _inspect(self, path: Path) -> MediaFacts:
         """An image, as Pillow reads it; else a video, as FFmpeg does. Raises 415 unsupported_media_type."""
         try:
@@ -195,7 +199,7 @@ class ImporterService:
             facts = self._inspect(incoming)
             self._check_size(incoming, facts)
             tags = self._tags.resolve_tags(list(metadata.tags))
-            tags += _meta_tags(facts)
+            tags += meta_tags(facts)
             taken_at = self._taken_at(metadata, facts)
             restrictions.check_tags_allowed(tags, taken_at.time)
         except Exception:
@@ -262,14 +266,6 @@ class ImporterService:
             return TakenAt(metadata.file_mtime.replace(tzinfo=None), "file_mtime", None)
 
         return TakenAt(self._now(), "import_time", None)
-
-
-def _meta_tags(facts: MediaFacts) -> list[TagName]:
-    video = facts.video
-    if video is None:
-        return meta_tags_for(facts.type.mime_type, facts.width, facts.height, facts.animated)
-
-    return video_meta_tags(video.container, video.width, video.height, video.audio_codec is not None, video.duration_ms)
 
 
 def _video_fields(facts: MediaFacts) -> dict[str, object]:

@@ -3,11 +3,11 @@
 
 import pytest
 
-from photobook_db.services.meta_tags import meta_tags_for, video_meta_tags
+from photobook_db.services.importer import image_meta_tags, video_meta_tags
 
 
 def names(mime_type: str = "image/png", size: tuple[int, int] = (1000, 800), animated: bool = False) -> list[str]:
-    return [str(tag) for tag in meta_tags_for(mime_type, *size, animated)]
+    return [str(tag) for tag in image_meta_tags(mime_type, *size, animated)]
 
 
 def test_a_still_picture_has_its_kind_and_file_type() -> None:

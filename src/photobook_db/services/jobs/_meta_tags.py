@@ -4,10 +4,9 @@
 import logging
 from typing import Any
 
+from photobook_db.services.importer import ImporterService
 from photobook_db.services.media import MediaService
-from photobook_db.services.importer import inspect_image
 from photobook_db.services.jobs._service import JobContext, JobInfo, JobKind, JobsService
-from photobook_db.services.meta_tags import meta_tags_for
 from photobook_db.services.storage import StorageService
 
 _logger = logging.getLogger(__name__)
@@ -17,10 +16,13 @@ class MetaTagging:
     """Gives the media that have no meta tags theirs, read from their files: those stored before the server set
     meta tags on import."""
 
-    def __init__(self, jobs: JobsService, media: MediaService, storage: StorageService) -> None:
+    def __init__(
+        self, jobs: JobsService, media: MediaService, storage: StorageService, importer: ImporterService
+    ) -> None:
         self._jobs = jobs
         self._media = media
         self._storage = storage
+        self._importer = importer
 
     def start_if_needed(self) -> JobInfo | None:
         """At start-up; nothing if every media item has them, or if the job is waiting or running already."""
@@ -49,7 +51,6 @@ class MetaTagging:
     def _tag(self, media_id: int) -> None:
         with self._storage.changing_files():  # not while the file moves or a rotation rewrites it
             media = self._media.get_media(media_id)
-            facts = inspect_image(self._storage.absolute_path(media.storage_path))
+            meta_tags = self._importer.meta_tags_of(self._storage.absolute_path(media.storage_path))
 
-        meta_tags = meta_tags_for(facts.type.mime_type, facts.width, facts.height, facts.animated)
         self._media.set_meta_tags(media_id, meta_tags)
