@@ -13,9 +13,6 @@ _logger = logging.getLogger(__name__)
 
 
 class MetaTagging:
-    """Gives the media that have no meta tags theirs, read from their files: those stored before the server set
-    meta tags on import."""
-
     def __init__(
         self, jobs: JobsService, media: MediaService, storage: StorageService, importer: ImporterService
     ) -> None:
@@ -25,7 +22,7 @@ class MetaTagging:
         self._importer = importer
 
     def start_if_needed(self) -> JobInfo | None:
-        """At start-up; nothing if every media item has them, or if the job is waiting or running already."""
+        """None if every media item has them, or the job is queued or running already."""
         if self._jobs.has_unfinished_job(JobKind.META_TAGS) or not self._media.ids_without_meta_tags():
             return None
 
@@ -42,7 +39,7 @@ class MetaTagging:
                 tagged += 1
             except Exception:
                 _logger.exception("Could not read the file of media %s for its meta tags", media_id)
-                failed.append({"media_id": media_id, "code": "unreadable"})  # it stays without them
+                failed.append({"media_id": media_id, "code": "unreadable"})
 
             context.report_progress(done, len(media_ids))
 

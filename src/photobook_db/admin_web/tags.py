@@ -1,10 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Changing one tag on every media item, from its namespace's page: renaming it (which also merges it into another tag
-or moves it to another namespace) and deleting it. Restricted tags and hidden filters follow; files move in a job
-if their folders change. The Tags page's addresses from before 0.2.0 lead to the namespace pages."""
-
 from typing import Annotated
 from urllib.parse import quote
 
@@ -21,7 +17,7 @@ from photobook_db.services.tags import TagName
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces/{namespace}/tags/{name}")
-old_urls = APIRouter(prefix="/tags")  # the Tags page before 0.2.0; bookmarks may still lead there
+old_urls = APIRouter(prefix="/tags")  # bookmarks may still lead here
 
 
 @router.post("/rename", response_class=HTMLResponse)
@@ -48,7 +44,6 @@ def rename_tag(
 
 @router.get("/delete", response_class=HTMLResponse)
 def confirm_deletion(request: Request, session: AdminPage, namespace: str, name: str) -> HTMLResponse:
-    """A page of its own: deleting takes the tag off every media item, and cannot be undone."""
     tag = TagName(namespace, name)
     media_count = request.app.state.tags.media_count(tag)
     if media_count is None:
@@ -60,7 +55,7 @@ def confirm_deletion(request: Request, session: AdminPage, namespace: str, name:
         "tag_path": tag_path(tag),
         "tags_path": tags_path(namespace),
         "media_count": media_count,
-        "fixed": namespace in request.app.state.tags.fixed_values(),  # a value, e.g. a rating
+        "fixed": namespace in request.app.state.tags.fixed_values(),
     }
     return templates.TemplateResponse(request, "tag_delete.html", context)
 
@@ -73,12 +68,10 @@ def delete_tag(request: Request, session: AdminForm, namespace: str, name: str) 
         if problem.status == 404:
             raise PageError(404, "This tag does not exist (any more).") from None
 
-        raise PageError(problem.status, problem_message(problem)) from None  # e.g. a tag the server sets
+        raise PageError(problem.status, problem_message(problem)) from None
 
     return RedirectResponse(_with_job(f"{tags_path(namespace)}?deleted=true", job), status_code=303)
 
-
-# --- The old addresses
 
 @old_urls.get("")
 def moved_tags_page() -> RedirectResponse:
@@ -87,7 +80,6 @@ def moved_tags_page() -> RedirectResponse:
 
 @old_urls.get("/{namespace}/{name}")
 def moved_tag_page(namespace: str, name: str) -> RedirectResponse:
-    """The tag on its namespace's page, found by its name."""
     return RedirectResponse(f"{tags_path(namespace)}?search={quote(name)}", status_code=301)
 
 
@@ -97,9 +89,7 @@ def moved_deletion(namespace: str, name: str) -> RedirectResponse:
 
 
 def _in_namespace(request: Request, namespace: str, typed: str) -> str:
-    """The field holds the name only: it stays in the page's namespace unless it starts with another namespace,
-    e.g. "album:summer", which moves the tag there. Like any typed tag, "re:zero" is a name if "re" is no
-    namespace."""
+    """Stays in the page's namespace unless it starts with another namespace, e.g. "album:summer"."""
     prefix, separator, _name = typed.strip().partition(":")
     if separator and prefix.strip().lower() in request.app.state.tags.namespace_names():
         return typed
@@ -112,5 +102,4 @@ def _tag_admin(request: Request) -> TagAdmin:
 
 
 def _with_job(target: str, job: JobInfo | None) -> str:
-    """The page after a change links to the job that moves the files, if there is one."""
     return target if job is None else f"{target}&relayout_job={job.id}"

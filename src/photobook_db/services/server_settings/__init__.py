@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The server's settings as the admin sees them: the API and the web admin pages read and change them here."""
-
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,10 +19,10 @@ _COLOR_PATTERN = re.compile("#[0-9a-f]{6}")
 @dataclass(frozen=True)
 class ServerSettingsInfo:
     path_template: str
-    max_image_upload_bytes: int  # for images
+    max_image_upload_bytes: int
     max_video_upload_bytes: int
     web_accent_color: str  # "#rrggbb"
-    library_dir: Path  # from the environment; read-only here
+    library_dir: Path
     import_dir: Path | None
 
 
@@ -64,8 +62,8 @@ class ServerSettings:
         )
 
     def change(self, changes: SettingsChanges, user_id: int | None) -> tuple[ServerSettingsInfo, JobInfo | None]:
-        """All or nothing: every value is checked before any is stored. A different path template starts a
-        relayout job, which is returned. Raises 422 validation_error."""
+        """All or nothing; a different path template starts a relayout job, which is returned. Raises 422
+        validation_error."""
         template = None
         if changes.path_template is not None:
             template = self._storage.checked_path_template(changes.path_template)

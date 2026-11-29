@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The SQLite database: opening it, bringing its schema up to date, and sessions."""
-
 from pathlib import Path
 
 from sqlalchemy import Engine
@@ -27,7 +25,6 @@ class Database:
 
 
 def open_database(database_path: Path) -> Database:
-    """Opens the database, creating it or upgrading its schema first if needed."""
     engine = create_sqlite_engine(database_path)
     upgrade_to_latest_schema(engine)
     return Database(engine)

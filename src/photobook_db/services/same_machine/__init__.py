@@ -1,13 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Whether a client runs on the server's own computer, and then where the library folder is there, so the
-desktop app can show a media item's file in the file manager.
-
-Both sides know the computer's machine ID (/etc/machine-id). The client sends an ID derived from it,
-HMAC-SHA256 with the machine ID as written in the file as the key and "photobook-db" as the message, in hex,
-so the machine ID itself never leaves the computer. The client's address is not used: behind a reverse
-proxy, or through rootless Podman's port forwarding, a remote client can look local and a local one remote."""
+"""The client sends HMAC-SHA256 of "photobook-db" keyed with the machine ID, so the ID never leaves the
+computer. Its address is not used: behind a proxy or Podman's port forwarding it can look local or remote."""
 
 import hashlib
 import hmac
@@ -19,15 +14,12 @@ _APP_SPECIFIC_MESSAGE = b"photobook-db"
 
 
 def app_specific_id(machine_id: str) -> str:
-    """What a client on the computer with this machine ID sends."""
     return hmac.new(machine_id.strip().encode(), _APP_SPECIFIC_MESSAGE, hashlib.sha256).hexdigest()
 
 
 class SameMachine:
     def __init__(self, machine_id_file: Path, host_library_dir: Path) -> None:
-        """machine_id_file: the machine ID of the computer the server runs on, e.g. mounted into a container.
-        Read once; if it cannot be read, no client is on the same machine. host_library_dir: the library
-        folder as that computer's programs see it."""
+        """machine_id_file is read once; if it cannot be read, no client is on the same machine."""
         self._expected_id = _expected_id(machine_id_file)
         self._host_library_dir = host_library_dir
 

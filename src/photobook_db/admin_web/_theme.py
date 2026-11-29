@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The look of the pages: KDE's Breeze Dark colours with the accent colour the admin chose."""
-
-# The accent colours Plasma's own Colours settings offer, so the pages can match the desktop.
+# Plasma's own accent colours, so the pages can match the desktop.
 PLASMA_ACCENT_COLORS = [
     ("Pink", "#e93a9a"),
     ("Red", "#e93d58"),
@@ -22,7 +20,6 @@ DARK_TEXT = "#232629"
 
 
 def readable_text_on(background: str) -> str:
-    """Light or dark text, whichever contrasts more with the background (WCAG 2 contrast ratio)."""
     background_luminance = _relative_luminance(background)
     light_contrast = (_relative_luminance(LIGHT_TEXT) + 0.05) / (background_luminance + 0.05)
     dark_contrast = (background_luminance + 0.05) / (_relative_luminance(DARK_TEXT) + 0.05)

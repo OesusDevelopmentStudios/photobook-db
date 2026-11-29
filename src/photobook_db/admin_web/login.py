@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/admin/login and /admin/logout: admin logins in the browser."""
-
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
@@ -34,7 +32,7 @@ _LOGIN_MESSAGES = {
 def login_form(request: Request, next: str = "/admin") -> Response:
     try:
         admin_session(request)
-        return RedirectResponse(_safe_return_path(next), status_code=303)  # logged in already
+        return RedirectResponse(_safe_return_path(next), status_code=303)
     except LoginRequired:
         return _login_page(request, next)
 

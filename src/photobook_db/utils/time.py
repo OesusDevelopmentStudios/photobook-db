@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 
 
 def utc_now() -> datetime:
-    """The current time in UTC, without a time zone attached, as the database stores it."""
     return datetime.now(UTC).replace(tzinfo=None)
 
 

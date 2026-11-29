@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/admin/settings: the path template, the upload limits and the accent colour of these pages. Rating values are
-managed on the rating namespace's page."""
-
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -25,8 +22,6 @@ MIB = 1024 * 1024
 
 @dataclass(frozen=True)
 class SettingsForm:
-    """The values in the form: the stored ones, or what the admin entered if it could not be saved."""
-
     path_template: str
     max_image_upload_mib: int
     max_video_upload_mib: int
@@ -65,7 +60,6 @@ def save_settings(
         form = SettingsForm(path_template, max_image_upload_mib, max_video_upload_mib)
         return _page(request, session, form, error=problem_message(problem), status_code=problem.status)
 
-    # Back to the page with a GET, so reloading it does not send the form again.
     target = "/admin/settings?saved=true"
     if relayout_job is not None:
         target += f"&relayout_job={relayout_job.id}"

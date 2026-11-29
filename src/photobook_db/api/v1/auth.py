@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/auth: logging in and out of a device, and who is logged in."""
-
 from datetime import datetime
 
 from fastapi import APIRouter, status

@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Each user's preferences: the search filters hidden from their default view."""
-
 from collections.abc import Callable, Collection
 
 from sqlalchemy import select
@@ -27,8 +25,7 @@ class PreferencesService:
             return [] if preferences is None else list(preferences.hidden_filters)
 
     def set_hidden_filters(self, user_id: int, hidden_filters: list[str]) -> list[str]:
-        """Replaces the whole list. Each filter is one search term without a leading '-' (the '-' is added when
-        searching). Raises 422 validation_error naming the filter."""
+        """Each filter without a leading '-', which searching adds. Raises 422 validation_error naming the filter."""
         cleaned = checked_terms(hidden_filters, "body.hidden_filters", self._namespace_names())
         with self._database.session() as session:
             session.merge(UserPreferences(user_id=user_id, hidden_filters=cleaned))

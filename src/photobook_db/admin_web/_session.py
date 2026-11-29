@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Admin logins in the browser: a token like the desktop app's, kept in a cookie, and a CSRF token on every
-form. The cookie is HttpOnly (scripts cannot read it) and SameSite=Strict (other sites cannot send it)."""
-
 import hashlib
 import hmac
 from dataclasses import dataclass
@@ -27,7 +24,7 @@ DEVICE_NAME = "Web admin"
 class AdminSession:
     user: UserInfo
     token_id: int
-    csrf_token: str  # goes into every form
+    csrf_token: str
 
 
 class LoginRequired(Exception):
@@ -37,8 +34,6 @@ class LoginRequired(Exception):
 
 
 class PageError(Exception):
-    """Shown as a page of its own, for errors no form can show."""
-
     def __init__(self, status_code: int, message: str) -> None:
         super().__init__(message)
         self.status_code = status_code
@@ -59,7 +54,6 @@ def install_page_handlers(app: FastAPI) -> None:
 
 
 def admin_session(request: Request) -> AdminSession:
-    """Pages for admins: without a valid login, the browser is sent to the login page."""
     return_to = request.url.path if request.method == "GET" else None
     token = request.cookies.get(COOKIE_NAME)
     if token is None:
@@ -69,10 +63,10 @@ def admin_session(request: Request) -> AdminSession:
     try:
         authentication = auth.authenticate(token)
     except Problem:
-        raise LoginRequired(return_to) from None  # expired or logged out
+        raise LoginRequired(return_to) from None
 
     if authentication.user.role != Role.ADMIN:
-        raise LoginRequired(return_to)  # no longer an admin
+        raise LoginRequired(return_to)
 
     return AdminSession(authentication.user, authentication.token_id, csrf_token_for(token))
 
@@ -80,7 +74,6 @@ def admin_session(request: Request) -> AdminSession:
 def checked_form_session(
     session: Annotated[AdminSession, Depends(admin_session)], csrf_token: Annotated[str, Form()] = ""
 ) -> AdminSession:
-    """Forms that change something: the CSRF token proves the form came from these pages."""
     if not hmac.compare_digest(csrf_token, session.csrf_token):
         raise PageError(403, "This form has expired. Go back, reload the page and try again.")
 

@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Changing stored terms (restrictions, hidden filters) after an admin renamed or deleted a tag, or removed a
-namespace. A term that does not name the tag keeps its text as written. Wildcards are patterns, not tags, so a
-renamed or deleted tag leaves them alone; a removed namespace takes its patterns too."""
+"""Wildcards are patterns, not tags, so a renamed or deleted tag leaves them alone; a removed namespace takes
+them too."""
 
 from collections.abc import Callable, Collection
 
@@ -12,7 +11,6 @@ from photobook_db.services.tags import TagName
 
 
 def renamed_in_term(term: str, old_tag: TagName, new_tag: TagName, namespace_names: Collection[str]) -> str:
-    """The term naming new_tag wherever it named old_tag."""
     tree = _parse_term(term, namespace_names)
     if not _names(tree, lambda node: _is_tag(node, old_tag)):
         return term
@@ -21,14 +19,12 @@ def renamed_in_term(term: str, old_tag: TagName, new_tag: TagName, namespace_nam
 
 
 def without_tag_in_term(term: str, tag: TagName, namespace_names: Collection[str]) -> str | None:
-    """None if the term goes. In an OR only the tag goes (rating:private|restricted → rating:restricted); a term
-    that names the tag in any other way can no longer match as written, so it goes whole."""
+    """None if the term goes. In an OR only the tag goes (a|b → b); otherwise the whole term goes."""
     return _without_in_term(term, lambda node: _is_tag(node, tag), namespace_names)
 
 
 def without_namespace_in_term(term: str, namespace: str, namespace_names: Collection[str]) -> str | None:
-    """As without_tag_in_term(), for every tag and pattern of a namespace that is removed: afterwards the term
-    would read them as general tags. Call it while the namespace still exists."""
+    """Call it while the namespace still exists: afterwards the term would read its tags as general ones."""
     return _without_in_term(
         term, lambda node: isinstance(node, TagMatch) and node.namespace == namespace, namespace_names
     )
@@ -75,7 +71,7 @@ def _grouped(node: Node) -> str:
 
 
 def _parse_term(term: str, namespace_names: Collection[str]) -> Node:
-    [tree] = parse_query(term, namespace_names).operands  # a stored term is one term
+    [tree] = parse_query(term, namespace_names).operands
     return tree
 
 

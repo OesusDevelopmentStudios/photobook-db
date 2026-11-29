@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Single search terms as stored lists: hidden filters and restrictions. And whether a term matches a media item
-whose tags are known, without asking the database."""
-
 from collections.abc import Collection
 from datetime import datetime
 
@@ -16,8 +13,7 @@ TERM_MAX_LENGTH = 200
 
 
 def checked_terms(terms: list[str], field: str, namespace_names: Collection[str]) -> list[str]:
-    """Trims the terms and checks each: one search term, no spaces, no leading '-', valid syntax. Raises 422
-    validation_error naming the term, e.g. body.hidden_filters.1."""
+    """Raises 422 validation_error naming the term, e.g. body.hidden_filters.1."""
     cleaned = [term.strip() for term in terms]
     if len(cleaned) > MAX_TERMS:
         raise _invalid(field, f"At most {MAX_TERMS} terms.")

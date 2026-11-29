@@ -22,8 +22,7 @@ from photobook_db.utils.problems import Problem
 
 
 class Restrictions:
-    """One user's restrictions, parsed once per request. The only place that decides whether a user may see
-    a media item or use a tag. Admins have none."""
+    """Parsed once per request. The only place that decides whether a user may see a media item or use a tag."""
 
     def __init__(self, terms: list[All]) -> None:
         self._terms = terms
@@ -40,8 +39,8 @@ class Restrictions:
         return not any(tree_matches(term, tags, taken_at) for term in self._terms)
 
     def check_tags_allowed(self, tags_after: Collection[TagName], taken_at: datetime | None) -> None:
-        """For uploads and tag changes: a media item with these tags must stay visible to the user. Raises
-        403 tag_restricted naming the media item's tags that the applying restrictions mention."""
+        """A media item with these tags must stay visible to the user. Raises 403 tag_restricted naming the media item's
+        tags that the applying restrictions mention."""
         applying = [term for term in self._terms if tree_matches(term, tags_after, taken_at)]
         if not applying:
             return
@@ -66,8 +65,6 @@ class Restrictions:
 
 
 class AccessService:
-    """Per-user restricted tags, set by an admin: a block list of search terms."""
-
     def __init__(self, database: Database, namespace_names: Callable[[], Collection[str]]) -> None:
         self._database = database
         self._namespace_names = namespace_names

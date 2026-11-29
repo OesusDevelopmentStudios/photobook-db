@@ -51,7 +51,6 @@ class ValidationProblemModel(ProblemModel):
 
 
 def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
-    """Documents the given error statuses of an endpoint as problem responses."""
     return {
         status: {
             "model": ValidationProblemModel if status == 422 else ProblemModel,
@@ -63,8 +62,7 @@ def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
 
 
 class Problem(Exception):
-    """Raise anywhere to answer with a problem response. `extra` adds code-specific fields,
-    e.g. existing_media_id."""
+    """`extra` adds code-specific fields, e.g. existing_media_id."""
 
     def __init__(
         self,
@@ -92,8 +90,7 @@ def install_problem_handlers(app: FastAPI) -> None:
     _document_problems_with_their_media_type(app)
 
 
-# FastAPI documents every response schema under application/json. Problems are sent as
-# application/problem+json, so their schema is moved there.
+# FastAPI documents every response under application/json; problems are sent as application/problem+json.
 def _document_problems_with_their_media_type(app: FastAPI) -> None:
     generate_openapi = app.openapi
 

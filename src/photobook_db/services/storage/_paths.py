@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Where a media item is stored in the library: folders from the path template, a file name from the
-original name and the media item's SHA-256."""
-
 import re
 import unicodedata
 from collections.abc import Collection, Mapping, Sequence
@@ -16,7 +13,7 @@ from photobook_db.utils.problems import Problem
 DEFAULT_PATH_TEMPLATE = "{category}/{author}/{year}"
 DATE_PLACEHOLDERS = frozenset({"year", "month"})
 
-UNKNOWN_FOLDER = "_unknown"  # the media item has no tag in the namespace
+UNKNOWN_FOLDER = "_unknown"
 VARIOUS_FOLDER = "_various"  # the media item has several tags in the namespace, e.g. two authors
 
 FOLDER_NAME_MAX_BYTES = 100
@@ -41,7 +38,6 @@ class PathTemplate:
 
     @property
     def namespaces(self) -> frozenset[str]:
-        """The namespaces whose tags form folder names."""
         return frozenset(
             part.name
             for folder in self.folders
@@ -61,13 +57,11 @@ def parse_path_template(text: str, namespace_names: Collection[str]) -> PathTemp
 
 
 def folder_path(template: PathTemplate, tags: Mapping[str, Sequence[str]], taken_at: datetime) -> PurePosixPath:
-    """The folder of a media item, relative to the library. `tags` maps a namespace to the media item's tag names."""
     return PurePosixPath(*(_render_folder(folder, tags, taken_at) for folder in template.folders))
 
 
 def file_name(original_filename: str, sha256: str, extension: str) -> str:
-    """'<original stem>_<first 8 hex digits of the SHA-256>.<extension>': readable, and unique in practice.
-    The extension comes from the detected file type, not from the original name."""
+    """'<stem>_<first 8 hex digits of the SHA-256>.<extension>'; the extension comes from the detected type."""
     return f"{_file_stem(original_filename)}_{sha256[:HASH_LENGTH_IN_FILE_NAME]}.{extension}"
 
 
@@ -133,7 +127,6 @@ def _placeholder_value(name: str, tags: Mapping[str, Sequence[str]], taken_at: d
 
 
 def _file_stem(original_filename: str) -> str:
-    """The original name without folders and extension, safe as part of a file name."""
     last_part = re.split(r"[/\\]", original_filename)[-1]
     stem = last_part.rsplit(".", 1)[0] if "." in last_part.lstrip(".") else last_part
     stem = "".join("_" if unicodedata.category(character) == "Cc" else character for character in stem)

@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""What the routers need from the app: the services, and the user who sent the request."""
-
 from typing import Annotated
 
 from fastapi import Depends, Query, Request
@@ -81,7 +79,7 @@ def current_authentication(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_token)],
     auth: Annotated[AuthService, Depends(auth_service)],
 ) -> Authentication:
-    """Protects an endpoint: the request needs `Authorization: Bearer <token>`, or it gets 401."""
+    """The request needs `Authorization: Bearer <token>`, or it gets 401."""
     if credentials is None:
         raise not_authenticated()
 
@@ -92,7 +90,6 @@ def current_restrictions(
     authentication: Annotated[Authentication, Depends(current_authentication)],
     access: Annotated[AccessService, Depends(access_service)],
 ) -> Restrictions:
-    """What the logged-in user may see and use; none for admins. Every media endpoint needs it."""
     return access.restrictions_for(authentication.user)
 
 
@@ -106,8 +103,7 @@ def file_restrictions(
     exp: Annotated[int | None, Query(description="When the stream URL expires, in Unix time")] = None,
     sig: Annotated[str | None, Query(max_length=100, description="The stream URL's signature")] = None,
 ) -> Restrictions:
-    """Like current_restrictions, for a media item's file: a player that cannot send the token uses a signed stream URL
-    for that one file instead. Its login must still exist, and the user must still see the file."""
+    """A player that cannot send the token uses a signed stream URL for that one file instead."""
     if credentials is not None:
         authentication = auth.authenticate(credentials.credentials)
     elif t is not None and exp is not None and sig is not None:
@@ -120,7 +116,7 @@ def file_restrictions(
 
 
 def current_admin(authentication: Annotated[Authentication, Depends(current_authentication)]) -> Authentication:
-    """Protects an admin endpoint: other users get 403."""
+    """Other users get 403."""
     if authentication.user.role != Role.ADMIN:
         raise Problem(403, "forbidden", "Admins only", "This needs an admin account.")
 

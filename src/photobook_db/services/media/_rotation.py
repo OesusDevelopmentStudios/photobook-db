@@ -15,8 +15,7 @@ from photobook_db.utils.problems import Problem
 
 ROTATIONS = (90, 180, 270)  # clockwise degrees
 
-# JPEG and TIFF keep the turn in their EXIF orientation, so their image data stays as it is; the desktop app
-# applies that tag for these two only. PNG and BMP are lossless, so their pixels can be turned and saved again.
+# The desktop app applies the EXIF orientation of JPEG and TIFF only; PNG and BMP are lossless.
 _ORIENTATION_TAG_TYPES = {"image/jpeg", "image/tiff"}
 _PIXEL_TYPES = {"image/png": "PNG", "image/bmp": "BMP"}
 
@@ -27,7 +26,6 @@ _TRANSPOSE_CLOCKWISE = {
     270: Image.Transpose.ROTATE_90,
 }
 
-# What a saved PNG or BMP keeps besides its pixels
 _KEPT_INFO = ("icc_profile", "dpi", "transparency")
 
 
@@ -38,9 +36,8 @@ class RotationService:
         self._previews = previews
 
     def rotate(self, media_id: int, clockwise_degrees: int, restrictions: Restrictions) -> MediaRecord:
-        """Turns the image clockwise from how it is shown now, in its file; then its size, the next revision and
-        new thumbnails. Raises 404 not_found, also for an image the user is restricted from, and 422
-        rotation_not_supported for a type that cannot be turned without losing quality."""
+        """Clockwise from how it is shown now. Raises 404 not_found, also for an image the user is restricted from, and
+        422 rotation_not_supported for a type that cannot be turned without losing quality."""
         if clockwise_degrees not in ROTATIONS:
             raise ValueError(f"Not a quarter turn: {clockwise_degrees}")
 

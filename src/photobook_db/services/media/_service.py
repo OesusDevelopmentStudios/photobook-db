@@ -23,14 +23,14 @@ from photobook_db.utils.time import utc_now
 @dataclass(frozen=True)
 class NewMedia:
     sha256: str
-    storage_path: str  # relative to the library folder
+    storage_path: str
     original_filename: str
     mime_type: str
     width: int
     height: int
     file_size: int
     taken_at: datetime  # local wall-clock time
-    taken_at_source: str  # "exif", "container" (a video's own), "file_mtime" or "import_time"
+    taken_at_source: str
     taken_at_utc_offset_minutes: int | None
     imported_by_user_id: int | None
     media_kind: str = "image"  # or "video"; the rest only for videos
@@ -54,12 +54,12 @@ class MediaRecord:
     taken_at: datetime
     taken_at_source: str
     taken_at_utc_offset_minutes: int | None
-    imported_at: datetime  # UTC
-    updated_at: datetime  # UTC
+    imported_at: datetime
+    updated_at: datetime
     imported_by_user_id: int | None
     tags: list[TagName]  # sorted by namespace, then name
-    revision: int = 0  # how often the file was changed since it came in
-    media_kind: str = "image"  # or "video"; the rest only for videos
+    revision: int = 0
+    media_kind: str = "image"
     duration_ms: int | None = None
     video_codec: str | None = None
     audio_codec: str | None = None  # None: no sound
@@ -74,8 +74,6 @@ _logger = logging.getLogger(__name__)
 
 
 class MediaService:
-    """When a tag change affects a media item's folder, its file is moved."""
-
     def __init__(self, database: Database, tags: TagsService, storage: StorageService) -> None:
         self._database = database
         self._tags = tags
@@ -102,7 +100,7 @@ class MediaService:
             return session.scalar(statement) is not None
 
     def get_media_list(self, media_ids: list[int]) -> list[MediaRecord]:
-        """In the order of `media_ids`; ids that do not exist are left out. Tags are read in one query."""
+        """In the order of `media_ids`; ids that do not exist are left out."""
         with self._database.session() as session:
             media_rows = {media.id: media for media in session.scalars(select(Media).where(Media.id.in_(media_ids)))}
             tags = _tags_of(session, list(media_rows))
@@ -124,10 +122,9 @@ class MediaService:
     def change_tags_of_many(
         self, media_ids: list[int], add_tags: list[str], remove_tags: list[str], restrictions: Restrictions
     ) -> int:
-        """The same change for several media, in one transaction: if anything fails, nothing changes. Files
-        are moved after the commit. Media the user is restricted from count as unknown. Raises 404 not_found
-        without saying which id, 403 tag_restricted if a media item would become restricted, 422 invalid_tag, or
-        422 tag_read_only for a tag only the server sets."""
+        """One transaction: if anything fails, nothing changes; files are moved after the commit. Media the user is
+        restricted from count as unknown. Raises 404 not_found without saying which id, 403 tag_restricted if a media
+        item would become restricted, 422 invalid_tag, or 422 tag_read_only for a tag only the server sets."""
         additions = self._tags.resolve_tags(add_tags)
         removals = {self._tags.parse_tag(text) for text in remove_tags}
         self._tags.check_user_editable(removals)
@@ -149,8 +146,7 @@ class MediaService:
         return len(unique_ids)
 
     def set_meta_tags(self, media_id: int, meta_tags: list[TagName]) -> None:
-        """The server's own tags of a media item, read from its file, instead of those it had. No restrictions apply:
-        they describe the file, and no user asked for them. Raises 404 not_found."""
+        """No restrictions apply: the tags describe the file, and no user asked for them. Raises 404 not_found."""
         with self._database.session() as session:
             media = session.get(Media, media_id)
             if media is None:
@@ -162,7 +158,6 @@ class MediaService:
             session.commit()
 
     def ids_without_meta_tags(self) -> list[int]:
-        """Media stored before the server set meta tags on import."""
         has_meta_tag = (
             select(media_tag.c.media_id)
             .join(Tag, Tag.id == media_tag.c.tag_id)
@@ -174,10 +169,10 @@ class MediaService:
             return list(session.scalars(select(Media.id).where(~has_meta_tag).order_by(Media.id)))
 
     def replace_tag(self, old_tag: TagName, new_tag: TagName | None) -> list[int]:
-        """For admins: every media item with old_tag gets new_tag instead (a rename, or a merge if new_tag exists), or
-        loses it if new_tag is None; then old_tag is deleted. In one transaction. Files are not moved: returns the
-        ids of the changed media, for a relayout. The new tag keeps the time the old one was added (an album's
-        order); a media item that had both keeps the new one's. Raises 404 not_found."""
+        """Every media item with old_tag gets new_tag instead (a rename, or a merge if new_tag exists), or loses it if
+        new_tag is None; then old_tag is deleted, in one transaction. Files are not moved: returns the changed media
+        ids, for a relayout. The new tag keeps the time the old one was added (album order); a media item that had
+        both keeps the new one's. Raises 404 not_found."""
         with self._database.session() as session:
             old_tag_id = session.scalar(
                 select(Tag.id)
@@ -209,8 +204,7 @@ class MediaService:
         return changed_ids
 
     def delete_namespace_tags(self, namespace: str) -> list[int]:
-        """For admins removing a namespace: its tags come off every media item and are deleted, in one transaction.
-        Returns the ids of the changed media."""
+        """In one transaction. Returns the ids of the changed media."""
         with self._database.session() as session:
             namespace_tags = (
                 select(Tag.id, Tag.name)
@@ -237,15 +231,14 @@ class MediaService:
             return list(session.scalars(select(Media.id).order_by(Media.id)))
 
     def move_file_to_layout(self, media_id: int) -> bool:
-        """Moves the media item's file to where its tags and the path template place it. False if it was there.
-        Raises 404 not_found, or OSError if moving fails; the file then stays where the database says."""
+        """False if the file was there already. Raises 404 not_found, or OSError if moving fails; the file then stays
+        where the database says."""
         record = self.get_media(media_id)
         current_path = PurePosixPath(record.storage_path)
         return self._storage.move_to_layout(record.id, current_path, record.tags, record.taken_at) != current_path
 
     def record_file_change(self, media_id: int, width: int, height: int, file_size: int) -> MediaRecord:
-        """After the media item's file was changed in place, e.g. turned: its new size, and the next revision. The
-        sha256 stays the uploaded file's."""
+        """The sha256 stays the uploaded file's."""
         with self._database.session() as session:
             session.execute(
                 update(Media)
@@ -267,8 +260,7 @@ class MediaService:
             return session.scalar(select(Media.id).where(Media.sha256 == sha256))
 
     def create_media(self, new_media: NewMedia, tags: list[TagName]) -> MediaRecord:
-        """The media item, its new tags and their links in one transaction. Raises 409 duplicate_media if a
-        media item with the same SHA-256 exists, also when another upload was a moment faster."""
+        """Raises 409 duplicate_media if the SHA-256 exists, also when another upload was a moment faster."""
         now = utc_now()
         media = Media(**vars(new_media), imported_at=now, updated_at=now)
         with self._database.session() as session:
@@ -298,8 +290,7 @@ class MediaService:
         removals: set[TagName],
         check: TagChangeCheck,
     ) -> list[int]:
-        """Removes, then adds tags; in a single-value namespace an added tag replaces the current one. Does not
-        commit. Returns the ids of the media whose tags changed."""
+        """Does not commit. Returns the ids of the media whose tags changed."""
         single_value = {namespace.name for namespace in self._tags.list_namespaces() if namespace.single_value}
         current_tags = _tags_of(session, media_ids)
         changes: list[_TagChange] = []
@@ -316,8 +307,7 @@ class MediaService:
         return [change.media_id for change in changes]
 
     def _move_files_to_layout(self, media_ids: list[int]) -> None:
-        """After a tag change. A failed move leaves the file where the database says it is; it is logged, and
-        the tag change stays."""
+        """A failed move is logged; the file stays where the database says, and the tag change stays."""
         for media_id in media_ids:
             try:
                 self.move_file_to_layout(media_id)
@@ -389,7 +379,6 @@ def _save_tag_changes(session: Session, changes: list[_TagChange]) -> None:
 
 
 def _added_times(session: Session, tag_id: int) -> dict[int, datetime]:
-    """When each media item got the tag, by media id."""
     links = media_tag.c
     return dict(session.execute(select(links.media_id, links.added_at).where(links.tag_id == tag_id)).all())
 
@@ -403,10 +392,10 @@ def _set_added_times(session: Session, times: list[dict[str, object]]) -> None:
 
 
 def _tag_ids(session: Session, tags: list[TagName]) -> list[int]:
-    """The ids of the tags, creating the ones that do not exist yet."""
+    """Creates the tags that do not exist yet."""
     namespace_ids = {name: namespace_id for name, namespace_id in session.execute(select(Namespace.name, Namespace.id))}
     tag_ids = []
-    for tag_name in dict.fromkeys(tags):  # each tag once, in the given order
+    for tag_name in dict.fromkeys(tags):
         namespace_id = namespace_ids[tag_name.namespace]
         tag = session.scalars(select(Tag).where(Tag.namespace_id == namespace_id, Tag.name == tag_name.name)).first()
         if tag is None:
@@ -424,8 +413,7 @@ def _record(session: Session, media: Media) -> MediaRecord:
 
 
 def _tags_of(session: Session, media_ids: list[int] | Select[tuple[int]]) -> dict[int, list[TagName]]:
-    """The tags of each media item, sorted by namespace, then name. A query for the ids avoids SQLite's limit on the
-    number of values in one statement."""
+    """A query for the ids avoids SQLite's limit on the number of values in one statement."""
     tag_rows = session.execute(
         select(media_tag.c.media_id, Namespace.name, Tag.name)
         .join(Tag, Tag.namespace_id == Namespace.id)

@@ -19,7 +19,7 @@ def create_sqlite_engine(database_path: Path) -> Engine:
 
 def _configure_connection(connection: SqliteConnection, _connection_record: Any) -> None:
     cursor = connection.cursor()
-    # Readers do not block the writer and the other way round; the setting is stored in the file.
+    # Readers do not block the writer; the setting is stored in the file.
     cursor.execute("PRAGMA journal_mode = WAL")
     # SQLite ignores foreign keys unless every connection turns them on.
     cursor.execute("PRAGMA foreign_keys = ON")
@@ -30,7 +30,6 @@ def _configure_connection(connection: SqliteConnection, _connection_record: Any)
 
 
 def shuffled_position(seed: int, media_id: int) -> int:
-    """A random-looking position that is always the same for the same seed and media item: random order that
-    stays the same while paging. SQLite has no random function that takes a seed."""
+    """Stable for a seed, so a random order survives paging; SQLite's random() takes no seed."""
     digest = hashlib.blake2b(f"{seed}:{media_id}".encode(), digest_size=7).digest()  # fits SQLite's integers
     return int.from_bytes(digest)

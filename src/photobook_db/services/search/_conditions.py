@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""A parsed query as a condition on the media table."""
-
 from datetime import datetime, time, timedelta
 
 from sqlalchemy import ColumnElement, and_, not_, or_, select, true

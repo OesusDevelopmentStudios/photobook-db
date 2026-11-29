@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/admin/users: user management. Accounts, their restricted tags and their devices (logins). New accounts are
-standard users; the one admin account can be renamed and given a new password, but not removed."""
-
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -22,19 +19,14 @@ router = APIRouter(prefix="/users")
 
 @dataclass(frozen=True)
 class UserForm:
-    """What the form shows: the stored values, or what the admin entered if it could not be saved.
-    Passwords are never shown again."""
-
     username: str = ""
     restricted_tags: str = ""  # one term per line
 
 
-# --- The list
-
 @router.get("", response_class=HTMLResponse)
 def users_page(request: Request, session: AdminPage, search: str = "", deleted: bool = False) -> HTMLResponse:
     access = _access(request)
-    wanted = search.strip().lower()  # usernames are lowercase
+    wanted = search.strip().lower()
     users = [user for user in _auth(request).list_users() if wanted in user.username]
     context = {
         "session": session,
@@ -44,8 +36,6 @@ def users_page(request: Request, session: AdminPage, search: str = "", deleted: 
     }
     return templates.TemplateResponse(request, "users.html", context)
 
-
-# --- New users
 
 @router.get("/new", response_class=HTMLResponse)
 def new_user_page(request: Request, session: AdminPage) -> HTMLResponse:
@@ -74,8 +64,6 @@ def create_user(
     return RedirectResponse(f"/admin/users/{user.id}?saved=true", status_code=303)
 
 
-# --- One user
-
 @router.get("/{user_id}", response_class=HTMLResponse)
 def user_page(request: Request, session: AdminPage, user_id: int, saved: bool = False) -> HTMLResponse:
     user = _existing_user(request, user_id)
@@ -99,6 +87,7 @@ def update_user(
     try:
         _check_passwords_match(password, password_repeated)
         checked_terms = _access(request).checked_terms(terms) if restricted else []  # before anything changes
+        # A new password logs the user out everywhere, this browser too if admins change their own.
         # An empty password field keeps the password. A new one logs the user out everywhere, which
         # includes this browser if the admins change their own.
         _auth(request).update_user(user.id, username=username, password=password or None)
@@ -123,7 +112,6 @@ def revoke_device(request: Request, _session: AdminForm, user_id: int, token_id:
 
 @router.get("/{user_id}/delete", response_class=HTMLResponse)
 def confirm_deletion(request: Request, session: AdminPage, user_id: int) -> HTMLResponse:
-    """A page of its own, so that a user is not removed by a single slip of the mouse."""
     return _delete_page(request, session, _existing_user(request, user_id))
 
 
@@ -137,8 +125,6 @@ def delete_user(request: Request, session: AdminForm, user_id: int) -> Response:
 
     return RedirectResponse("/admin/users?deleted=true", status_code=303)
 
-
-# --- Helpers
 
 def _auth(request: Request) -> AuthService:
     return request.app.state.auth
@@ -165,7 +151,7 @@ def _check_passwords_match(password: str, password_repeated: str) -> None:
 
 
 def _message(problem: Problem, terms: list[str]) -> str:
-    """Names the restricted tag that is wrong. The service numbers the terms, as the REST API needs."""
+    """The service numbers the terms, as the REST API needs."""
     for error in problem.extra.get("errors", []):
         list_field, _, index = error["field"].rpartition(".")
         if list_field.endswith("restricted_tags") and index.isdigit():

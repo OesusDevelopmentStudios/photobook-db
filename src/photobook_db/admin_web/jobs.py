@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/admin/import: background jobs and their progress, and starting a folder import. Pages of unfinished jobs
-reload themselves, so progress shows without JavaScript."""
+"""Pages of unfinished jobs reload themselves, so progress shows without JavaScript."""
 
 import re
 from dataclasses import dataclass
@@ -19,18 +18,16 @@ from photobook_db.services.tags import NamespaceInfo, TagsService
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/import")
-old_urls = APIRouter(prefix="/jobs")  # where these pages were before 0.2.0; bookmarks may still lead there
+old_urls = APIRouter(prefix="/jobs")  # bookmarks may still lead here
 
 REFRESH_SECONDS = 2  # the worker writes progress about once a second
 UNFINISHED = (JobStatus.QUEUED, JobStatus.RUNNING)
-TAG_FIELD_PREFIX = "tag_"  # the import form has a field per namespace: tag_author, tag_rating…
-SUGGESTIONS = 100  # values offered for a one-tag-per-item namespace
+TAG_FIELD_PREFIX = "tag_"
+SUGGESTIONS = 100
 
 
 @dataclass(frozen=True)
 class TagField:
-    """One namespace's field in the import form."""
-
     namespace: str
     kind: str  # "choice": fixed values (ratings); "single": one tag, with suggestions; "several": comma-separated
     value: str
@@ -59,15 +56,13 @@ def remove_finished_jobs(request: Request, _session: AdminForm) -> RedirectRespo
     return RedirectResponse(f"/admin/import?removed={removed}", status_code=303)
 
 
-# --- Folder imports
-
 @router.get("/new", response_class=HTMLResponse)
 def import_page(request: Request, session: AdminPage) -> HTMLResponse:
     return _import_page(request, session)
 
 
 async def _entered_tags(request: Request) -> dict[str, str]:
-    """The import form's tag fields, by namespace. Read here because the fields depend on the namespaces."""
+    """Read here, not as Form parameters, because the fields depend on the namespaces."""
     form = await request.form()
     fields = [(key, str(value)) for key, value in form.items() if key.startswith(TAG_FIELD_PREFIX)]
     return {key.removeprefix(TAG_FIELD_PREFIX): value for key, value in fields}
@@ -82,7 +77,7 @@ def start_import(
     remove_originals: Annotated[bool, Form()] = False,  # an unticked checkbox is not sent at all
     action: Annotated[str, Form()] = "start",
 ) -> Response:
-    if action == "rescan":  # list the folders again, e.g. after copying one in; keep what was entered
+    if action == "rescan":
         return _import_page(request, session, source_subdir, entered_tags, remove_originals)
 
     try:
@@ -95,8 +90,6 @@ def start_import(
 
     return RedirectResponse(f"/admin/import/{job.id}", status_code=303)
 
-
-# --- One job
 
 @router.get("/{job_id}", response_class=HTMLResponse)
 def job_page(request: Request, session: AdminPage, job_id: int) -> HTMLResponse:
@@ -114,13 +107,10 @@ def job_page(request: Request, session: AdminPage, job_id: int) -> HTMLResponse:
     return templates.TemplateResponse(request, "job.html", context)
 
 
-# --- The old addresses
-
 @old_urls.get("")
 @old_urls.get("/{rest:path}")
 def moved_to_import(rest: str = "") -> RedirectResponse:
-    """/admin/jobs → /admin/import, /admin/jobs/import → /admin/import/new, /admin/jobs/7 → /admin/import/7.
-    The target always stays under /admin/import, whatever `rest` holds."""
+    """The target always stays under /admin/import, whatever `rest` holds."""
     target = "/admin/import/new" if rest == "import" else f"/admin/import/{rest}".removesuffix("/")
     return RedirectResponse(target, status_code=301)
 
@@ -134,12 +124,11 @@ def _tags(request: Request) -> TagsService:
 
 
 def _tag_texts(entered: dict[str, str], namespaces: list[NamespaceInfo]) -> list[str]:
-    """"sample_artist, other_artist" in the author field → author:sample_artist, author:other_artist. Commas and
-    line breaks can be no part of a tag, so they separate tags; a one-tag-per-item field takes its text whole."""
+    """Commas and line breaks cannot be in a tag, so they separate tags, except in a one-tag-per-item field."""
     texts = []
     for namespace in namespaces:
         if not namespace.user_editable:
-            continue  # the form has no field for it
+            continue
 
         text = entered.get(namespace.name, "")
         if namespace.single_value and "," in text:
@@ -158,10 +147,10 @@ def _tag_fields(request: Request, entered: dict[str, str]) -> list[TagField]:
     fields = []
     for namespace in tags.list_namespaces():
         if not namespace.user_editable:
-            continue  # the server sets those tags itself
+            continue
 
         value = entered.get(namespace.name, "")
-        if namespace.allowed_values is not None:  # fixed values, e.g. the ratings
+        if namespace.allowed_values is not None:
             fields.append(TagField(namespace.name, "choice", value, list(namespace.allowed_values)))
         elif namespace.single_value:
             known = [match.tag.name for match in tags.tag_page(namespace=namespace.name, limit=SUGGESTIONS).items]

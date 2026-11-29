@@ -20,9 +20,8 @@ from photobook_db.utils.problems import Problem
 
 THUMBNAIL_SIZES = (256, 1024)  # longest side in pixels
 THUMBNAIL_QUALITY = 80
-POSTER_LATEST_MS = 10_000  # a video's poster frame is at most this far in
-# Each storyboard frame is a seek of its own, so the time a storyboard takes depends on its frame count, not on the
-# video's length; a few at once are much faster on a server with a few cores.
+POSTER_LATEST_MS = 10_000
+# Each frame is a seek of its own, so a few at once are much faster on a server with a few cores.
 FRAME_WORKERS = min(4, os.cpu_count() or 1)
 # A video FFmpeg reads only very slowly must not keep a request for long: frames not started by then are left out.
 DEADLINE_SECONDS = 120.0
@@ -36,8 +35,7 @@ class PreviewsService:
         self._storyboard_locks = _LocksByKey()
 
     def thumbnail_path(self, sha256: str, size: int, revision: int = 0) -> Path:
-        """<size>/<first two hex digits>/<sha256>.webp, or <sha256>-<revision>.webp once the file changed: no
-        folder gets too many files."""
+        """<size>/<first two hex digits>/<sha256>[-<revision>].webp: no folder gets too many files."""
         if size not in THUMBNAIL_SIZES:
             raise ValueError(f"Thumbnail sizes are {THUMBNAIL_SIZES}, not {size}")
 
@@ -47,8 +45,7 @@ class PreviewsService:
     def create_thumbnails(
         self, path: Path, sha256: str, revision: int = 0, video_duration_ms: int | None = None
     ) -> None:
-        """Of the image, or of a video's poster frame (video_duration_ms is a video's duration; None for an image).
-        Decodes the whole picture, so damaged data is found here: raises 415 unsupported_media_type."""
+        """video_duration_ms: None for an image. Raises 415 unsupported_media_type for damaged data."""
         largest = max(THUMBNAIL_SIZES)
         if video_duration_ms is None:
             picture = upright_image_fitting(path, largest)
@@ -64,8 +61,7 @@ class PreviewsService:
             self.thumbnail_path(sha256, size, revision).unlink(missing_ok=True)
 
     def storyboard(self, video_path: Path, sha256: str, duration_ms: int, width: int, height: int) -> StoryboardLayout:
-        """The video's storyboard, made on the first call; width and height as the video is shown. Two calls for
-        the same video make it once. Raises 503 storyboard_unavailable."""
+        """Two calls for the same video make it once. Raises 503 storyboard_unavailable."""
         stored = self._stored_layout(sha256)
         if stored is not None:
             return stored
@@ -151,8 +147,7 @@ def _decoded(png: bytes | None, size: tuple[int, int]) -> Image.Image | None:
 
 
 def _gaps_filled(frames: list[Image.Image | None]) -> list[Image.Image]:
-    """A frame FFmpeg could not make (e.g. just before the end) shows the nearest one that it could, so every
-    frame still stands for its time. Raises 503 if there is none."""
+    """A missing frame shows the nearest one that was made. Raises 503 if there is none."""
     made = {index: frame for index, frame in enumerate(frames) if frame is not None}
     if not made:
         raise storyboard_unavailable("FFmpeg cannot decode the video's pictures.")

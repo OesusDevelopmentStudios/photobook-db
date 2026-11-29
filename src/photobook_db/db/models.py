@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Database tables. Schema changes are made only through migrations (db/migrations/versions/)."""
+"""Database tables. Schema changes are made only through migrations (db/migrations/versions/).
+Times are UTC without a time zone, except Media.taken_at; paths are relative to the library folder."""
 
 from datetime import datetime
 from typing import Any
@@ -54,16 +55,14 @@ class Base(DeclarativeBase):
 
 
 class Namespace(Base):
-    """The part before ':' in a tag, e.g. 'author' in 'author:sample_artist'."""
-
     __tablename__ = "namespace"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(NAMESPACE_NAME_MAX_LENGTH), unique=True)
     single_value: Mapped[bool]  # a second tag in this namespace replaces the first one
-    is_builtin: Mapped[bool]  # built-in namespaces cannot be deleted or renamed
+    is_builtin: Mapped[bool]
     user_editable: Mapped[bool] = mapped_column(default=True, server_default=true())  # false: only the server tags
-    # true: its tags are the only values media may have, e.g. the ratings; only admins add one
+    # true: its tags are the only values media may have (ratings); only admins add one
     fixed_values: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_at: Mapped[datetime]
 
@@ -78,8 +77,6 @@ class Tag(Base):
 
 
 class Media(Base):
-    """A photo or a video."""
-
     __tablename__ = "media"
     __table_args__ = (
         CheckConstraint(f"taken_at_source IN ({_TAKEN_AT_SOURCES_SQL})", name="taken_at_source"),
@@ -91,24 +88,24 @@ class Media(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     sha256: Mapped[str] = mapped_column(String(64), unique=True)
-    storage_path: Mapped[str] = mapped_column(unique=True)  # relative to the library folder
+    storage_path: Mapped[str] = mapped_column(unique=True)
     original_filename: Mapped[str]
     mime_type: Mapped[str]
     width: Mapped[int]
     height: Mapped[int]
     file_size: Mapped[int]
     taken_at: Mapped[datetime]  # local wall-clock time, as EXIF records it; no time zone
-    taken_at_source: Mapped[str]  # one of TAKEN_AT_SOURCES
-    taken_at_utc_offset_minutes: Mapped[int | None]  # from EXIF OffsetTimeOriginal, if present
-    imported_at: Mapped[datetime]  # UTC
-    updated_at: Mapped[datetime]  # UTC
+    taken_at_source: Mapped[str]
+    taken_at_utc_offset_minutes: Mapped[int | None]
+    imported_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
     imported_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"))
     # Counts changes to the file, e.g. a saved rotation; the sha256 stays the uploaded file's.
     revision: Mapped[int] = mapped_column(default=0, server_default="0")
     # Only for videos; NULL for images.
-    media_kind: Mapped[str] = mapped_column(default="image", server_default="image")  # one of MEDIA_KINDS
+    media_kind: Mapped[str] = mapped_column(default="image", server_default="image")
     duration_ms: Mapped[int | None]
-    video_codec: Mapped[str | None]  # e.g. "h264", "hevc", "vp9", "av1"
+    video_codec: Mapped[str | None]
     audio_codec: Mapped[str | None]  # NULL: no sound
     bitrate: Mapped[int | None]  # bits per second, of the whole file
     frame_rate: Mapped[float | None] = mapped_column(Float)
@@ -135,12 +132,12 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(USERNAME_MAX_LENGTH), unique=True)  # always lowercase
     password_hash: Mapped[str]  # argon2id, in the PHC string format
-    role: Mapped[str]  # one of ROLES
-    created_at: Mapped[datetime]  # UTC
+    role: Mapped[str]
+    created_at: Mapped[datetime]
 
 
 class ApiToken(Base):
-    """A login of one device. Only the token's SHA-256 is stored, so the database leaks no usable token."""
+    """Only the token's SHA-256 is stored, so the database leaks no usable token."""
 
     __tablename__ = "api_token"
 
@@ -148,13 +145,13 @@ class ApiToken(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"))
     token_sha256: Mapped[str] = mapped_column(String(64), unique=True)
     device_name: Mapped[str]
-    created_at: Mapped[datetime]  # UTC
-    last_used_at: Mapped[datetime]  # UTC
-    expires_at: Mapped[datetime | None]  # UTC; None for device tokens, which last until revoked
+    created_at: Mapped[datetime]
+    last_used_at: Mapped[datetime]
+    expires_at: Mapped[datetime | None]  # None for device tokens, which last until revoked
 
 
 class Setting(Base):
-    """A server setting that the admin can change, e.g. the path template. Missing means the default."""
+    """Missing means the default."""
 
     __tablename__ = "setting"
 
@@ -163,28 +160,25 @@ class Setting(Base):
 
 
 class FileMove(Base):
-    """A file move in progress. Written before the file is moved and deleted in the same transaction that
-    records the new path, so after a crash the server can tell where the file is (see services/storage)."""
+    """Written before a file moves and deleted with the path update, so after a crash the server knows where it is."""
 
     __tablename__ = "file_move"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     media_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"))
-    from_path: Mapped[str]  # relative to the library folder
-    to_path: Mapped[str]  # relative to the library folder
-    created_at: Mapped[datetime]  # UTC
+    from_path: Mapped[str]
+    to_path: Mapped[str]
+    created_at: Mapped[datetime]
 
 
 class UserPreferences(Base):
     __tablename__ = "user_pref"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
-    hidden_filters: Mapped[list[str]] = mapped_column(JSON)  # search terms hidden from the default view
+    hidden_filters: Mapped[list[str]] = mapped_column(JSON)
 
 
 class UserRestriction(Base):
-    """A search term naming media this user may not see, find, download, upload or tag."""
-
     __tablename__ = "user_restriction"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
@@ -192,8 +186,6 @@ class UserRestriction(Base):
 
 
 class Job(Base):
-    """A long task run by the background worker: a folder import, a re-layout of the library..."""
-
     __tablename__ = "job"
     __table_args__ = (
         CheckConstraint(f"status IN ({_JOB_STATUSES_SQL})", name="status"),
@@ -202,12 +194,12 @@ class Job(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str]
-    status: Mapped[str]  # one of JOB_STATUSES
+    status: Mapped[str]
     params: Mapped[dict[str, Any]] = mapped_column(JSON)
     progress_done: Mapped[int]
     progress_total: Mapped[int | None]  # None while unknown
-    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # kind-specific counts, once done
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # kind-specific counts; None until done
     error: Mapped[str | None]
     created_by: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"))
-    created_at: Mapped[datetime]  # UTC
-    finished_at: Mapped[datetime | None]  # UTC
+    created_at: Mapped[datetime]
+    finished_at: Mapped[datetime | None]

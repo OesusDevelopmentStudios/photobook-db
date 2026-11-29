@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Alembic environment: runs the migrations on the server's connection, or for the alembic command
-on the database named in alembic.ini."""
-
 from alembic import context
 from sqlalchemy import Connection, engine_from_config, pool
 

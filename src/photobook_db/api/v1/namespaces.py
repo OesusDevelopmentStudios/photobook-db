@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/namespaces: the part before ':' in a tag, e.g. 'author' in 'author:sample_artist'."""
-
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 

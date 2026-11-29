@@ -35,8 +35,7 @@ _logger = logging.getLogger(__name__)
 
 
 def create_app(config: Config) -> FastAPI:
-    """Creating the app touches no files; the database is opened when the server starts.
-    config.data_dir and config.library_dir must exist by then."""
+    """Touches no files: the database is opened at startup, when data_dir and library_dir must exist."""
     app = FastAPI(
         title="photobook-db",
         version=photobook_db.__version__,
@@ -45,11 +44,11 @@ def create_app(config: Config) -> FastAPI:
         redoc_url=None,
         lifespan=_lifespan(config),
     )
-    install_problem_handlers(app)  # every error is answered as RFC 9457 Problem Details
+    install_problem_handlers(app)
     app.include_router(v1.router)
     app.include_router(admin_web.router)
     app.mount(admin_web.STATIC_PATH, admin_web.static_files)
-    admin_web.install_page_handlers(app)  # logins and errors of the admin pages
+    admin_web.install_page_handlers(app)
     return app
 
 
@@ -59,14 +58,14 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         database = open_database(config.data_dir / DATABASE_FILE_NAME)
         app.state.database = database
         app.state.auth = AuthService(database)
-        app.state.video_probe = VideoProbe()  # looks for FFmpeg once, at start
+        app.state.video_probe = VideoProbe()
         settings = app.state.settings = SettingsService(database)
         # Tags and storage ask each other: which namespaces exist, which ones form folder names.
         app.state.tags = TagsService(database, lambda: app.state.storage.path_template_namespaces())
         folder_namespaces = app.state.tags.folder_namespace_names
         app.state.storage = StorageService(database, settings, config.library_dir, folder_namespaces)
         app.state.storage.finish_interrupted_moves()  # before any request can touch the files
-        app.state.storage.clean_incoming()  # uploads a restart interrupted
+        app.state.storage.clean_incoming()
         app.state.previews = PreviewsService(config.data_dir / "thumbnails", app.state.video_probe)
         app.state.streams = StreamService(settings)
         hide_signatures_in_access_log()  # after Uvicorn has set up its logging
@@ -94,11 +93,11 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.same_machine = SameMachine(
             config.host_machine_id_file, config.host_library_dir or config.library_dir
         )
-        meta_tagging.start_if_needed()  # media stored before 0.2.0
+        meta_tagging.start_if_needed()
         app.state.jobs.start()
         _announce_setup_code(app.state.auth)
         yield
-        app.state.jobs.stop()  # the running job stops after its current item
+        app.state.jobs.stop()
         database.close()
 
     return lifespan

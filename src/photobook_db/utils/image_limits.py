@@ -1,12 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""How large an image may be. Decoding needs memory in proportion to the pixel count, so huge images could
-exhaust a small server (a Raspberry Pi). JPEGs are decoded at a fraction of their size for thumbnails, so
-they may be much larger than other formats.
-
-Importing this module raises Pillow's own limit, which applies to every format, to the JPEG limit; the
-importer checks each format's limit itself."""
+"""Decoding needs memory in proportion to the pixel count. JPEGs decode at a fraction of their size for thumbnails,
+so they may be larger; Pillow's own limit is raised to theirs and the importer checks each format's limit."""
 
 from PIL import Image
 

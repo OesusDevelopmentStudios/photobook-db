@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""User accounts, passwords, API tokens and the one-time setup of the first admin account; signed URLs for
-streaming a video to a player that cannot send the login token (Qt Multimedia sends no headers). A stream URL is
-signed for one file and one login, and expires after 12 hours."""
+"""Stream URLs exist because Qt Multimedia sends no headers, so a player cannot send the login token."""
 
 from photobook_db.services.auth._service import (
     Authentication,

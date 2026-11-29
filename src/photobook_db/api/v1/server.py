@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/server: lets a client check that a URL points to a compatible photobook-db server, and whether it runs on
-the same computer."""
-
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -28,7 +25,7 @@ class ServerInfo(BaseModel):
     name: str
     version: str
     api_version: int
-    setup_required: bool  # no admin account exists yet; the client sends the user to /admin/setup
+    setup_required: bool
     video_support: bool = Field(description="FFmpeg is installed: the server takes videos")
 
 

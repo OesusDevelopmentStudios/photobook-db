@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/media: uploading photos and videos, and reading them back with their files and thumbnails."""
-
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -41,7 +39,6 @@ router = APIRouter(prefix="/media", tags=["media"])
 # A thumbnail never changes for a given SHA-256 and revision, so clients may keep it for good.
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
-# The parameters that choose which media a search finds, shared by the search and its count
 SearchText = Annotated[str, Query(max_length=2000, description="Search query, e.g. category:artwork -rating:private")]
 IncludeHidden = Annotated[bool, Query(description="Also the media your hidden-by-default filters match")]
 AlbumName = Annotated[
@@ -237,7 +234,6 @@ async def upload_media(
         incoming.unlink(missing_ok=True)
         raise
 
-    # Hashing and thumbnails take a while; the server keeps answering other requests meanwhile.
     record = await run_in_threadpool(
         importer.import_media, incoming, metadata, authentication.user.id, restrictions
     )
@@ -431,7 +427,7 @@ def get_storyboard_sprite(
     if _client_has(request, etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
 
-    _storyboard_of(record, storage, previews)  # e.g. the thumbnail folder was cleared: made again
+    _storyboard_of(record, storage, previews)
     return FileResponse(previews.sprite_path(record.sha256), media_type="image/webp", headers=headers)
 
 
@@ -490,7 +486,6 @@ def _parse_metadata(metadata_json: bytes) -> UploadMetadata:
 
 
 def _client_has(request: Request, etag: str) -> bool:
-    """If-None-Match: the client already has this version, so 304 Not Modified is enough."""
     if_none_match = request.headers.get("if-none-match", "")
     return etag in (tag.strip() for tag in if_none_match.split(",")) or if_none_match.strip() == "*"
 

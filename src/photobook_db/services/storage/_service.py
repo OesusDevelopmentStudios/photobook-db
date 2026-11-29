@@ -35,8 +35,6 @@ _logger = logging.getLogger(__name__)
 
 
 class StorageService:
-    """The library folder and its layout. `namespace_names` returns the namespaces the path template may use."""
-
     def __init__(
         self,
         database: Database,
@@ -51,12 +49,9 @@ class StorageService:
         self._file_lock = threading.RLock()
 
     def changing_files(self) -> AbstractContextManager[bool]:
-        """Held while a media item's file is moved or its content replaced, also by callers that read it first (a
-        rotation): one change at a time, so a move never takes a file that is being rewritten, and a rewrite
-        never lands where a file was before it moved."""
+        """One file change at a time, also for callers that read the file first (a rotation): a move never takes a
+        file being rewritten, and a rewrite never lands where a file was before it moved."""
         return self._file_lock
-
-    # --- Path template
 
     def path_template(self) -> PathTemplate:
         stored_text = self._settings.get(PATH_TEMPLATE_SETTING)
@@ -71,16 +66,12 @@ class StorageService:
         return parse_path_template(text.strip(), self._namespace_names())
 
     def set_path_template(self, text: str) -> PathTemplate:
-        """Checks and stores the template; files are not moved. Raises 422 validation_error; the stored one then
-        stays."""
+        """Files are not moved. Raises 422 validation_error; the stored template then stays."""
         template = self.checked_path_template(text)
         self._settings.set(PATH_TEMPLATE_SETTING, template.text)
         return template
 
-    # --- Where media belong
-
     def path_for(self, tags: list[TagName], taken_at: datetime, file_name: str) -> PurePosixPath:
-        """The place in the library that the path template gives a media item with these tags."""
         tags_by_namespace: defaultdict[str, list[str]] = defaultdict(list)
         for tag in tags:
             tags_by_namespace[tag.namespace].append(tag.name)
@@ -90,8 +81,7 @@ class StorageService:
     def move_to_layout(
         self, media_id: int, current_path: PurePosixPath, tags: list[TagName], taken_at: datetime
     ) -> PurePosixPath:
-        """Moves a media item's file to where its tags now place it, keeping the file name, and returns the place.
-        Raises OSError if moving fails; the file then stays where the database says it is."""
+        """Raises OSError if moving fails; the file then stays where the database says it is."""
         wanted_path = self.path_for(tags, taken_at, current_path.name)
         if wanted_path.parent == current_path.parent:
             return current_path
@@ -100,17 +90,13 @@ class StorageService:
         self.move_media_file(media_id, new_path)
         return new_path
 
-    # --- New files
-
     def new_incoming_path(self) -> Path:
-        """A new, unused file name for an upload to arrive in."""
         incoming_dir = self.library_dir / INCOMING_FOLDER
         incoming_dir.mkdir(parents=True, exist_ok=True)
         return incoming_dir / f"{uuid.uuid4().hex}.upload"
 
     def store_incoming(self, incoming: Path, library_path: PurePosixPath) -> PurePosixPath:
-        """Moves a complete upload to its place in the library and returns that place. Another file with the
-        same name (practically impossible, as names contain the SHA-256) gets a number added: name_2.jpg."""
+        """A name already taken (practically impossible with the SHA-256 in it) gets a number: name_2.jpg."""
         with incoming.open("rb") as incoming_file:
             os.fsync(incoming_file.fileno())  # the data is on the disk before the file appears in the library
 
@@ -119,8 +105,7 @@ class StorageService:
         return stored_path
 
     def replace_library_file(self, library_path: PurePosixPath | str, content: bytes) -> None:
-        """A library file's content, replaced at once: written under another name first, so a crash leaves the
-        old file or the new one, never half of one."""
+        """Written under another name first, so a crash leaves the old file or the new one, never half of one."""
         incoming = self.new_incoming_path()
         with incoming.open("wb") as incoming_file:
             incoming_file.write(content)
@@ -148,11 +133,8 @@ class StorageService:
 
         return candidate
 
-    # --- Moving files
-
     def move_media_file(self, media_id: int, to_path: PurePosixPath) -> None:
-        """Moves a media item's file within the library, e.g. after a tag change. `to_path` is relative to the
-        library. Raises FileExistsError if a file is in the way, or another OSError if moving fails."""
+        """Raises FileExistsError if a file is in the way, or another OSError if moving fails."""
         with self._file_lock:
             self._move_media_file(media_id, to_path)
 

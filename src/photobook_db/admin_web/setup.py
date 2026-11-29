@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/admin/setup: creates the first admin account with the one-time code from the server log."""
-
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request

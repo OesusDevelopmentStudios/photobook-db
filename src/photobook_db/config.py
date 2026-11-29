@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Settings read from environment variables when the server starts."""
-
 import ipaddress
 import os
 from collections.abc import Mapping
@@ -11,8 +9,8 @@ from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"  # only this computer; the container image sets 0.0.0.0
 DEFAULT_PORT = 8737
-DEFAULT_TRUSTED_PROXIES = ("127.0.0.1",)  # a reverse proxy on the same computer, outside a container
-DEFAULT_HOST_MACHINE_ID_FILE = Path("/etc/machine-id")  # outside a container: this computer's own
+DEFAULT_TRUSTED_PROXIES = ("127.0.0.1",)
+DEFAULT_HOST_MACHINE_ID_FILE = Path("/etc/machine-id")
 
 
 class ConfigError(Exception):
@@ -23,15 +21,12 @@ class ConfigError(Exception):
 class Config:
     host: str
     port: int
-    data_dir: Path  # the database and the thumbnails; the container image sets /data
-    library_dir: Path  # the photos and videos, arranged by their tags; the container image sets /library
-    import_dir: Path | None = None  # folders admins can import from on the server; the container sets /import
-    # Addresses whose X-Forwarded-For and X-Forwarded-Proto are believed, e.g. from Caddy: then the server knows
-    # that the browser used HTTPS, and which address it came from. "*" trusts every address.
+    data_dir: Path
+    library_dir: Path
+    import_dir: Path | None = None
+    # Proxies whose X-Forwarded-For and X-Forwarded-Proto are believed; "*" trusts every address.
     trusted_proxies: tuple[str, ...] = DEFAULT_TRUSTED_PROXIES
-    # The machine ID of the computer the server runs on, and the library folder as programs there see it: a
-    # desktop app on that computer can then open a file's folder. In a container, both differ from the
-    # container's own; the install script mounts the one and sets the other.
+    # In a container, the host's machine ID and library folder differ from the container's own.
     host_machine_id_file: Path = DEFAULT_HOST_MACHINE_ID_FILE
     host_library_dir: Path | None = None  # None: library_dir
 
@@ -75,7 +70,6 @@ def _parse_port(text: str) -> int:
     return int(text)
 
 
-# Without PHOTOBOOK_DATA_DIR: ~/.local/share/photobook-db, or the same under XDG_DATA_HOME if it is set.
 def _data_dir(environment: Mapping[str, str]) -> Path:
     if "PHOTOBOOK_DATA_DIR" in environment:
         return _folder_from(environment, "PHOTOBOOK_DATA_DIR")

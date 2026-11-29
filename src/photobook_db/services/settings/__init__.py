@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Server settings that the admin can change, kept in the database. Each owner of a setting (e.g. the
-storage service for the path template) knows its key, default and rules; this store only keeps values."""
+"""Each setting's owner knows its key, default and rules; this store only keeps values."""
 
 from typing import Any
 

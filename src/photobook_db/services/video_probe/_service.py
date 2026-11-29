@@ -33,8 +33,7 @@ class VideoProbe:
         return self._ffprobe is not None and self._ffmpeg is not None
 
     def probe(self, path: Path) -> VideoInfo | None:
-        """None for anything that is not a video FFmpeg can read in a container the server takes, also when FFmpeg
-        is missing or takes too long."""
+        """None for anything FFmpeg cannot read as a video in a container the server takes, or if FFmpeg is slow."""
         if self._ffprobe is None or self._ffmpeg is None:
             return None
 

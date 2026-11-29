@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""File operations that survive a crash or power cut: a file is either at its old place or complete at
-its new one."""
+"""Crash-safe file operations: a file is either at its old place or complete at its new one."""
 
 import errno
 import os
@@ -33,8 +32,7 @@ def move_file(source: Path, target: Path) -> None:
 
 
 def copy_across_filesystems(source: Path, target: Path) -> None:
-    """rename() cannot cross filesystems. The copy gets its final name only when it is complete, so a file
-    at the target is always whole; the original is deleted last."""
+    """The copy gets its final name only when complete, so a file at the target is always whole."""
     partial = partial_path(target)
     with source.open("rb") as source_file, partial.open("wb") as partial_file:
         shutil.copyfileobj(source_file, partial_file)
@@ -69,6 +67,6 @@ def remove_empty_folders(folder: Path, library_dir: Path) -> None:
         try:
             folder.rmdir()
         except OSError:
-            return  # not empty
+            return
 
         folder = folder.parent

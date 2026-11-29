@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/preferences: the logged-in user's own settings."""
-
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 

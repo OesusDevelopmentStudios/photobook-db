@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/admin/namespaces: the part before ':' in a tag, e.g. 'author' in 'author:sample_artist', and a page per
-namespace with its tags."""
-
 from dataclasses import dataclass
 from typing import Annotated
 from urllib.parse import quote
@@ -52,7 +49,6 @@ def create_namespace(
 
 @router.get("/{name}/delete", response_class=HTMLResponse)
 def confirm_deletion(request: Request, session: AdminPage, name: str) -> HTMLResponse:
-    """A page of its own: the namespace's tags go with it, and this cannot be undone."""
     try:
         _tags(request).check_namespace_removable(name)
     except Problem as problem:
@@ -73,24 +69,18 @@ def delete_namespace(request: Request, session: AdminForm, name: str) -> Respons
     return RedirectResponse("/admin/namespaces?deleted=true", status_code=303)
 
 
-# --- One namespace and its tags
-
 @dataclass(frozen=True)
 class PageNotes:
-    """What a namespace page says above its tags: how the last change went, or why it was refused."""
-
     error: str | None = None
     status_code: int = 200
-    added: str | None = None  # the name of a tag just added
-    renamed: str | None = None  # the new tag, e.g. "author:sample_artist"
+    added: str | None = None  # a tag name, without its namespace
+    renamed: str | None = None
     deleted: bool = False
-    relayout_job: int | None = None  # moves the files a change concerns
+    relayout_job: int | None = None
 
 
 @dataclass(frozen=True)
 class Renaming:
-    """A rename that was refused: its row stays open with what was typed."""
-
     tag_name: str
     new_tag: str
 
@@ -124,12 +114,10 @@ def add_tag(request: Request, session: AdminForm, name: str, tag_name: Annotated
 
 
 def tags_path(namespace_name: str) -> str:
-    """A namespace's page with its tags."""
     return f"/admin/namespaces/{quote(namespace_name, safe='')}/tags"
 
 
 def tag_path(tag: TagName) -> str:
-    """Where a tag's actions are, e.g. its /delete."""
     return f"{tags_path(tag.namespace)}/{quote(tag.name, safe='')}"
 
 

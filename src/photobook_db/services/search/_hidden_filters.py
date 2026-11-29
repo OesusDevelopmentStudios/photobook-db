@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Hidden-by-default filters: each user's filters (e.g. rating:private) hide media from the default view, but
-searching for one of the filter's tags shows them again."""
+"""A user's hidden filters hide media from the default view; a search naming one of their tags shows them."""
 
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -13,14 +12,13 @@ from photobook_db.services.search._parser import All, AnyOf, Node, Not, TagMatch
 @dataclass(frozen=True)
 class FilteredQuery:
     tree: All
-    effective_query: str  # what was actually searched, shown to the user
+    effective_query: str
 
 
 def apply_hidden_filters(
     query: str, tree: All, hidden_filters: list[str], namespace_names: Collection[str]
 ) -> FilteredQuery:
-    """Adds -<filter> for each filter, unless the query mentions a tag that the filter mentions,
-    positively or negatively."""
+    """Adds -<filter> unless the query mentions one of the filter's tags, positively or negatively."""
     query_tags = mentioned_tags(tree)
     terms = list(tree.operands)
     effective_terms = [query.strip()] if query.strip() else []
@@ -45,7 +43,7 @@ def mentioned_tags(node: Node) -> list[TagMatch]:
     if isinstance(node, All | AnyOf):
         return [tag for operand in node.operands for tag in mentioned_tags(operand)]
 
-    return []  # a date
+    return []
 
 
 def _overlap(query_tags: list[TagMatch], filter_tags: list[TagMatch]) -> bool:

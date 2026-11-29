@@ -1,14 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Reads ffprobe's JSON output (`-print_format json -show_format -show_streams`)."""
-
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-# The containers the server takes as videos, by ffprobe's format name; MP4 and QuickTime share one, as do WebM and
-# Matroska, and are told apart by the file's brand or document type.
+# MP4 and QuickTime share ffprobe's format name, as do WebM and Matroska; the brand or DocType tells them apart.
 _ISO_MEDIA = "mov,mp4,m4a,3gp,3g2,mj2"
 _MATROSKA = "matroska,webm"
 _AVI = "avi"
@@ -24,11 +21,11 @@ MIME_TYPES = {
 
 @dataclass(frozen=True)
 class VideoInfo:
-    container: str  # "mp4", "mov", "webm", "mkv" or "avi"
+    container: str
     width: int  # as shown, after the rotation the file asks for
     height: int
     duration_ms: int
-    video_codec: str  # e.g. "h264", "hevc", "vp9", "av1"
+    video_codec: str
     audio_codec: str | None  # None: no sound
     bitrate: int | None  # bits per second, of the whole file
     frame_rate: float | None
@@ -43,8 +40,7 @@ class VideoInfo:
 
 
 def video_info_from(probe: dict[str, Any], file_start: bytes) -> VideoInfo | None:
-    """None for a file that is not a video in one of the containers the server takes, or has no picture.
-    file_start: the file's first bytes, which tell WebM from Matroska."""
+    """None for a file that is not a video in a container the server takes, or has no picture."""
     format_section = probe.get("format", {})
     container = _container(format_section, file_start)
     video = _first_video_stream(probe.get("streams", []))

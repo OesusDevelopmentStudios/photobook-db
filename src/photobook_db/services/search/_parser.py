@@ -81,8 +81,6 @@ def parse_query(query: str, namespace_names: Collection[str]) -> All:
 
 
 class _TermParser:
-    """Parses one term: query[start:end], which contains no whitespace."""
-
     def __init__(self, query: str, start: int, end: int, namespace_names: Collection[str]) -> None:
         self._query = query
         self._position = start
@@ -98,7 +96,6 @@ class _TermParser:
         return node
 
     def _term_body(self, namespace: str) -> Node:
-        """[ "-" ] [ prefix ":" ] or_expr; the start of a term."""
         negated = self._consume("-")
         node = self._or_expression(self._prefix() or namespace)
         return Not(node) if negated else node
@@ -172,7 +169,6 @@ class _TermParser:
         return DateMatch(first[0], last[1])
 
     def _date_period(self, field: str, text: str, start: int) -> tuple[date, date]:
-        """The first and last day of a year, month or day."""
         if not _DATE_PATTERNS[field].fullmatch(text):
             raise self._error(f"Expected a {field} like {_DATE_EXAMPLES[field]}", start)
 

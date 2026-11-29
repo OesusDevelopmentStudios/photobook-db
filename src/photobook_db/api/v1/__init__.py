@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""REST API version 1, served under /api/v1."""
-
 from fastapi import APIRouter
 
 from photobook_db.api.v1 import admin, albums, auth, media, namespaces, preferences, server, tags

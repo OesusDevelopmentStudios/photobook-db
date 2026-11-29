@@ -18,10 +18,10 @@ from photobook_db.db.models import Job
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
-PROGRESS_INTERVAL_SECONDS = 1.0  # progress is written at most this often
-IDLE_WAIT_SECONDS = 5.0  # how long the worker sleeps when there is nothing to do, unless woken
+PROGRESS_INTERVAL_SECONDS = 1.0
+IDLE_WAIT_SECONDS = 5.0
 LIST_LIMIT = 100
-SUCCESSFUL_JOB_LIFETIME = timedelta(hours=24)  # then remove_expired_jobs() removes it; failed jobs stay
+SUCCESSFUL_JOB_LIFETIME = timedelta(hours=24)  # failed jobs are kept
 CLEANUP_INTERVAL_SECONDS = 600.0
 
 _logger = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ _logger = logging.getLogger(__name__)
 class JobKind(StrEnum):
     FOLDER_IMPORT = "folder_import"
     RELAYOUT = "relayout"
-    META_TAGS = "meta_tags"  # the meta tags of media stored before the server set them
+    META_TAGS = "meta_tags"
 
 
 class JobStatus(StrEnum):
@@ -54,8 +54,8 @@ class JobInfo:
     result: dict[str, Any] | None
     error: str | None
     created_by: int | None
-    created_at: datetime  # UTC
-    finished_at: datetime | None  # UTC
+    created_at: datetime
+    finished_at: datetime | None
 
 
 class StopRequested(Exception):
@@ -63,8 +63,7 @@ class StopRequested(Exception):
 
 
 class JobContext:
-    """What a running job gets: its parameters, a way to report progress, and a way to notice that the server
-    is stopping. Jobs call report_progress between items, so they stop between items, never inside one."""
+    """Jobs call report_progress between items, so they stop between items, never inside one."""
 
     def __init__(self, service: "JobsService", job_id: int, params: dict[str, Any], created_by: int | None) -> None:
         self.params = params
@@ -84,13 +83,11 @@ class JobContext:
             self._last_written = now
 
 
-# A job's work: reads its parameters from the context and returns the result counts.
 JobHandler = Callable[[JobContext], dict[str, Any]]
 
 
 class JobsService:
-    """Long tasks, one at a time, on a single background thread. Each job is a row in the job table; clients
-    poll its progress. No external queue: one more service to run would be too much on a Raspberry Pi."""
+    """No external queue: one more service to run would be too much on a Raspberry Pi."""
 
     def __init__(self, database: Database) -> None:
         self._database = database
@@ -157,18 +154,15 @@ class JobsService:
             return [_job_info(job) for job in session.scalars(query)]
 
     def has_unfinished_job(self, kind: JobKind) -> bool:
-        """A job of this kind is waiting or running."""
         query = select(Job.id).where(Job.kind == kind, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
         with self._database.session() as session:
             return session.scalar(query.limit(1)) is not None
 
     def remove_finished_jobs(self) -> int:
-        """Removes the done and failed jobs; waiting and running ones stay. Returns how many were removed."""
         return self._remove(Job.status.in_(FINISHED_STATUSES))
 
     def remove_expired_jobs(self) -> int:
-        """Removes the jobs that succeeded longer than SUCCESSFUL_JOB_LIFETIME ago. Failed jobs stay, so that the
-        admin sees why. The worker calls this now and then."""
+        """Failed jobs stay, so that the admin sees why."""
         expired = utc_now() - SUCCESSFUL_JOB_LIFETIME
         return self._remove((Job.status == JobStatus.DONE) & (Job.finished_at < expired))
 
@@ -190,7 +184,7 @@ class JobsService:
                 self._wake_up.clear()
 
     def _run_next_job(self) -> bool:
-        """Runs the oldest queued job. False if there was none."""
+        """False if there was none."""
         job = self._claim_next_job()
         if job is None:
             return False
@@ -202,7 +196,7 @@ class JobsService:
 
             result = handler(JobContext(self, job.id, job.params, job.created_by))
         except StopRequested:
-            self._requeue(job.id)  # run again after the next start
+            self._requeue(job.id)
             return True
         except Problem as problem:
             self._finish(job.id, JobStatus.FAILED, error=f"{problem.title}. {problem.detail or ''}".strip())

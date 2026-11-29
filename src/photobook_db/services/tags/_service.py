@@ -28,9 +28,9 @@ class NamespaceInfo:
     name: str
     single_value: bool
     is_builtin: bool
-    in_path_template: bool  # its tags form folder names in the library
+    in_path_template: bool
     user_editable: bool = True  # false: the server alone sets its tags, e.g. "meta"
-    allowed_values: tuple[str, ...] | None = None  # a namespace with fixed values: its tags, e.g. the ratings
+    allowed_values: tuple[str, ...] | None = None  # None: any name
 
 
 @dataclass(frozen=True)
@@ -52,18 +52,13 @@ _LAST_CHARACTER = "\U0010ffff"
 
 
 class TagsService:
-    """Namespaces and tags. `path_template_namespaces` returns the namespaces the library's path template
-    uses; they cannot be deleted."""
-
     def __init__(self, database: Database, path_template_namespaces: Callable[[], frozenset[str]]) -> None:
         self._database = database
         self._path_template_namespaces = path_template_namespaces
 
     def resolve_tags(self, texts: list[str], new_values_allowed: bool = False) -> list[TagName]:
-        """Parses tags as given for a media item: each tag once, and in a single-value namespace only the last
-        one, because a later tag replaces an earlier one (category:photo, category:artwork → artwork).
-        In a namespace with fixed values (ratings) a tag must exist, unless an admin adds a value
-        (`new_values_allowed`): a typo must not slip past a restriction such as rating:private."""
+        """In a single-value namespace a later tag replaces an earlier one. Fixed-value tags must exist unless
+        `new_values_allowed`, so a typo cannot slip past a restriction such as rating:private."""
         tags = [self.parse_tag(text) for text in texts]
         self.check_user_editable(tags)
         if not new_values_allowed:
@@ -97,7 +92,7 @@ class TagsService:
             )
 
     def fixed_values(self) -> dict[str, list[str]]:
-        """The namespaces with fixed values and their values (their tags), in the order they were added."""
+        """In the order they were added."""
         query = (
             select(Namespace.name, Tag.name)
             .join(Tag, Tag.namespace_id == Namespace.id)
@@ -129,7 +124,7 @@ class TagsService:
             return session.scalar(query) is not None
 
     def media_count(self, tag: TagName) -> int | None:
-        """How many media have the tag, counting all of them; None if the tag does not exist."""
+        """Counts all media, also hidden ones; None if the tag does not exist."""
         query = (
             select(func.count(media_tag.c.media_id))
             .select_from(Tag)
@@ -142,8 +137,7 @@ class TagsService:
             return session.scalar(query)
 
     def media_counts(self, tags: list[TagName]) -> list[TagCount]:
-        """How many media have each tag, counting all of them, in the order given. In one query: the viewer asks
-        for every tag of the media item on screen."""
+        """In one query: the viewer asks for every tag of the media item on screen."""
         names_by_namespace: dict[str, list[str]] = {}
         for tag in tags:
             names_by_namespace.setdefault(tag.namespace, []).append(tag.name)
@@ -173,18 +167,16 @@ class TagsService:
         is_hidden: Callable[[TagName], bool] | None = None,
         cursor: str | None = None,
     ) -> TagPage:
-        """Tags starting with `prefix`, most used first. "author:sam" searches one namespace, "sam" all of them.
-        Tags for which `is_hidden` says so are left out (a restricted user's tags). `media_count` counts all
-        media, also ones a restricted user cannot see. Media tagged meanwhile
-        change the counts, so a tag may be skipped or repeated across pages. Raises 422 validation_error for a
-        damaged cursor."""
+        """Tags for which `is_hidden` says so are left out (a restricted user's tags). `media_count` counts all media,
+        also ones a restricted user cannot see. Media tagged meanwhile may skip or repeat a tag across pages. Raises
+        422 validation_error for a damaged cursor."""
         after = None if cursor is None else _decode_cursor(cursor)
         found = self._most_used(prefix, namespace, limit + 1, is_hidden, after)
         items = found[:limit]
         return TagPage(items, _encode_cursor(items[-1]) if len(found) > limit else None)
 
     def create_tag(self, tag: TagName) -> None:
-        """A tag that no media item has yet. Raises 409 already_exists."""
+        """Raises 409 already_exists."""
         with self._database.session() as session:
             namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == tag.namespace))
             session.add(Tag(namespace_id=namespace_id, name=tag.name))
@@ -268,20 +260,16 @@ class TagsService:
 
         return None, normalized_name_prefix(prefix)
 
-    # --- Namespaces
-
     def namespace_names(self) -> set[str]:
         with self._database.session() as session:
             return set(session.scalars(select(Namespace.name)))
 
     def read_only_namespace_names(self) -> set[str]:
-        """The namespaces whose tags only the server sets, e.g. meta."""
         with self._database.session() as session:
             return set(session.scalars(select(Namespace.name).where(Namespace.user_editable.is_(False))))
 
     def folder_namespace_names(self) -> set[str]:
-        """The namespaces the path template may use: not the server's own, as a file always has several of those.
-        Read here, not through list_namespaces(), which asks the path template."""
+        """Not the server's own (a file has several); read here, as list_namespaces() asks the path template."""
         with self._database.session() as session:
             return set(session.scalars(select(Namespace.name).where(Namespace.user_editable.is_(True))))
 
@@ -319,7 +307,6 @@ class TagsService:
                 raise Problem(409, "namespace_in_use", "Namespace is in use", reason)
 
     def namespace_usage(self, name: str) -> tuple[int, int]:
-        """How many tags the namespace has, and how many media have one of them."""
         tag_ids = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(Namespace.name == name)
         media_count = select(func.count(media_tag.c.media_id.distinct())).where(media_tag.c.tag_id.in_(tag_ids))
         with self._database.session() as session:

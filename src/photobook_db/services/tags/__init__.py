@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Tags and namespaces: name rules, splitting "namespace:name", autocomplete."""
-
 from photobook_db.services.tags._names import (
     GENERAL_NAMESPACE,
     TagName,

@@ -15,7 +15,7 @@ from photobook_db.services.jobs._service import JobContext, JobInfo, JobKind, Jo
 from photobook_db.services.tags import TagsService
 from photobook_db.utils.problems import Problem
 
-NO_RESTRICTIONS = Restrictions([])  # only admins start folder imports
+NO_RESTRICTIONS = Restrictions([])
 SOURCE_FOLDERS_DEPTH = 3  # how deep source_folders() looks, so a big NAS share is listed quickly
 SOURCE_FOLDERS_LIMIT = 500
 
@@ -35,8 +35,7 @@ class _Counts:
 
 
 class FolderImport:
-    """Imports every file in a folder on the server, e.g. a NAS share mounted at PHOTOBOOK_IMPORT_DIR. Only
-    folders inside that one can be imported, so the API cannot read other files on the server."""
+    """Only folders inside PHOTOBOOK_IMPORT_DIR can be imported, so the API cannot read other files on the server."""
 
     def __init__(
         self, jobs: JobsService, importer: ImporterService, tags: TagsService, import_dir: Path | None
@@ -62,8 +61,7 @@ class FolderImport:
         return self._jobs.submit(JobKind.FOLDER_IMPORT, params, user_id)
 
     def source_folders(self) -> list[str]:
-        """The folders inside the import folder, a few levels deep, for the admin to choose from; [] if folder
-        imports are off. Links to folders are not followed, as in an import."""
+        """[] if folder imports are off. Links to folders are not followed, as in an import."""
         if self._import_dir is None or not self._import_dir.is_dir():
             return []
 
@@ -75,7 +73,7 @@ class FolderImport:
                 with os.scandir(folder) as listing:
                     subfolders = sorted(Path(entry.path) for entry in listing if entry.is_dir(follow_symlinks=False))
             except OSError:
-                continue  # e.g. not readable: leave it out
+                continue
 
             for subfolder in subfolders:
                 found.append(subfolder.relative_to(self._import_dir).as_posix())
@@ -85,7 +83,7 @@ class FolderImport:
         return sorted(found[:SOURCE_FOLDERS_LIMIT])
 
     def run(self, context: JobContext) -> dict[str, Any]:
-        """The job. Run again after a restart, the files imported before count as duplicates."""
+        """Run again after a restart, the files imported before count as duplicates."""
         source_subdir = context.params["source_subdir"]
         folder = self._source_folder(source_subdir)
         files = sorted(_files_in(folder))
@@ -94,7 +92,7 @@ class FolderImport:
         for done, path in enumerate(files, start=1):
             shown_path = (PurePosixPath(source_subdir) / path.relative_to(folder)).as_posix()
             self._import_file(path, shown_path, context, counts)
-            context.report_progress(done, len(files))  # stops here if the server is stopping
+            context.report_progress(done, len(files))
 
         return {
             "imported": counts.imported,
@@ -127,7 +125,7 @@ class FolderImport:
                 counts.fail(shown_path, problem.code)
                 return
 
-            counts.duplicates += 1  # the library has the file, so it may be removed too
+            counts.duplicates += 1
         except Exception:
             _logger.exception("Could not import %s", path)
             counts.fail(shown_path, "internal_error")
@@ -168,7 +166,7 @@ class FolderImport:
 
 
 def _files_in(folder: Path) -> Iterator[Path]:
-    """Everything in the folder and its subfolders except the folders. Links to folders are not followed."""
+    """Links to folders are not followed."""
     with os.scandir(folder) as listing:
         entries = list(listing)
 

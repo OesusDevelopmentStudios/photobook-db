@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/admin: creating user accounts, for admins only. Everything else an admin does is on the web admin pages."""
-
 from datetime import datetime
 
 from fastapi import APIRouter, status
@@ -31,7 +29,7 @@ RESTRICTED_TAGS_DESCRIPTION = "Search terms, e.g. rating:private or character:*;
 class NewUser(BaseModel):
     """Always a standard user: the server has one admin account, made by the setup."""
 
-    model_config = ConfigDict(extra="forbid")  # a "role" from an older client must fail, not be ignored
+    model_config = ConfigDict(extra="forbid")  # a client that sends "role" must fail, not silently get a standard user
 
     username: str = Field(max_length=100)
     password: str = Field(max_length=PASSWORD_MAX_LENGTH)

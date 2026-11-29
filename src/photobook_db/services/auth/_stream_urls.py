@@ -20,8 +20,6 @@ LIFETIME = timedelta(hours=12)
 
 @dataclass(frozen=True)
 class StreamGrant:
-    """What goes into a stream URL's query: t (the login token's id), exp and sig."""
-
     token_id: int
     expires: int  # Unix time, seconds
     signature: str
@@ -41,7 +39,6 @@ class StreamService:
         self._key_lock = threading.Lock()
 
     def grant(self, media_id: int, token_id: int) -> StreamGrant:
-        """Lets the holder of the URL read that one file, for the user of that login, until it expires."""
         expires = int(self._unix_now() + LIFETIME.total_seconds())
         return StreamGrant(token_id, expires, self._signature(media_id, token_id, expires))
 

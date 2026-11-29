@@ -1,14 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The EXIF orientation of a JPEG or TIFF file, read and changed without touching anything else in it: the
-image data stays byte for byte, so a rotation is saved without losing quality. (Pillow would encode a JPEG
-again to save new metadata.)
-
-Both formats keep the tag in a TIFF structure: a JPEG in its APP1 "Exif" segment, a TIFF in the file itself.
-If the first directory (IFD0) has the tag, its value is overwritten in place. If not, a copy of IFD0 with
-the tag added is appended and the header points to it: all other values are found by offsets from the
-structure's start, which do not move. A JPEG without EXIF gets a small APP1 segment with only the tag."""
+"""Changes the EXIF orientation without touching the image data, so a rotation loses no quality (Pillow would
+encode a JPEG again). A missing tag goes into an appended copy of IFD0, as other values sit at offsets that must
+not move."""
 
 import struct
 from typing import NamedTuple
@@ -42,8 +37,7 @@ _VALUES = {orientation: value for value, orientation in _ORIENTATIONS.items()}
 
 
 def turned_orientation(orientation: int, clockwise_degrees: int) -> int:
-    """The orientation that shows the image turned clockwise by 90, 180 or 270 degrees more. An unknown value
-    counts as 1, as viewers read it."""
+    """An unknown value counts as 1, as viewers read it."""
     current = _ORIENTATIONS.get(orientation, _ORIENTATIONS[1])
     return _VALUES[_Orientation(current.mirrored, (current.clockwise_degrees + clockwise_degrees) % 360)]
 
@@ -59,8 +53,8 @@ def read_orientation(data: bytes) -> int:
 
 
 def with_orientation(data: bytes, orientation: int) -> bytes:
-    """The file with this orientation, 1 to 8. Raises ValueError for a file that is not a JPEG or TIFF, or whose
-    EXIF data is damaged or would grow too large for its segment."""
+    """Raises ValueError for a file that is not a JPEG or TIFF, or whose EXIF data is damaged or would grow too large
+    for its segment."""
     if orientation not in _ORIENTATIONS:
         raise ValueError(f"Not an EXIF orientation: {orientation}")
 

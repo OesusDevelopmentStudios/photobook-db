@@ -15,9 +15,7 @@ def upgrade_to_latest_schema(engine: Engine) -> None:
 
 
 def migrate(engine: Engine, revision: str, downgrade: bool = False) -> None:
-    """To a revision, up or down. SQLite changes most of a table's definition only by copying the table, and with
-    foreign keys on, dropping the old copy would delete the rows that refer to it. So, as SQLite's own procedure
-    for such changes asks, they are off during the migration and checked before it is kept."""
+    """Foreign keys are off during a migration, as SQLite's procedure for copying tables asks, and checked after."""
     with engine.connect() as connection:
         connection.exec_driver_sql("PRAGMA foreign_keys = OFF")  # has no effect inside a transaction: first
         connection.commit()
@@ -28,7 +26,7 @@ def migrate(engine: Engine, revision: str, downgrade: bool = False) -> None:
                 if broken:
                     raise RuntimeError(f"The migration left rows that refer to missing ones: {broken[:5]}")
         finally:
-            connection.exec_driver_sql("PRAGMA foreign_keys = ON")  # as every connection of the server has them
+            connection.exec_driver_sql("PRAGMA foreign_keys = ON")
             connection.commit()
 
 

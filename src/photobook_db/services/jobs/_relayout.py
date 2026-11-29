@@ -11,8 +11,7 @@ _logger = logging.getLogger(__name__)
 
 
 class Relayout:
-    """Moves files to where the path template places them: all of them after the template changed, or some after
-    their tags changed. Media imported or retagged meanwhile already follow the template."""
+    """Media imported or retagged meanwhile already follow the template."""
 
     def __init__(self, jobs: JobsService, media: MediaService) -> None:
         self._jobs = jobs
@@ -36,7 +35,7 @@ class Relayout:
                 moved += self._media.move_file_to_layout(media_id)
             except Exception:
                 _logger.exception("Could not move the file of media %s to the new layout", media_id)
-                failed.append({"media_id": media_id, "code": "move_failed"})  # it stays where it was
+                failed.append({"media_id": media_id, "code": "move_failed"})
 
             context.report_progress(done, len(media_ids))
 

@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/admin: the start page, with the state of the server at a glance."""
-
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 

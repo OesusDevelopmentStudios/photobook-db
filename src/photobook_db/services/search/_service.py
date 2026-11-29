@@ -50,9 +50,9 @@ class SearchRequest:
     order: Order = Order.DESC  # ignored for random
     seed: int | None = None  # required for random
     limit: int = DEFAULT_LIMIT
-    cursor: str | None = None  # next_cursor of the previous page
+    cursor: str | None = None
     hidden_filters: tuple[str, ...] = ()
-    album: str | None = None  # only this album's media, e.g. "vacation_2015"
+    album: str | None = None
     media_kind: MediaKind | None = None  # None: both
 
 
@@ -60,16 +60,16 @@ class SearchRequest:
 class SearchPage:
     media_ids: list[int]
     next_cursor: str | None  # None on the last page
-    effective_query: str  # the query with the hidden filters that were added
+    effective_query: str
 
 
 @dataclass(frozen=True)
 class AlbumSummary:
-    name: str  # of its album: tag
+    name: str
     media_count: int
-    cover_id: int  # the first media item in album order
+    cover_id: int
     cover_revision: int
-    last_changed_at: datetime  # when a media item was last added to it
+    last_changed_at: datetime
 
 
 @dataclass(frozen=True)
@@ -79,17 +79,16 @@ class SearchCount:
 
 
 class SearchService:
-    """Searches media with the query language. Pages are found by "keyset": each page continues after the
-    sort value and id of the previous page's last media item, so pages stay correct while media are added."""
+    """Keyset pagination: pages continue after the last sort value and id, so they stay right as media are added."""
 
     def __init__(self, database: Database, namespace_names: Callable[[], Collection[str]]) -> None:
         self._database = database
         self._namespace_names = namespace_names
 
     def search(self, request: SearchRequest, visible_media: ColumnElement[bool]) -> SearchPage:
-        """Only media matching `visible_media` (the user's restrictions; not shown in effective_query).
-        Raises 400 invalid_query, 422 validation_error for a missing seed, a damaged cursor or sort=album without
-        an album, or 422 invalid_tag for an album name the tag rules refuse."""
+        """`visible_media` is not shown in effective_query. Raises 400 invalid_query, 422 validation_error for a missing
+        seed, a damaged cursor or sort=album without an album, or 422 invalid_tag for an album name the tag rules
+        refuse."""
         filtered = self._filtered(request.query, request.hidden_filters)
         links = None if request.album is None else _album_links(request.album)
         sort_keys = _sort_keys(request.sort, request.seed, links)
@@ -101,7 +100,7 @@ class SearchService:
             statement = statement.where(_after(sort_keys, last_values, last_id, descending))
 
         directed = [key.desc() if descending else key.asc() for key in [*sort_keys, Media.id]]
-        statement = statement.order_by(*directed).limit(request.limit + 1)  # one more: is there a next page?
+        statement = statement.order_by(*directed).limit(request.limit + 1)
 
         with self._database.session() as session:
             rows = session.execute(statement).all()
@@ -119,7 +118,7 @@ class SearchService:
         album: str | None = None,
         media_kind: MediaKind | None = None,
     ) -> SearchCount:
-        """How many media search() finds over all its pages. Raises 400 invalid_query or 422 invalid_tag."""
+        """Raises 400 invalid_query or 422 invalid_tag."""
         filtered = self._filtered(query, hidden_filters)
         links = None if album is None else _album_links(album)
         statement = _in_album(select(func.count(Media.id)), links)
@@ -130,9 +129,7 @@ class SearchService:
         return SearchCount(count, filtered.effective_query)
 
     def albums(self, visible_media: ColumnElement[bool], hidden_filters: tuple[str, ...]) -> list[AlbumSummary]:
-        """Each album with a media item the user may see (`visible_media`): how many, the first in album order as its
-        cover, and when one was last added; most recently changed first. An album with a media item that one of
-        `hidden_filters` matches is left out."""
+        """Most recently changed first. An album with a media item that one of `hidden_filters` matches is left out."""
         links = (
             select(Tag.name, Media.id, Media.revision, media_tag.c.added_at)
             .join(media_tag, media_tag.c.media_id == Media.id)
@@ -184,7 +181,6 @@ def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
 
 
 def _album_links(album: str) -> Subquery:
-    """The media of an album and when the album tag was put on each."""
     return (
         select(media_tag.c.media_id, media_tag.c.added_at)
         .join(Tag, Tag.id == media_tag.c.tag_id)
@@ -199,7 +195,6 @@ def _in_album(statement: Select, links: Subquery | None) -> Select:
 
 
 def _sort_keys(sort: Sort, seed: int | None, links: Subquery | None) -> list[ColumnElement]:
-    """What the media are ordered by, before their id."""
     if sort == Sort.ALBUM:
         if links is None:
             raise _invalid("query.sort", "sort=album needs an album: the order is when its media were added to it.")

@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""What an uploaded file is: its type from the content (never the name), its size as shown, when it was
-taken, and its SHA-256. Images are read by Pillow; videos by FFmpeg, through the video_probe service."""
+"""File types come from the content, never the name."""
 
 import hashlib
 from dataclasses import dataclass
@@ -19,10 +18,10 @@ from photobook_db.utils.problems import Problem
 @dataclass(frozen=True)
 class FileType:
     mime_type: str
-    extension: str  # used for the file name in the library
+    extension: str
 
 
-# Pillow's format name → type. MPO is how Pillow reports many camera JPEGs (JPEG with extra pictures).
+# Pillow reports many camera JPEGs as MPO (JPEG with extra pictures).
 SUPPORTED_TYPES = {
     "JPEG": FileType("image/jpeg", "jpg"),
     "MPO": FileType("image/jpeg", "jpg"),
@@ -35,7 +34,6 @@ SUPPORTED_TYPES = {
     "AVIF": FileType("image/avif", "avif"),
 }
 
-# The video containers the server takes, by the name video_probe gives them
 VIDEO_TYPES = {
     "mp4": FileType("video/mp4", "mp4"),
     "mov": FileType("video/quicktime", "mov"),
@@ -58,10 +56,10 @@ class MediaFacts:
     type: FileType
     width: int  # as the image is shown, i.e. after the EXIF orientation
     height: int
-    animated: bool  # more than one frame, e.g. an animated GIF
-    taken_at: datetime | None  # local wall-clock time from EXIF or the video; None if the file does not say
+    animated: bool
+    taken_at: datetime | None  # local wall-clock time; None if the file does not say
     taken_at_utc_offset_minutes: int | None
-    video: VideoInfo | None = None  # a video's details; None for an image
+    video: VideoInfo | None = None
 
 
 def inspect_image(path: Path) -> MediaFacts:
@@ -102,7 +100,7 @@ def video_facts(video: VideoInfo) -> MediaFacts:
 
 
 def sniffed_video_type(path: Path) -> str | None:
-    """A video's MIME type by its first bytes, for a server without FFmpeg to say why it refuses the file."""
+    """Only for a server without FFmpeg, to say why it refuses the file."""
     try:
         with path.open("rb") as file:
             start = file.read(16)
@@ -141,8 +139,7 @@ def file_sha256(path: Path) -> str:
 
 
 def _capture_time(exif: Image.Exif) -> tuple[datetime | None, int | None]:
-    """DateTimeOriginal, else DateTimeDigitized, like the desktop app. The UTC offset is known only for
-    DateTimeOriginal."""
+    """DateTimeOriginal, else DateTimeDigitized; the UTC offset is known only for DateTimeOriginal."""
     photo_tags = exif.get_ifd(ExifTags.IFD.Exif)
     original = _parse_exif_date(photo_tags.get(ExifTags.Base.DateTimeOriginal))
     if original is not None:

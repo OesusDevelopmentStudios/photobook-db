@@ -29,7 +29,7 @@ MIB = 1024 * 1024
 GIB = 1024 * MIB
 MAX_IMAGE_UPLOAD_BYTES_SETTING = "max_image_upload_bytes"
 DEFAULT_MAX_IMAGE_UPLOAD_BYTES = 200 * MIB
-IMAGE_UPLOAD_LIMIT_RANGE = (MIB, 10 * GIB)  # what an admin may set
+IMAGE_UPLOAD_LIMIT_RANGE = (MIB, 10 * GIB)
 MAX_VIDEO_UPLOAD_BYTES_SETTING = "max_video_upload_bytes"
 DEFAULT_MAX_VIDEO_UPLOAD_BYTES = 4 * GIB
 VIDEO_UPLOAD_LIMIT_RANGE = (MIB, 64 * GIB)
@@ -38,7 +38,7 @@ VIDEO_UPLOAD_LIMIT_RANGE = (MIB, 64 * GIB)
 @dataclass(frozen=True)
 class UploadMetadata:
     original_filename: str
-    file_mtime: datetime | None = None  # the original file's modification time, as the client saw it
+    file_mtime: datetime | None = None
     client_sha256: str | None = None  # what the client computed, to detect damage on the way
     tags: tuple[str, ...] = ()
 
@@ -46,12 +46,12 @@ class UploadMetadata:
 @dataclass(frozen=True)
 class TakenAt:
     time: datetime  # local wall-clock time
-    source: str  # "exif", "container", "file_mtime" or "import_time"
+    source: str
     utc_offset_minutes: int | None
 
 
 def local_now() -> datetime:
-    """The server's local wall-clock time, the way a photo's own date is recorded."""
+    """Local, as a photo's own date is recorded."""
     return datetime.now().replace(microsecond=0)
 
 
@@ -75,7 +75,6 @@ class ImporterService:
         self._now = now
 
     def max_image_upload_bytes(self) -> int:
-        """The largest image accepted."""
         stored_limit = self._settings.get(MAX_IMAGE_UPLOAD_BYTES_SETTING)
         return DEFAULT_MAX_IMAGE_UPLOAD_BYTES if stored_limit is None else stored_limit
 
@@ -92,11 +91,10 @@ class ImporterService:
         self._settings.set(MAX_VIDEO_UPLOAD_BYTES_SETTING, limit)
 
     def largest_upload_bytes(self) -> int:
-        """What an upload may bring before its kind is known: the larger of the two limits."""
+        """What an upload may bring before its kind is known."""
         return max(self.max_image_upload_bytes(), self.max_video_upload_bytes())
 
     def new_incoming_path(self) -> Path:
-        """Where to write an upload before passing it to import_media()."""
         return self._storage.new_incoming_path()
 
     def import_media(
@@ -124,7 +122,7 @@ class ImporterService:
     def import_copy(
         self, source: Path, metadata: UploadMetadata, user_id: int | None, restrictions: Restrictions
     ) -> MediaRecord:
-        """Imports a copy of `source` and leaves the file itself alone. Raises like import_media()."""
+        """Raises like import_media()."""
         largest = self.largest_upload_bytes()
         if source.stat().st_size > largest:  # too large whatever it is: not worth hashing or copying
             raise file_too_large(largest)
@@ -142,11 +140,11 @@ class ImporterService:
         return self.import_media(incoming, replace(metadata, client_sha256=sha256), user_id, restrictions)
 
     def meta_tags_of(self, path: Path) -> list[TagName]:
-        """Of a stored file, as an upload of it would get them. Raises 415 unsupported_media_type."""
+        """Raises 415 unsupported_media_type."""
         return meta_tags(self._inspect(path))
 
     def _inspect(self, path: Path) -> MediaFacts:
-        """An image, as Pillow reads it; else a video, as FFmpeg does. Raises 415 unsupported_media_type."""
+        """Raises 415 unsupported_media_type."""
         try:
             return inspect_image(path)
         except Problem as not_an_image:
@@ -232,8 +230,6 @@ class ImporterService:
         )
 
     def _taken_at(self, metadata: UploadMetadata, facts: MediaFacts) -> TakenAt:
-        """From EXIF or the video itself; else the original file's modification time; else now. The source is
-        recorded too."""
         if facts.taken_at is not None:
             source = "container" if facts.video is not None else "exif"
             return TakenAt(facts.taken_at, source, facts.taken_at_utc_offset_minutes)
@@ -260,7 +256,7 @@ def _video_fields(facts: MediaFacts) -> dict[str, object]:
 
 
 def check_image_upload_limit(limit: int) -> None:
-    """The image limit. Raises 422 validation_error if an admin may not set it."""
+    """Raises 422 validation_error if an admin may not set it."""
     _check_limit(limit, IMAGE_UPLOAD_LIMIT_RANGE, "image")
 
 

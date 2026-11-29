@@ -45,10 +45,9 @@ class StoryboardLayout:
 
 
 def storyboard_layout(duration_ms: int, width: int, height: int) -> StoryboardLayout:
-    """For a video of that duration and size as shown: up to 100 frames, at least a second apart."""
     interval_ms = max(MIN_INTERVAL_MS, -(-duration_ms // MAX_FRAMES))
     frame_count = max(1, min(MAX_FRAMES, -(-duration_ms // interval_ms)))
-    frame_width = min(FRAME_WIDTH, width)  # a small video is not made larger
+    frame_width = min(FRAME_WIDTH, width)
     frame_height = max(1, round(frame_width * height / width))
     if frame_height > MAX_FRAME_HEIGHT:
         frame_width = max(1, round(frame_width * MAX_FRAME_HEIGHT / frame_height))

@@ -10,8 +10,7 @@ ATTEMPT_WINDOW = timedelta(minutes=15)
 
 
 class LoginAttempts:
-    """Failed logins per username in the last ATTEMPT_WINDOW. Kept in memory: the server is one process,
-    and a restart only resets the count."""
+    """Kept in memory: the server is one process, and a restart only resets the count."""
 
     def __init__(self) -> None:
         self._failures: defaultdict[str, deque[datetime]] = defaultdict(deque)

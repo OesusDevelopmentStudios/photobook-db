@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/tags: autocomplete and browsing tags."""
-
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -33,7 +31,7 @@ def list_tags(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=500, description="next_cursor of the previous page")] = None,
 ) -> TagList:
-    is_hidden = restrictions.is_tag_hidden if restrictions.active else None  # restricted tags are never suggested
+    is_hidden = restrictions.is_tag_hidden if restrictions.active else None
     page = tags.tag_page(prefix, namespace, limit, is_hidden, cursor)
     items = [TagWithCount(tag=str(match.tag), media_count=match.media_count) for match in page.items]
     return TagList(items=items, next_cursor=page.next_cursor)

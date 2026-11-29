@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Bringing photos and videos into the library: what a file is, whether it is new, and storing it with its tags."""
-
 from photobook_db.services.importer._inspection import (
     FileType,
     MediaFacts,

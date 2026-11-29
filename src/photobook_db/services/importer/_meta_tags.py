@@ -4,7 +4,6 @@
 from photobook_db.services.importer._inspection import MediaFacts
 from photobook_db.services.tags import META_NAMESPACE, TagName
 
-# The file type's tag, by MIME type
 _FILE_TYPES = {
     "image/jpeg": "jpeg",
     "image/png": "png",
@@ -16,9 +15,8 @@ _FILE_TYPES = {
     "image/avif": "avif",
 }
 
-# A video's file type tag is its container's name.
 VIDEO_CONTAINERS = ("mp4", "mov", "webm", "mkv", "avi")
-_LONG_VIDEO_MS = 5 * 60 * 1000  # over five minutes
+_LONG_VIDEO_MS = 5 * 60 * 1000
 
 # Sizes as boorus name them: either side may be the long one.
 _LOW_RES_MAX_SIDE = 500
@@ -27,7 +25,6 @@ _ABSURD_RES_SIZE = (3200, 2400)
 
 
 def meta_tags(facts: MediaFacts) -> list[TagName]:
-    """The server's own tags for a file: what it is, read from the file itself."""
     video = facts.video
     if video is None:
         return image_meta_tags(facts.type.mime_type, facts.width, facts.height, facts.animated)
@@ -36,8 +33,7 @@ def meta_tags(facts: MediaFacts) -> list[TagName]:
 
 
 def image_meta_tags(mime_type: str, width: int, height: int, animated: bool) -> list[TagName]:
-    """The kind of picture, its file type and its size class. A rotation swaps width and height, which changes
-    none of them."""
+    """A rotation swaps width and height, which changes none of these tags."""
     names = ["animated" if animated else "still_image"]
     file_type = _FILE_TYPES.get(mime_type)
     if file_type is not None:
@@ -51,8 +47,6 @@ def image_meta_tags(mime_type: str, width: int, height: int, animated: bool) -> 
 
 
 def video_meta_tags(container: str, width: int, height: int, has_sound: bool, duration_ms: int) -> list[TagName]:
-    """A video's kind, container, size class (as for images, by the size it is shown at), whether it has sound,
-    and whether it is long."""
     names = ["video"]
     if container in VIDEO_CONTAINERS:
         names.append(container)

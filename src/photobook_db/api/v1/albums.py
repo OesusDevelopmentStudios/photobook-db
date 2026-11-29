@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""/albums: the albums (album: tags) with their size and cover, for the app's Albums tab."""
-
 from datetime import datetime
 from typing import Annotated
 

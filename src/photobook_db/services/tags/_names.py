@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The rules for tag and namespace names."""
-
 import re
 import unicodedata
 from collections.abc import Collection
@@ -18,7 +16,6 @@ RESERVED_NAMESPACE_NAMES = frozenset({"year", "month", "date"})
 
 # Tag names can become folder names: no path separators.
 _PATH_CHARACTERS = {"/": "'/'", "\\": "'\\'"}
-# Operators of the search language
 _SEARCH_OPERATORS = {",": "','", "|": "'|'", "(": "'('", ")": "')'", "*": "'*'"}
 
 _NAMESPACE_NAME_PATTERN = re.compile(rf"[a-z0-9_]{{1,{NAMESPACE_NAME_MAX_LENGTH}}}")
@@ -34,8 +31,7 @@ class TagName:
 
 
 def split_tag(text: str, namespace_names: Collection[str]) -> tuple[str, str]:
-    """Splits at the first ':' only if the part before it is an existing namespace (any case);
-    otherwise the whole text is a general tag, so "re:zero" stays one tag."""
+    """Splits only if the part before ':' is an existing namespace, so "re:zero" stays one general tag."""
     prefix, separator, rest = text.partition(":")
     namespace = prefix.strip().lower()
     if separator and namespace in namespace_names:
@@ -45,13 +41,12 @@ def split_tag(text: str, namespace_names: Collection[str]) -> tuple[str, str]:
 
 
 def normalized_name_prefix(typed_text: str) -> str:
-    """What the user has typed so far, in the form of a tag name: "On the Be" → "on_the_be". Not checked
-    against the rules: it is only compared with existing tags."""
+    """Not checked against the rules: it is only compared with existing tags."""
     return re.sub(" +", "_", unicodedata.normalize("NFC", typed_text).lstrip().lower())
 
 
 def normalized_tag_name(name: str) -> str:
-    """Trims, lowercases and joins words with '_', then checks the result. Raises 422 invalid_tag."""
+    """Raises 422 invalid_tag."""
     normalized = re.sub(" +", "_", unicodedata.normalize("NFC", name).strip().lower())
     problem = _tag_name_problem(normalized)
     if problem is not None:
@@ -87,7 +82,7 @@ def _tag_name_problem(name: str) -> str | None:
         if character in _SEARCH_OPERATORS:
             return f"A tag name cannot contain {_SEARCH_OPERATORS[character]}: it is a search operator."
 
-        if unicodedata.category(character) == "Cc":  # includes NUL, tab and newline
+        if unicodedata.category(character) == "Cc":
             return "A tag name cannot contain control characters."
 
     if name.startswith("-"):

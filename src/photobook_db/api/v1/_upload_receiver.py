@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Receives an upload of a photo or video (multipart/form-data with the parts `file` and `metadata`) as it streams in.
-FastAPI's own form handling would first write the whole upload to a temporary file without a size limit,
-so a huge upload could fill the disk before it is refused."""
+"""Streamed: FastAPI's form handling would first write the whole upload to a temporary file, unlimited in size."""
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,8 +21,6 @@ _MULTIPART_OVERHEAD_BYTES = 64 * 1024  # boundaries and part headers on top of t
 
 @dataclass
 class _UploadState:
-    """What the parser has seen so far, filled in by its callbacks."""
-
     target: Path
     max_file_bytes: int
     header_field: bytearray = field(default_factory=bytearray)
@@ -38,8 +34,7 @@ class _UploadState:
 
 
 async def receive_upload(request: Request, target: Path, max_file_bytes: int) -> bytes:
-    """Writes the `file` part to `target` and returns the `metadata` part. On any error `target` is
-    deleted; raises 413 file_too_large or 422 validation_error."""
+    """On any error `target` is deleted; raises 413 file_too_large or 422 validation_error."""
     boundary = _boundary(request)
     _refuse_announced_size(request, max_file_bytes)
     state = _UploadState(target, max_file_bytes)
@@ -68,7 +63,6 @@ def _boundary(request: Request) -> bytes:
 
 
 def _refuse_announced_size(request: Request, max_file_bytes: int) -> None:
-    """Refuses at once, before reading anything, if the client says the upload is too large."""
     content_length = request.headers.get("content-length", "")
     largest_acceptable = max_file_bytes + METADATA_MAX_BYTES + _MULTIPART_OVERHEAD_BYTES
     if content_length.isdigit() and int(content_length) > largest_acceptable:

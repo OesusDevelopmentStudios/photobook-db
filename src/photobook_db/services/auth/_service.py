@@ -45,7 +45,7 @@ class TokenInfo:
 
 @dataclass(frozen=True)
 class NewToken:
-    token: str  # the only time the token itself is available; the server keeps just its SHA-256
+    token: str  # only here; the server keeps just its SHA-256
     info: TokenInfo
     user: UserInfo
 
@@ -63,15 +63,12 @@ class AuthService:
         self._login_attempts = LoginAttempts()
         self._setup_code: str | None = None
 
-    # --- First admin account
-
     def is_setup_required(self) -> bool:
         with self._database.session() as session:
             return self._admin_count(session) == 0
 
     def setup_code(self) -> str | None:
-        """The code that /admin/setup asks for, while no admin exists. Lives only in memory: a restart
-        prints a new one."""
+        """None once an admin exists. Lives only in memory: a restart prints a new one."""
         if not self.is_setup_required():
             return None
 
@@ -91,8 +88,6 @@ class AuthService:
         user = self.create_user(username, password, Role.ADMIN)
         self._setup_code = None
         return user
-
-    # --- Users
 
     def create_user(self, username: str, password: str, role: Role = Role.USER) -> UserInfo:
         username = normalized_username(username)
@@ -157,8 +152,6 @@ class AuthService:
             session.delete(user)
             session.commit()
 
-    # --- Logins
-
     def create_token(
         self,
         username: str,
@@ -167,8 +160,7 @@ class AuthService:
         lifetime: timedelta | None = None,
         admins_only: bool = False,
     ) -> NewToken:
-        """Logs in one device; the token lasts until revoked, or for `lifetime`. Wrong username and wrong
-        password give the same answer. With admins_only, other users get 403 forbidden."""
+        """Wrong username and wrong password give the same answer. With admins_only, other users get 403 forbidden."""
         username = normalized_username(username)
         now = self._now()
         retry_after = self._login_attempts.seconds_until_allowed(username, now)
@@ -203,7 +195,7 @@ class AuthService:
                 last_used_at=now,
                 expires_at=None if lifetime is None else now + lifetime,
             )
-            session.execute(delete(ApiToken).where(ApiToken.expires_at <= now))  # tidy up old web logins
+            session.execute(delete(ApiToken).where(ApiToken.expires_at <= now))
             session.add(api_token)
             session.commit()
             return NewToken(token=token, info=_token_info(api_token), user=_user_info(user))
@@ -211,9 +203,8 @@ class AuthService:
     def change_own_password(
         self, user_id: int, current_token_id: int, current_password: str, new_password: str
     ) -> None:
-        """For users themselves: they prove it with the current password, like a login, so failures count towards
-        the same limit. The other devices are logged out; the one asking stays logged in. Raises 403
-        wrong_password, 422 validation_error or 429 too_many_attempts."""
+        """Failures count towards the login limit; other devices are logged out. Raises 403 wrong_password,
+        422 validation_error or 429 too_many_attempts."""
         check_password(new_password)
         now = self._now()
         with self._database.session() as session:
@@ -239,7 +230,7 @@ class AuthService:
             session.commit()
 
     def authenticate(self, token: str) -> Authentication:
-        """The user a token belongs to. Raises 401 for an unknown, revoked or expired token."""
+        """Raises 401 for an unknown, revoked or expired token."""
         with self._database.session() as session:
             api_token = session.scalars(
                 select(ApiToken).where(ApiToken.token_sha256 == token_sha256(token))
@@ -247,8 +238,7 @@ class AuthService:
             return self._authenticated(session, api_token)
 
     def authenticate_token_id(self, token_id: int) -> Authentication:
-        """For a request that proves a login without the token itself, e.g. a signed stream URL. Raises 401 once
-        that login is revoked or expired."""
+        """Raises 401 once that login is revoked or expired."""
         with self._database.session() as session:
             return self._authenticated(session, session.get(ApiToken, token_id))
 
