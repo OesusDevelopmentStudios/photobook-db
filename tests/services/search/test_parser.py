@@ -90,7 +90,7 @@ def test_examples(text: str, expected: All) -> None:
 
 # --- Further rules
 
-def test_empty_query_finds_every_image() -> None:
+def test_empty_query_finds_every_item() -> None:
     assert parsed("   ") == All(())
 
 

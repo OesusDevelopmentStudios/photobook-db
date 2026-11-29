@@ -7,7 +7,11 @@ import pytest
 
 from photobook_db.db import Database
 from photobook_db.services.media import MediaService
-from photobook_db.services.importer import DEFAULT_MAX_UPLOAD_BYTES, DEFAULT_MAX_VIDEO_UPLOAD_BYTES, ImporterService
+from photobook_db.services.importer import (
+    DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
+    DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
+    ImporterService,
+)
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.jobs import JobKind, JobsService, JobStatus, Relayout
 from photobook_db.services.server_settings import ServerSettings, ServerSettingsInfo, SettingsChanges
@@ -19,7 +23,7 @@ from photobook_db.utils.problems import Problem
 
 DEFAULTS = ServerSettingsInfo(
     path_template="{category}/{author}/{year}",
-    max_upload_bytes=DEFAULT_MAX_UPLOAD_BYTES,
+    max_image_upload_bytes=DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
     max_video_upload_bytes=DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
     web_accent_color="#3daee9",
     library_dir=Path("/srv/library"),
@@ -46,9 +50,9 @@ def test_shows_the_defaults(server_settings: ServerSettings) -> None:
 
 
 def test_changes_the_given_settings_only(server_settings: ServerSettings) -> None:
-    settings, job = server_settings.change(SettingsChanges(max_upload_bytes=50_000_000), None)
+    settings, job = server_settings.change(SettingsChanges(max_image_upload_bytes=50_000_000), None)
 
-    assert settings.max_upload_bytes == 50_000_000
+    assert settings.max_image_upload_bytes == 50_000_000
     assert settings.path_template == DEFAULTS.path_template
     assert job is None
     assert server_settings.current() == settings
@@ -57,7 +61,8 @@ def test_changes_the_given_settings_only(server_settings: ServerSettings) -> Non
 def test_changes_the_video_limit_on_its_own(server_settings: ServerSettings) -> None:
     settings, _job = server_settings.change(SettingsChanges(max_video_upload_bytes=8 * 1024**3), None)
 
-    assert (settings.max_upload_bytes, settings.max_video_upload_bytes) == (DEFAULT_MAX_UPLOAD_BYTES, 8 * 1024**3)
+    assert settings.max_image_upload_bytes == DEFAULT_MAX_IMAGE_UPLOAD_BYTES
+    assert settings.max_video_upload_bytes == 8 * 1024**3
     assert server_settings.current() == settings
 
 
@@ -75,9 +80,9 @@ def test_same_path_template_moves_nothing(server_settings: ServerSettings) -> No
 @pytest.mark.parametrize(
     "changes",
     [
-        SettingsChanges(path_template="{nonsense}", max_upload_bytes=50_000_000),
-        SettingsChanges(path_template="{year}", max_upload_bytes=1),
-        SettingsChanges(max_upload_bytes=50_000_000, max_video_upload_bytes=65 * 1024**3),
+        SettingsChanges(path_template="{nonsense}", max_image_upload_bytes=50_000_000),
+        SettingsChanges(path_template="{year}", max_image_upload_bytes=1),
+        SettingsChanges(max_image_upload_bytes=50_000_000, max_video_upload_bytes=65 * 1024**3),
         SettingsChanges(path_template="{year}", web_accent_color="blue"),
     ],
     ids=["template", "upload limit", "video upload limit", "accent colour"],

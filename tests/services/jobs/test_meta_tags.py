@@ -97,7 +97,7 @@ def worker(library: Library) -> Iterator[None]:
     library.jobs.stop()
 
 
-def test_gives_older_images_their_meta_tags(library: Library, worker: None) -> None:
+def test_gives_older_media_their_meta_tags(library: Library, worker: None) -> None:
     still = library.add_older_media("red")
     moving = library.add_older_media("green", frames=3)
     assert library.tags_of(still) == ["general:summer"]
@@ -120,7 +120,7 @@ def test_a_video_gets_the_meta_tags_of_a_video(library: Library, worker: None) -
     assert library.tags_of(video) == ["meta:low_res", "meta:mp4", "meta:no_sound", "meta:video"]
 
 
-def test_nothing_to_do_when_every_image_has_them(library: Library) -> None:
+def test_nothing_to_do_when_every_item_has_them(library: Library) -> None:
     image = library.add_older_media("red")
     library.images.set_meta_tags(image.id, [TagName("meta", "gif")])
 

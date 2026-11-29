@@ -99,7 +99,7 @@ def problem_of(action: object) -> Problem:
 
 # --- Renaming and merging
 
-def test_renames_a_tag_on_every_image(library: Library) -> None:
+def test_renames_a_tag_on_every_item(library: Library) -> None:
     images = [library.add_media(colour, ("sunset",)) for colour in ("red", "green")]
 
     new_tag, job = library.rename("general:sunset", "Golden Hour")
@@ -139,7 +139,7 @@ def test_new_tag_in_a_single_value_namespace_replaces_the_current_one(library: L
     assert library.folder_of(image) == "artwork/_unknown/2024"
 
 
-def test_tag_without_images_is_renamed_too(library: Library) -> None:
+def test_tag_without_media_is_renamed_too(library: Library) -> None:
     image = library.add_media("red", ("sunset",))
     library.images.change_tags(image.id, add_tags=[], remove_tags=["sunset"], restrictions=Restrictions([]))
 
@@ -192,7 +192,7 @@ def test_the_servers_own_tags_are_not_deleted(library: Library) -> None:
     assert "meta:jpeg" in [str(tag) for tag in library.images.get_media(image.id).tags]
 
 
-def test_deletes_a_tag_from_every_image(library: Library) -> None:
+def test_deletes_a_tag_from_every_item(library: Library) -> None:
     images = [library.add_media(colour, ("sunset", "beach")) for colour in ("red", "green")]
 
     assert library.delete("general:sunset") is None

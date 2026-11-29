@@ -128,7 +128,7 @@ def test_by_import_time(search: UnrestrictedSearch, media_ids: list[int]) -> Non
     ],
     ids=["taken, newest first", "taken, oldest first", "imported", "random"],
 )
-def test_pages_together_hold_every_image_once(
+def test_pages_together_hold_every_item_once(
     search: UnrestrictedSearch, media_ids: list[int], request_without_cursor: SearchRequest
 ) -> None:
     one_page = search.search(SearchRequest(**{**vars(request_without_cursor), "limit": 100})).media_ids
@@ -142,7 +142,7 @@ def test_last_page_has_no_cursor(search: UnrestrictedSearch, media_ids: list[int
     assert search.search(SearchRequest(limit=6)).next_cursor is not None
 
 
-def test_new_image_does_not_shift_the_next_page(
+def test_new_item_does_not_shift_the_next_page(
     search: UnrestrictedSearch, database: Database, media_ids: list[int]
 ) -> None:
     first_page = search.search(SearchRequest(limit=3))
@@ -172,7 +172,7 @@ def test_random_order_needs_a_seed(search: UnrestrictedSearch, media_ids: list[i
     assert invalid_field(lambda: search.search(SearchRequest(sort=Sort.RANDOM))) == "query.seed"
 
 
-def test_shuffled_position_depends_on_seed_and_image() -> None:
+def test_shuffled_position_depends_on_seed_and_item() -> None:
     assert shuffled_position(1, 10) == shuffled_position(1, 10)
     assert shuffled_position(1, 10) != shuffled_position(2, 10)
     assert 0 <= shuffled_position(1, 10) < 2**56
@@ -204,7 +204,7 @@ def test_hidden_filters_are_applied_and_shown(search: UnrestrictedSearch, media_
 
 # --- Counting
 
-def test_count_is_the_number_of_images_over_all_pages(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_count_is_the_number_of_items_over_all_pages(search: UnrestrictedSearch, media_ids: list[int]) -> None:
     assert search.count("").count == len(all_pages(search, SearchRequest(limit=2)))
     assert search.count("category:photo").count == 3
 

@@ -128,7 +128,7 @@ def test_refuses_a_video_over_the_video_limit(library: Library) -> None:
 
 def test_a_video_may_be_larger_than_the_image_limit(library: Library) -> None:
     incoming = incoming_video(library, *picture(), "-c:v", "mpeg4")
-    library.settings.set("max_upload_bytes", incoming.stat().st_size // 2)
+    library.settings.set("max_image_upload_bytes", incoming.stat().st_size // 2)
 
     record = library.import_media(incoming, UploadMetadata("waves.mp4"), None)
 

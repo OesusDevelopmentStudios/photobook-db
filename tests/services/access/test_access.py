@@ -143,7 +143,7 @@ def test_restrictions_go_with_the_user(access: AccessService, users: dict[str, U
         (["category:artwork", "year:2020"], {"private_art", "hero_art", "draft_art", "old_untagged"}),
     ],
 )
-def test_hides_images_matching_any_term(
+def test_hides_media_matching_any_term(
     access: AccessService, users: dict[str, UserInfo], library: Database, terms: list[str], hidden: set[str]
 ) -> None:
     assert visible(library, restrictions(access, users["restricted_user"], terms)) == set(LIBRARY) - hidden
@@ -157,7 +157,7 @@ def test_unrestricted_user_sees_everything(
 
 # --- Which tags a restricted user may use
 
-def test_refuses_tags_that_would_restrict_the_image(access: AccessService, users: dict[str, UserInfo]) -> None:
+def test_refuses_tags_that_would_restrict_the_item(access: AccessService, users: dict[str, UserInfo]) -> None:
     user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:draft,photo"])
 
     with pytest.raises(Problem) as raised:
@@ -167,7 +167,7 @@ def test_refuses_tags_that_would_restrict_the_image(access: AccessService, users
     assert raised.value.extra["tags"] == ["general:draft", "general:photo"]
 
 
-def test_allows_tags_that_keep_the_image_visible(access: AccessService, users: dict[str, UserInfo]) -> None:
+def test_allows_tags_that_keep_the_item_visible(access: AccessService, users: dict[str, UserInfo]) -> None:
     user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:draft,photo"])
 
     user_restrictions.check_tags_allowed(tags("category:artwork", "general:draft"), None)

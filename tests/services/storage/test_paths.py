@@ -135,7 +135,7 @@ def test_control_characters_become_underscores() -> None:
 
 @pytest.mark.parametrize("original", ["", "...", "  .png"])
 def test_empty_stem_gets_a_fallback_name(original: str) -> None:
-    assert file_name(original, SHA256, "png") == "image_3fa2b1c9.png"
+    assert file_name(original, SHA256, "png") == "media_3fa2b1c9.png"
 
 
 def test_long_stem_is_cut_to_200_bytes() -> None:

@@ -24,11 +24,11 @@ template.
         Placeholders are namespaces, <code>{year}</code> and <code>{month}</code>.
         A change moves every file in the background.</span>
     <label>Image upload limit (MiB)
-        <input name="max_upload_mib" type="number" required step="1" value="{{ form.max_upload_mib }}"
-               min="{{ upload_limit_mib[0] }}" max="{{ upload_limit_mib[1] }}">
+        <input name="max_image_upload_mib" type="number" required step="1" value="{{ form.max_image_upload_mib }}"
+               min="{{ image_upload_limit_mib[0] }}" max="{{ image_upload_limit_mib[1] }}">
     </label>
-    <span class="hint">The largest image that can be uploaded or imported, from {{ upload_limit_mib[0] }} to
-        {{ upload_limit_mib[1] }} MiB.</span>
+    <span class="hint">The largest image that can be uploaded or imported, from {{ image_upload_limit_mib[0] }} to
+        {{ image_upload_limit_mib[1] }} MiB.</span>
     <label>Video upload limit (MiB)
         <input name="max_video_upload_mib" type="number" required step="1" value="{{ form.max_video_upload_mib }}"
                min="{{ video_upload_limit_mib[0] }}" max="{{ video_upload_limit_mib[1] }}">

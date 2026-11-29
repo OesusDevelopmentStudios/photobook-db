@@ -122,7 +122,7 @@ def test_imports_a_folder_and_shows_the_result(admin_browser: TestClient) -> Non
 
 
 def test_shows_files_over_the_upload_limits(admin_browser: TestClient) -> None:
-    admin_browser.app.state.settings.set("max_upload_bytes", 100)
+    admin_browser.app.state.settings.set("max_image_upload_bytes", 100)
     admin_browser.app.state.settings.set("max_video_upload_bytes", 100)
     job_id = int(start_import(admin_browser, source_subdir="holiday").headers["location"].rsplit("/", 1)[1])
     finished(admin_browser, job_id)

@@ -115,7 +115,7 @@ def test_imports_the_folder_and_its_subfolders(server: Server, trip: Path) -> No
     assert len(list(trip.rglob("*.*"))) == 5  # the originals stay
 
 
-def test_imported_images_get_the_tags_and_the_admin(server: Server, trip: Path) -> None:
+def test_imported_media_get_the_tags_and_the_admin(server: Server, trip: Path) -> None:
     server.import_folder("trip/day 2", tags=["album:trip", "summer"])
 
     [record] = server.images.get_media_list([1])
@@ -165,7 +165,7 @@ def test_links_are_not_followed(server: Server, import_dir: Path, tmp_path: Path
 
 
 def test_files_over_the_upload_limit_are_counted_and_left(server: Server, trip: Path) -> None:
-    server.settings.set("max_upload_bytes", 100)
+    server.settings.set("max_image_upload_bytes", 100)
     server.settings.set("max_video_upload_bytes", 100)
 
     job = server.import_folder("trip/day 2", remove_originals=True)

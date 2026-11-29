@@ -97,7 +97,7 @@ def test_admin_deletes_an_unused_namespace(client: TestClient, admin_headers: di
     assert "weather" not in names
 
 
-def test_deleting_a_namespace_takes_its_tags_off_the_images(
+def test_deleting_a_namespace_takes_its_tags_off_the_media(
     client: TestClient, admin_headers: dict[str, str]
 ) -> None:
     client.post("/api/v1/namespaces", json={"name": "weather"}, headers=admin_headers)

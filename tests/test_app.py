@@ -87,7 +87,7 @@ def test_finishes_interrupted_file_moves_when_it_starts(config: Config) -> None:
     assert leftover_moves == []
 
 
-def test_gives_older_images_their_meta_tags_when_it_starts(config: Config) -> None:
+def test_gives_older_media_their_meta_tags_when_it_starts(config: Config) -> None:
     # An image as a server before 0.2.0 stored it: no meta tags.
     moment = datetime(2026, 11, 12, 12, 0)
     (config.library_dir / "beach.png").write_bytes(_png_bytes())

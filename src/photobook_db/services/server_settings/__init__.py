@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from photobook_db.services.importer import ImporterService, check_upload_limit, check_video_upload_limit
+from photobook_db.services.importer import ImporterService, check_image_upload_limit, check_video_upload_limit
 from photobook_db.services.jobs import JobInfo, Relayout
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
@@ -21,7 +21,7 @@ _COLOR_PATTERN = re.compile("#[0-9a-f]{6}")
 @dataclass(frozen=True)
 class ServerSettingsInfo:
     path_template: str
-    max_upload_bytes: int  # for images
+    max_image_upload_bytes: int  # for images
     max_video_upload_bytes: int
     web_accent_color: str  # "#rrggbb"
     library_dir: Path  # from the environment; read-only here
@@ -33,7 +33,7 @@ class SettingsChanges:
     """None leaves a setting as it is."""
 
     path_template: str | None = None
-    max_upload_bytes: int | None = None
+    max_image_upload_bytes: int | None = None
     max_video_upload_bytes: int | None = None
     web_accent_color: str | None = None
 
@@ -56,7 +56,7 @@ class ServerSettings:
     def current(self) -> ServerSettingsInfo:
         return ServerSettingsInfo(
             path_template=self._storage.path_template().text,
-            max_upload_bytes=self._importer.max_upload_bytes(),
+            max_image_upload_bytes=self._importer.max_image_upload_bytes(),
             max_video_upload_bytes=self._importer.max_video_upload_bytes(),
             web_accent_color=self.web_accent_color(),
             library_dir=self._storage.library_dir,
@@ -70,8 +70,8 @@ class ServerSettings:
         if changes.path_template is not None:
             template = self._storage.checked_path_template(changes.path_template)
 
-        if changes.max_upload_bytes is not None:
-            check_upload_limit(changes.max_upload_bytes)
+        if changes.max_image_upload_bytes is not None:
+            check_image_upload_limit(changes.max_image_upload_bytes)
 
         if changes.max_video_upload_bytes is not None:
             check_video_upload_limit(changes.max_video_upload_bytes)
@@ -83,8 +83,8 @@ class ServerSettings:
         if web_accent_color is not None:
             self._settings.set(WEB_ACCENT_COLOR_SETTING, web_accent_color)
 
-        if changes.max_upload_bytes is not None:
-            self._importer.set_max_upload_bytes(changes.max_upload_bytes)
+        if changes.max_image_upload_bytes is not None:
+            self._importer.set_max_image_upload_bytes(changes.max_image_upload_bytes)
 
         if changes.max_video_upload_bytes is not None:
             self._importer.set_max_video_upload_bytes(changes.max_video_upload_bytes)

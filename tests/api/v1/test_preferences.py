@@ -51,7 +51,7 @@ def test_invalid_filter_is_named(client: TestClient, headers: dict[str, str]) ->
     assert response.json()["errors"][0]["field"] == "body.hidden_filters.1"
 
 
-def test_search_hides_filtered_images_by_default(client: TestClient, headers: dict[str, str]) -> None:
+def test_search_hides_filtered_media_by_default(client: TestClient, headers: dict[str, str]) -> None:
     shown = upload(client, headers, "green", ["rating:public"])
     hidden = upload(client, headers, "red", ["rating:private"])
     client.put("/api/v1/preferences", json={"hidden_filters": ["rating:private"]}, headers=headers)

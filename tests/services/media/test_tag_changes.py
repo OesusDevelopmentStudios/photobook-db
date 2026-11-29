@@ -130,7 +130,7 @@ def test_meta_tags_are_neither_added_nor_removed(library: Library, change: dict[
     assert [str(tag) for tag in library.images.get_media(image.id).tags] == before
 
 
-def test_removing_a_tag_the_image_lacks_changes_nothing(library: Library) -> None:
+def test_removing_a_tag_the_item_lacks_changes_nothing(library: Library) -> None:
     image = library.add_media("red", ("summer",))
 
     unchanged = library.change_tags(image.id, add_tags=[], remove_tags=["winter"])
@@ -197,7 +197,7 @@ def test_invalid_tag_changes_nothing(library: Library) -> None:
     assert library.images.get_media(image.id) == image
 
 
-def test_unknown_image_is_not_found(library: Library) -> None:
+def test_unknown_item_is_not_found(library: Library) -> None:
     assert problem_of(lambda: library.change_tags(999, add_tags=["summer"], remove_tags=[])).status == 404
 
 
@@ -221,7 +221,7 @@ def test_failed_move_keeps_the_tags_and_the_file_where_recorded(
 
 # --- Many images
 
-def test_changes_many_images_and_moves_their_files(library: Library) -> None:
+def test_changes_many_items_and_moves_their_files(library: Library) -> None:
     images = [library.add_media(colour, ("category:photo",)) for colour in ("red", "green", "blue")]
 
     updated = library.change_tags_of_many(
@@ -235,7 +235,7 @@ def test_changes_many_images_and_moves_their_files(library: Library) -> None:
         assert library.file_exists(record)
 
 
-def test_unknown_id_changes_none_of_the_images(library: Library) -> None:
+def test_unknown_id_changes_none_of_the_items(library: Library) -> None:
     image = library.add_media("red", ("summer",))
 
     problem = problem_of(
@@ -252,7 +252,7 @@ def test_repeated_ids_count_once(library: Library) -> None:
     assert library.change_tags_of_many([image.id, image.id], add_tags=["summer"], remove_tags=[]) == 1
 
 
-def test_images_that_already_have_the_tag_are_not_touched(library: Library) -> None:
+def test_items_that_already_have_the_tag_are_not_touched(library: Library) -> None:
     tagged = library.add_media("red", ("summer",))
     untagged = library.add_media("green", ())
 

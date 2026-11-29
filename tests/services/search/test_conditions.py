@@ -113,7 +113,7 @@ def found(database: Database, query: str, hidden_filters: list[str] | None = Non
         ("nonexistent", set()),
     ],
 )
-def test_finds_the_matching_images(library: Database, query: str, expected: set[str]) -> None:
+def test_finds_the_matching_media(library: Database, query: str, expected: set[str]) -> None:
     assert found(library, query) == expected
 
 
@@ -123,7 +123,7 @@ def effective_query(query: str, hidden_filters: list[str]) -> str:
     return apply_hidden_filters(query, parse_query(query, NAMESPACES), hidden_filters, NAMESPACES).effective_query
 
 
-def test_hidden_filter_hides_images_from_the_default_view(library: Database) -> None:
+def test_hidden_filter_hides_media_from_the_default_view(library: Database) -> None:
     assert found(library, "", ["rating:private"]) == {"beach", "duo", "family", "untagged"}
     assert effective_query("", ["rating:private"]) == "-rating:private"
 

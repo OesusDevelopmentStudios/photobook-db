@@ -68,13 +68,13 @@ def found(client: TestClient, headers: dict[str, str], **params: object) -> list
     return [item["id"] for item in client.get("/api/v1/media", params=params, headers=headers).json()["items"]]
 
 
-def test_finds_only_the_albums_images(client: TestClient, headers: dict[str, str], trip: dict[str, int]) -> None:
+def test_finds_only_the_albums_media(client: TestClient, headers: dict[str, str], trip: dict[str, int]) -> None:
     assert set(found(client, headers, album="trip")) == {trip["lake"], trip["hills"], trip["beach"]}
     assert set(found(client, headers, album="trip", q="summer")) == {trip["lake"], trip["beach"]}
     assert found(client, headers, album="nowhere") == []
 
 
-def test_counts_the_albums_images(client: TestClient, headers: dict[str, str], trip: dict[str, int]) -> None:
+def test_counts_the_albums_media(client: TestClient, headers: dict[str, str], trip: dict[str, int]) -> None:
     response = client.get("/api/v1/media/count", params={"album": "trip", "q": "summer"}, headers=headers)
 
     assert response.json()["count"] == 2
@@ -116,7 +116,7 @@ def test_album_order_needs_an_album_and_its_own_cursor(
     assert (response.status_code, response.json()["errors"][0]["field"]) == (422, field)
 
 
-def test_a_restricted_image_stays_out_of_its_album(
+def test_a_restricted_item_stays_out_of_its_album(
     client: TestClient, headers: dict[str, str], trip: dict[str, int]
 ) -> None:
     client.app.state.auth.create_user("restricted_user", PASSWORD, Role.USER)
@@ -148,7 +148,7 @@ def test_lists_the_albums_most_recently_changed_first(
     assert trip_album == ("album:trip", 3, trip["hills"], "2025-02-01T00:00:00Z")  # its first image is the cover
 
 
-def test_leaves_out_albums_with_hidden_images_unless_asked(
+def test_leaves_out_albums_with_hidden_media_unless_asked(
     client: TestClient, headers: dict[str, str], trip: dict[str, int]
 ) -> None:
     client.put("/api/v1/preferences", json={"hidden_filters": ["album:holiday"]}, headers=headers)
@@ -157,7 +157,7 @@ def test_leaves_out_albums_with_hidden_images_unless_asked(
     assert [album[0] for album in albums(client, headers, include_hidden=True)] == ["album:holiday", "album:trip"]
 
 
-def test_an_album_with_one_hidden_image_is_left_out_whole(
+def test_an_album_with_one_hidden_item_is_left_out_whole(
     client: TestClient, headers: dict[str, str], trip: dict[str, int]
 ) -> None:
     client.put("/api/v1/preferences", json={"hidden_filters": ["general:summer"]}, headers=headers)

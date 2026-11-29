@@ -9,6 +9,7 @@
 - what the server stores is media, photos and videos: the tables image and image_tag become media and media_tag
   (image_id becomes media_id, also in file_move and in relayout jobs), with a video's kind, duration, codecs,
   bitrate and frame rate, and its recording time as a date source;
+- the image upload limit's setting is called max_image_upload_bytes, next to the new one for videos;
 - when each tag was put on a medium: an album's media are in the order they were added to it. Links from before
   get their medium's import time, the only date known for them.
 The tables are made anew and the rows copied, so that every constraint and index is named after its new table;
@@ -30,6 +31,7 @@ META_NAMESPACE = "meta"
 RATING_NAMESPACE = "rating"
 CATEGORY_NAMESPACE = "category"
 RATING_VALUES_SETTING = "rating_values"
+IMAGE_UPLOAD_LIMIT_SETTINGS = ("max_upload_bytes", "max_image_upload_bytes")  # in 0.1.0, in 0.2.0
 DEFAULT_RATING_VALUES = ["public", "private"]  # what a server without the setting allowed
 DEFAULT_CATEGORIES = ["photo", "artwork"]
 
@@ -54,6 +56,7 @@ namespace_table = sa.table(
 def upgrade() -> None:
     _add_meta_namespace()
     _fix_values()
+    _rename_setting(*IMAGE_UPLOAD_LIMIT_SETTINGS)
     _create_media_tables()
     columns = ", ".join(SHARED_COLUMNS)
     op.execute(f"INSERT INTO media ({columns}) SELECT {columns} FROM image")  # every one an image
@@ -82,6 +85,7 @@ def downgrade() -> None:
     op.drop_table("media_tag")
     op.drop_table("media")
     _unfix_values()
+    _rename_setting(*reversed(IMAGE_UPLOAD_LIMIT_SETTINGS))
     _remove_meta_namespace()
 
 
@@ -158,6 +162,10 @@ def _unfix_values() -> None:
         {"rating": RATING_NAMESPACE, "category": CATEGORY_NAMESPACE},
     )
     op.drop_column("namespace", "fixed_values")
+
+
+def _rename_setting(old: str, new: str) -> None:
+    op.get_bind().execute(sa.text("UPDATE setting SET key = :new WHERE key = :old"), {"old": old, "new": new})
 
 
 def _move_file_moves(old: str, new: str) -> None:

@@ -11,27 +11,27 @@ from photobook_db.services.importer._inspection import (
 )
 from photobook_db.services.importer._meta_tags import image_meta_tags, video_meta_tags
 from photobook_db.services.importer._service import (
-    DEFAULT_MAX_UPLOAD_BYTES,
+    DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
     DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
-    UPLOAD_LIMIT_RANGE,
+    IMAGE_UPLOAD_LIMIT_RANGE,
     VIDEO_UPLOAD_LIMIT_RANGE,
     ImporterService,
     UploadMetadata,
-    check_upload_limit,
+    check_image_upload_limit,
     check_video_upload_limit,
     file_too_large,
 )
 
 __all__ = [
-    "DEFAULT_MAX_UPLOAD_BYTES",
+    "DEFAULT_MAX_IMAGE_UPLOAD_BYTES",
     "DEFAULT_MAX_VIDEO_UPLOAD_BYTES",
-    "UPLOAD_LIMIT_RANGE",
+    "IMAGE_UPLOAD_LIMIT_RANGE",
     "VIDEO_UPLOAD_LIMIT_RANGE",
     "FileType",
     "ImporterService",
     "MediaFacts",
     "UploadMetadata",
-    "check_upload_limit",
+    "check_image_upload_limit",
     "check_video_upload_limit",
     "file_sha256",
     "file_too_large",

@@ -14,7 +14,7 @@ from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession
 from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web._theme import PLASMA_ACCENT_COLORS
-from photobook_db.services.importer import UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
+from photobook_db.services.importer import IMAGE_UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
 from photobook_db.services.server_settings import ServerSettings, SettingsChanges
 from photobook_db.utils.problems import Problem
 
@@ -28,7 +28,7 @@ class SettingsForm:
     """The values in the form: the stored ones, or what the admin entered if it could not be saved."""
 
     path_template: str
-    max_upload_mib: int
+    max_image_upload_mib: int
     max_video_upload_mib: int
 
 
@@ -49,20 +49,20 @@ def save_settings(
     request: Request,
     session: AdminForm,
     path_template: Annotated[str, Form()],
-    max_upload_mib: Annotated[int, Form()],
+    max_image_upload_mib: Annotated[int, Form()],
     max_video_upload_mib: Annotated[int, Form()],
 ) -> Response:
     server_settings = _server_settings(request)
     stored = server_settings.current()
     changes = SettingsChanges(
         path_template=path_template,
-        max_upload_bytes=_changed_limit(max_upload_mib, stored.max_upload_bytes),
+        max_image_upload_bytes=_changed_limit(max_image_upload_mib, stored.max_image_upload_bytes),
         max_video_upload_bytes=_changed_limit(max_video_upload_mib, stored.max_video_upload_bytes),
     )
     try:
         _settings, relayout_job = server_settings.change(changes, session.user.id)
     except Problem as problem:
-        form = SettingsForm(path_template, max_upload_mib, max_video_upload_mib)
+        form = SettingsForm(path_template, max_image_upload_mib, max_video_upload_mib)
         return _page(request, session, form, error=problem_message(problem), status_code=problem.status)
 
     # Back to the page with a GET, so reloading it does not send the form again.
@@ -103,7 +103,7 @@ def _server_settings(request: Request) -> ServerSettings:
 def _stored_form(request: Request) -> SettingsForm:
     settings = _server_settings(request).current()
     return SettingsForm(
-        settings.path_template, settings.max_upload_bytes // MIB, settings.max_video_upload_bytes // MIB
+        settings.path_template, settings.max_image_upload_bytes // MIB, settings.max_video_upload_bytes // MIB
     )
 
 
@@ -127,7 +127,7 @@ def _page(
         "relayout_job": relayout_job,
         "library_dir": settings.library_dir,
         "import_dir": settings.import_dir,
-        "upload_limit_mib": (UPLOAD_LIMIT_RANGE[0] // MIB, UPLOAD_LIMIT_RANGE[1] // MIB),
+        "image_upload_limit_mib": (IMAGE_UPLOAD_LIMIT_RANGE[0] // MIB, IMAGE_UPLOAD_LIMIT_RANGE[1] // MIB),
         "video_upload_limit_mib": (VIDEO_UPLOAD_LIMIT_RANGE[0] // MIB, VIDEO_UPLOAD_LIMIT_RANGE[1] // MIB),
         "accent_error": accent_error,
         "accent_saved": accent_saved,

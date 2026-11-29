@@ -76,7 +76,7 @@ def test_most_used_tags_come_first(tags: TagsService) -> None:
     ]
 
 
-def test_tags_without_images_come_last(tags: TagsService) -> None:
+def test_tags_without_media_come_last(tags: TagsService) -> None:
     found = tags.tag_page(limit=100).items
     counts = [match.media_count for match in found]
 
@@ -128,5 +128,5 @@ def test_limit(tags: TagsService) -> None:
      (TagName("author", "nobody"), None), (TagName("general", "sample_artist"), None)],
     ids=["used", "unused", "unknown", "other namespace"],
 )
-def test_counts_the_images_of_one_tag(tags: TagsService, tag: TagName, count: int | None) -> None:
+def test_counts_the_media_of_one_tag(tags: TagsService, tag: TagName, count: int | None) -> None:
     assert tags.media_count(tag) == count

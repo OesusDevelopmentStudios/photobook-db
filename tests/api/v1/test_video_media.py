@@ -312,7 +312,7 @@ def test_a_video_may_be_larger_than_the_image_limit(
     client: TestClient, headers: dict[str, str], tmp_path: Path
 ) -> None:
     content = video_bytes(tmp_path)
-    client.app.state.settings.set("max_upload_bytes", len(content) // 2)
+    client.app.state.settings.set("max_image_upload_bytes", len(content) // 2)
 
     response = upload_video(client, headers, content)
 

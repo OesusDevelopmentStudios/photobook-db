@@ -27,9 +27,9 @@ from photobook_db.utils.problems import Problem
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
-MAX_UPLOAD_BYTES_SETTING = "max_upload_bytes"  # for images; the name is older than videos
-DEFAULT_MAX_UPLOAD_BYTES = 200 * MIB
-UPLOAD_LIMIT_RANGE = (MIB, 10 * GIB)  # what an admin may set
+MAX_IMAGE_UPLOAD_BYTES_SETTING = "max_image_upload_bytes"
+DEFAULT_MAX_IMAGE_UPLOAD_BYTES = 200 * MIB
+IMAGE_UPLOAD_LIMIT_RANGE = (MIB, 10 * GIB)  # what an admin may set
 MAX_VIDEO_UPLOAD_BYTES_SETTING = "max_video_upload_bytes"
 DEFAULT_MAX_VIDEO_UPLOAD_BYTES = 4 * GIB
 VIDEO_UPLOAD_LIMIT_RANGE = (MIB, 64 * GIB)
@@ -74,14 +74,14 @@ class ImporterService:
         self._video_probe = video_probe
         self._now = now
 
-    def max_upload_bytes(self) -> int:
+    def max_image_upload_bytes(self) -> int:
         """The largest image accepted."""
-        stored_limit = self._settings.get(MAX_UPLOAD_BYTES_SETTING)
-        return DEFAULT_MAX_UPLOAD_BYTES if stored_limit is None else stored_limit
+        stored_limit = self._settings.get(MAX_IMAGE_UPLOAD_BYTES_SETTING)
+        return DEFAULT_MAX_IMAGE_UPLOAD_BYTES if stored_limit is None else stored_limit
 
-    def set_max_upload_bytes(self, limit: int) -> None:
-        check_upload_limit(limit)
-        self._settings.set(MAX_UPLOAD_BYTES_SETTING, limit)
+    def set_max_image_upload_bytes(self, limit: int) -> None:
+        check_image_upload_limit(limit)
+        self._settings.set(MAX_IMAGE_UPLOAD_BYTES_SETTING, limit)
 
     def max_video_upload_bytes(self) -> int:
         stored_limit = self._settings.get(MAX_VIDEO_UPLOAD_BYTES_SETTING)
@@ -93,7 +93,7 @@ class ImporterService:
 
     def largest_upload_bytes(self) -> int:
         """What an upload may bring before its kind is known: the larger of the two limits."""
-        return max(self.max_upload_bytes(), self.max_video_upload_bytes())
+        return max(self.max_image_upload_bytes(), self.max_video_upload_bytes())
 
     def new_incoming_path(self) -> Path:
         """Where to write an upload before passing it to import_media()."""
@@ -193,7 +193,7 @@ class ImporterService:
 
     def _check_size(self, path: Path, facts: MediaFacts) -> None:
         if facts.video is None:
-            limit, kind = self.max_upload_bytes(), "images"
+            limit, kind = self.max_image_upload_bytes(), "images"
         else:
             limit, kind = self.max_video_upload_bytes(), "videos"
 
@@ -259,9 +259,9 @@ def _video_fields(facts: MediaFacts) -> dict[str, object]:
     }
 
 
-def check_upload_limit(limit: int) -> None:
+def check_image_upload_limit(limit: int) -> None:
     """The image limit. Raises 422 validation_error if an admin may not set it."""
-    _check_limit(limit, UPLOAD_LIMIT_RANGE, "image")
+    _check_limit(limit, IMAGE_UPLOAD_LIMIT_RANGE, "image")
 
 
 def check_video_upload_limit(limit: int) -> None:

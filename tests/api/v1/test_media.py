@@ -78,7 +78,7 @@ def uploaded(client: TestClient, headers: dict[str, str]) -> dict:
 
 # --- Upload
 
-def test_upload_returns_the_image_object(client: TestClient, headers: dict[str, str]) -> None:
+def test_upload_returns_the_media_object(client: TestClient, headers: dict[str, str]) -> None:
     content = jpeg_bytes()
     metadata = {
         "original_filename": "beach.jpg",
@@ -127,7 +127,7 @@ def test_upload_needs_a_login(client: TestClient) -> None:
     assert upload(client, {}, jpeg_bytes()).status_code == 401
 
 
-def test_duplicate_upload_names_the_existing_image(
+def test_duplicate_upload_names_the_existing_item(
     client: TestClient, headers: dict[str, str], uploaded: dict
 ) -> None:
     response = upload(client, headers, uploaded["content"])
@@ -209,7 +209,7 @@ def test_too_large_upload_is_refused(
     image_size: tuple[int, int],
     parsing_started: bool,
 ) -> None:
-    client.app.state.settings.set("max_upload_bytes", 1000)
+    client.app.state.settings.set("max_image_upload_bytes", 1000)
     client.app.state.settings.set("max_video_upload_bytes", 1000)
     content = noise_jpeg_bytes(image_size)
     parsers_created = []
@@ -229,7 +229,7 @@ def test_too_large_upload_is_refused(
 def test_image_over_the_image_limit_is_refused_when_videos_may_be_larger(
     client: TestClient, headers: dict[str, str], config: Config
 ) -> None:
-    client.app.state.settings.set("max_upload_bytes", 1000)  # videos keep their own, larger limit
+    client.app.state.settings.set("max_image_upload_bytes", 1000)  # videos keep their own, larger limit
 
     response = upload(client, headers, noise_jpeg_bytes((300, 200)))
 
@@ -240,14 +240,14 @@ def test_image_over_the_image_limit_is_refused_when_videos_may_be_larger(
 
 # --- Reading images back
 
-def test_get_image_returns_the_same_object(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
+def test_get_media_returns_the_same_object(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
     response = client.get(f"/api/v1/media/{uploaded['id']}", headers=headers)
 
     assert response.status_code == 200
     assert response.json() == {key: value for key, value in uploaded.items() if key != "content"}
 
 
-def test_unknown_image_is_not_found(client: TestClient, headers: dict[str, str]) -> None:
+def test_unknown_item_is_not_found(client: TestClient, headers: dict[str, str]) -> None:
     for path in ("/api/v1/media/999", "/api/v1/media/999/file", "/api/v1/media/999/thumbnail"):
         assert client.get(path, headers=headers).status_code == 404
 
@@ -452,7 +452,7 @@ def test_search_needs_a_login(client: TestClient) -> None:
     assert client.get("/api/v1/media").status_code == 401
 
 
-def test_search_returns_image_objects(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
+def test_search_returns_media_objects(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
     response = client.get("/api/v1/media", params={"q": "category:photo summer"}, headers=headers)
 
     assert response.status_code == 200
@@ -511,7 +511,7 @@ def test_invalid_search_parameters(client: TestClient, headers: dict[str, str], 
 
 # --- Tag counts, for the viewer's tag pane
 
-def test_counts_the_images_of_each_of_its_tags(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
+def test_counts_the_media_of_each_of_its_tags(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
     upload(client, headers, jpeg_bytes(colour="red"), {"original_filename": "dusk.jpg", "tags": ["summer"]})
 
     response = client.get(f"/api/v1/media/{uploaded['id']}/tag-counts", headers=headers)
@@ -521,7 +521,7 @@ def test_counts_the_images_of_each_of_its_tags(client: TestClient, headers: dict
     assert (counts["general:summer"], counts["category:photo"], counts["meta:jpeg"]) == (2, 1, 2)
 
 
-def test_tag_counts_of_an_unknown_image_are_not_found(client: TestClient, headers: dict[str, str]) -> None:
+def test_tag_counts_of_an_unknown_item_are_not_found(client: TestClient, headers: dict[str, str]) -> None:
     assert client.get("/api/v1/media/999/tag-counts", headers=headers).status_code == 404
 
 
@@ -570,7 +570,7 @@ def test_patch_refusals(
     assert (response.status_code, response.json()["code"]) == (status, code)
 
 
-def test_bulk_changes_every_image(client: TestClient, headers: dict[str, str]) -> None:
+def test_bulk_changes_every_item(client: TestClient, headers: dict[str, str]) -> None:
     ids = [upload(client, headers, jpeg_bytes(colour=colour)).json()["id"] for colour in ("red", "green")]
 
     body = {"media_ids": ids, "add_tags": ["album:trip"]}
@@ -600,7 +600,7 @@ def test_bulk_with_an_unknown_id_changes_nothing(client: TestClient, headers: di
 
 
 @pytest.mark.parametrize("media_ids", [[], list(range(1, 1002))], ids=["none", "over 1000"])
-def test_bulk_takes_1_to_1000_images(client: TestClient, headers: dict[str, str], media_ids: list[int]) -> None:
+def test_bulk_takes_1_to_1000_items(client: TestClient, headers: dict[str, str], media_ids: list[int]) -> None:
     body = {"media_ids": media_ids, "add_tags": ["x"]}
 
     response = client.post("/api/v1/media/bulk-tags", json=body, headers=headers)

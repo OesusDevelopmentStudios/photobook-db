@@ -22,7 +22,7 @@ def test_keeps_json_values(database: Database) -> None:
     settings = SettingsService(database)
 
     settings.set("rating_values", ["public", "private"])
-    settings.set("limits", {"max_upload_bytes": 209715200})
+    settings.set("limits", {"max_image_upload_bytes": 209715200})
 
     assert settings.get("rating_values") == ["public", "private"]
-    assert settings.get("limits") == {"max_upload_bytes": 209715200}
+    assert settings.get("limits") == {"max_image_upload_bytes": 209715200}

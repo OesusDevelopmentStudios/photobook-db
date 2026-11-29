@@ -21,7 +21,7 @@ VARIOUS_FOLDER = "_various"  # the media item has several tags in the namespace,
 
 FOLDER_NAME_MAX_BYTES = 100
 FILE_STEM_MAX_BYTES = 200  # with the hash and the extension, below the usual 255-byte limit
-FALLBACK_FILE_STEM = "image"
+FALLBACK_FILE_STEM = "media"
 HASH_LENGTH_IN_FILE_NAME = 8
 
 _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")

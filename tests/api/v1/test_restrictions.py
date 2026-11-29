@@ -78,7 +78,7 @@ def tags_of(client: TestClient, setup: Setup, media_id: int) -> list[str]:
     [{}, {"q": "rating:private"}, {"q": "summer", "apply_hidden_filters": False}],
     ids=["everything", "searching for the restricted tag", "without hidden filters"],
 )
-def test_search_never_shows_restricted_images(client: TestClient, setup: Setup, params: dict[str, object]) -> None:
+def test_search_never_shows_restricted_media(client: TestClient, setup: Setup, params: dict[str, object]) -> None:
     images, effective_query = found(client, setup.restricted_user, params)
 
     assert setup.private_id not in images
@@ -90,7 +90,7 @@ def test_admin_sees_everything(client: TestClient, setup: Setup) -> None:
 
 
 @pytest.mark.parametrize("suffix", ["", "/file", "/thumbnail"])
-def test_restricted_image_does_not_exist_for_the_user(client: TestClient, setup: Setup, suffix: str) -> None:
+def test_restricted_item_does_not_exist_for_the_user(client: TestClient, setup: Setup, suffix: str) -> None:
     assert client.get(f"/api/v1/media/{setup.private_id}{suffix}", headers=setup.restricted_user).status_code == 404
     assert client.get(f"/api/v1/media/{setup.private_id}{suffix}", headers=setup.admin).status_code == 200
     assert client.get(f"/api/v1/media/{setup.safe_id}{suffix}", headers=setup.restricted_user).status_code == 200
@@ -122,7 +122,7 @@ def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setu
     assert len(found(client, setup.admin, {})[0]) == 2  # nothing was stored
 
 
-def test_duplicate_of_a_restricted_image_does_not_say_which(client: TestClient, setup: Setup) -> None:
+def test_duplicate_of_a_restricted_item_does_not_say_which(client: TestClient, setup: Setup) -> None:
     response = upload(client, setup.restricted_user, setup.private_bytes, ["summer"])
 
     assert response.status_code == 409
@@ -139,7 +139,7 @@ def test_adding_a_restricted_tag_is_refused(client: TestClient, setup: Setup) ->
     assert "rating:public" in tags_of(client, setup, setup.safe_id)
 
 
-def test_restricted_image_cannot_be_tagged(client: TestClient, setup: Setup) -> None:
+def test_restricted_item_cannot_be_tagged(client: TestClient, setup: Setup) -> None:
     response = client.patch(
         f"/api/v1/media/{setup.private_id}", json={"add_tags": ["beach"]}, headers=setup.restricted_user
     )
@@ -148,7 +148,7 @@ def test_restricted_image_cannot_be_tagged(client: TestClient, setup: Setup) -> 
     assert "general:beach" not in tags_of(client, setup, setup.private_id)
 
 
-def test_bulk_change_with_a_restricted_image_changes_nothing(client: TestClient, setup: Setup) -> None:
+def test_bulk_change_with_a_restricted_item_changes_nothing(client: TestClient, setup: Setup) -> None:
     body = {"media_ids": [setup.safe_id, setup.private_id], "add_tags": ["album:trip"]}
 
     response = client.post("/api/v1/media/bulk-tags", json=body, headers=setup.restricted_user)
@@ -241,7 +241,7 @@ def check_creating_is_for_admins(client: TestClient, setup: Setup) -> None:
 
 
 # Every route that reads or changes images, and how it must treat a restricted image. A new image route
-# must be added here; test_every_image_route_is_checked fails until it is.
+# must be added here; test_every_media_route_is_checked fails until it is.
 ACCESS_RULES = {
     ("GET", "/api/v1/media"): check_search_excludes,
     ("GET", "/api/v1/media/count"): check_count_excludes,
@@ -267,13 +267,13 @@ ACCESS_RULES = {
 
 
 @pytest.mark.parametrize("route", list(ACCESS_RULES), ids=[f"{method} {path}" for method, path in ACCESS_RULES])
-def test_restricted_image_stays_hidden_on_every_route(
+def test_restricted_item_stays_hidden_on_every_route(
     client: TestClient, setup: Setup, route: tuple[str, str]
 ) -> None:
     ACCESS_RULES[route](client, setup)
 
 
-def test_every_image_route_is_checked(client: TestClient) -> None:
+def test_every_media_route_is_checked(client: TestClient) -> None:
     """Reads the routes from the API schema, which lists every REST route the app serves."""
     image_routes = {
         (method.upper(), path)

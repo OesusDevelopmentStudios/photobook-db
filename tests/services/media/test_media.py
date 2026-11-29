@@ -43,7 +43,7 @@ def another_image(number: int) -> NewMedia:
     return replace(BEACH, sha256=f"{number:064x}", storage_path=f"photo/{number}.jpg")
 
 
-def test_creates_and_returns_an_image(images: MediaService) -> None:
+def test_creates_and_returns_an_item(images: MediaService) -> None:
     created = images.create_media(BEACH, [TagName("general", "summer")])
 
     fetched = images.get_media(created.id)
@@ -91,21 +91,21 @@ def test_taken_storage_path_is_not_reported_as_duplicate(images: MediaService) -
         images.create_media(replace(BEACH, sha256="f" * 64), [])
 
 
-def test_finds_images_by_sha256(images: MediaService) -> None:
+def test_finds_media_by_sha256(images: MediaService) -> None:
     created = images.create_media(BEACH, [])
 
     assert images.find_id_by_sha256(BEACH.sha256) == created.id
     assert images.find_id_by_sha256("0" * 64) is None
 
 
-def test_unknown_image_is_not_found(images: MediaService) -> None:
+def test_unknown_item_is_not_found(images: MediaService) -> None:
     with pytest.raises(Problem) as raised:
         images.get_media(999)
 
     assert (raised.value.status, raised.value.code) == (404, "not_found")
 
 
-def test_image_stays_when_its_importer_is_deleted(images: MediaService, database: Database) -> None:
+def test_item_stays_when_its_importer_is_deleted(images: MediaService, database: Database) -> None:
     with database.session() as session:
         user = User(username="restricted_user", password_hash="x", role="user", created_at=datetime(2026, 1, 1))
         session.add(user)

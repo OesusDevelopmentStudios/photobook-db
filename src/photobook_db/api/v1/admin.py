@@ -16,7 +16,7 @@ from photobook_db.api.v1.dependencies import (
     ServerSettingsDependency,
 )
 from photobook_db.services.auth import PASSWORD_MAX_LENGTH, Role, UserInfo
-from photobook_db.services.importer import UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
+from photobook_db.services.importer import IMAGE_UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
 from photobook_db.services.server_settings import ServerSettingsInfo, SettingsChanges
 from photobook_db.utils.problems import problem_responses
 from photobook_db.utils.time import as_utc
@@ -134,7 +134,9 @@ class SettingsChangeRequest(BaseModel):
     path_template: str | None = Field(
         default=None, max_length=1000, description="A different template starts a job that moves every file"
     )
-    max_upload_bytes: int | None = Field(default=None, ge=UPLOAD_LIMIT_RANGE[0], le=UPLOAD_LIMIT_RANGE[1])
+    max_upload_bytes: int | None = Field(
+        default=None, ge=IMAGE_UPLOAD_LIMIT_RANGE[0], le=IMAGE_UPLOAD_LIMIT_RANGE[1]
+    )
     max_video_upload_bytes: int | None = Field(
         default=None, ge=VIDEO_UPLOAD_LIMIT_RANGE[0], le=VIDEO_UPLOAD_LIMIT_RANGE[1]
     )
@@ -156,7 +158,7 @@ def change_settings(
 ) -> ChangedSettings:
     changes = SettingsChanges(
         path_template=request.path_template,
-        max_upload_bytes=request.max_upload_bytes,
+        max_image_upload_bytes=request.max_upload_bytes,
         max_video_upload_bytes=request.max_video_upload_bytes,
         web_accent_color=request.web_accent_color,
     )
@@ -167,7 +169,7 @@ def change_settings(
 def _settings_fields(settings: ServerSettingsInfo) -> dict[str, object]:
     return {
         "path_template": settings.path_template,
-        "max_upload_bytes": settings.max_upload_bytes,
+        "max_upload_bytes": settings.max_image_upload_bytes,
         "max_video_upload_bytes": settings.max_video_upload_bytes,
         "web_accent_color": settings.web_accent_color,
         "library_dir": str(settings.library_dir),

@@ -233,8 +233,8 @@ def tag_names(database_path: Path, namespace: str) -> list[str]:
 
 def add_0_1_0_rows(database_path: Path) -> None:
     """What a 0.1.0 server holds: a user, a namespace of its own, two photos with tags (a category and a rating
-    among them, which were tags only once a photo had them), a file move, the ratings the settings allowed, a
-    queued relayout of one photo and a finished one that failed for the other."""
+    among them, which were tags only once a photo had them), a file move, the ratings the settings allowed, an image
+    upload limit, a queued relayout of one photo and a finished one that failed for the other."""
     execute(
         database_path,
         "INSERT INTO user (id, username, password_hash, role, created_at) "
@@ -254,7 +254,8 @@ def add_0_1_0_rows(database_path: Path) -> None:
         "INSERT INTO image_tag (image_id, tag_id) VALUES (3, 30), (3, 31), (3, 32), (8, 30), (8, 33)",
         "INSERT INTO file_move (id, image_id, from_path, to_path, created_at) "
         "VALUES (4, 8, 'dunes.png', 'photo/dunes.png', '2025-01-01 00:00:00')",
-        "INSERT INTO setting (key, value) VALUES ('rating_values', '[\"public\", \"members_only\"]')",
+        "INSERT INTO setting (key, value) VALUES ('rating_values', '[\"public\", \"members_only\"]'), "
+        "('max_upload_bytes', '104857600')",
         "INSERT INTO job (id, kind, status, params, progress_done, result, created_at) VALUES "
         "(1, 'relayout', 'queued', '{\"image_ids\": [3]}', 0, NULL, '2025-01-01 00:00:00'), "
         "(2, 'relayout', 'done', '{}', 2, '{\"moved\": 1, \"unchanged\": 0, \"failed\": [{\"image_id\": 8, "
@@ -323,7 +324,7 @@ def test_upgrade_from_0_1_0_adds_meta_and_the_fixed_values(database_path: Path) 
     # The ratings the settings allowed, in their order, and the categories in use with the two new ones
     assert tag_names(database_path, "rating") == ["public", "members_only"]
     assert tag_names(database_path, "category") == ["refs", "photo", "artwork"]
-    assert rows(database_path, SETTING_ROWS) == []
+    assert rows(database_path, SETTING_ROWS) == [("max_image_upload_bytes", 104857600)]
 
 
 def test_undoing_0_2_0_gives_back_the_0_1_0_database(database_path: Path, tmp_path: Path) -> None:

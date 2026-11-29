@@ -17,7 +17,7 @@ from photobook_db.db.models import User
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import (
-    DEFAULT_MAX_UPLOAD_BYTES,
+    DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
     DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
     ImporterService,
     UploadMetadata,
@@ -103,7 +103,7 @@ def refused(action: object) -> Problem:
 
 # --- Imports that succeed
 
-def test_stores_the_image_where_its_tags_and_date_say(library: Library) -> None:
+def test_stores_the_item_where_its_tags_and_date_say(library: Library) -> None:
     incoming = library.incoming_image(taken="2024:07:14 18:30:05")
     sha256 = sha256_of(incoming)
     file_size = incoming.stat().st_size
@@ -123,7 +123,7 @@ def test_stores_the_image_where_its_tags_and_date_say(library: Library) -> None:
     assert library.previews.thumbnail_path(sha256, 256).exists()
 
 
-def test_records_who_imported_the_image(library: Library) -> None:
+def test_records_who_imported_the_item(library: Library) -> None:
     with library.database.session() as session:
         user = User(username="restricted_user", password_hash="x", role="user", created_at=IMPORT_TIME)
         session.add(user)
@@ -158,7 +158,7 @@ def test_later_tag_replaces_earlier_one_in_single_value_namespace(library: Libra
     assert record.storage_path.startswith("artwork/")
 
 
-def test_image_without_tags_goes_to_unknown_folders(library: Library) -> None:
+def test_item_without_tags_goes_to_unknown_folders(library: Library) -> None:
     record = library.import_media(library.incoming_image(), UploadMetadata("a.jpg"), user_id=None)
 
     assert record.storage_path.startswith("_unknown/_unknown/2026/")
@@ -193,7 +193,7 @@ def test_refuses_a_file_damaged_on_the_way(library: Library) -> None:
     library.assert_nothing_stored()
 
 
-def test_refuses_a_duplicate_and_keeps_the_existing_image(library: Library) -> None:
+def test_refuses_a_duplicate_and_keeps_the_existing_item(library: Library) -> None:
     first = library.import_media(library.incoming_image(), UploadMetadata("a.jpg"), user_id=None)
     again = library.incoming_image()  # the same picture, so the same bytes
 
@@ -283,7 +283,7 @@ def test_copy_of_a_duplicate_is_refused_before_copying(
 def test_refuses_an_image_over_the_image_limit(library: Library) -> None:
     incoming = library.incoming_image()
     limit = incoming.stat().st_size - 1
-    library.settings.set("max_upload_bytes", limit)  # videos keep their larger limit
+    library.settings.set("max_image_upload_bytes", limit)  # videos keep their larger limit
 
     problem = refused(lambda: library.import_media(incoming, UploadMetadata("a.jpg"), None))
 
@@ -294,7 +294,7 @@ def test_refuses_an_image_over_the_image_limit(library: Library) -> None:
 
 def test_takes_an_image_of_exactly_the_limit(library: Library) -> None:
     incoming = library.incoming_image()
-    library.settings.set("max_upload_bytes", incoming.stat().st_size)
+    library.settings.set("max_image_upload_bytes", incoming.stat().st_size)
 
     library.import_media(incoming, UploadMetadata("a.jpg"), None)
 
@@ -304,7 +304,7 @@ def test_copy_over_both_limits_is_refused_before_reading_it(
 ) -> None:
     source = tmp_path / "large.jpg"
     library.incoming_image().rename(source)
-    library.settings.set("max_upload_bytes", 100)
+    library.settings.set("max_image_upload_bytes", 100)
     library.settings.set("max_video_upload_bytes", 200)
     monkeypatch.setattr(
         "photobook_db.services.importer._service.file_sha256", lambda _path: pytest.fail("hashed a file too large")
@@ -321,7 +321,7 @@ def test_copy_over_both_limits_is_refused_before_reading_it(
 def test_copy_over_its_kinds_limit_is_refused(library: Library, tmp_path: Path) -> None:
     source = tmp_path / "large.jpg"
     library.incoming_image().rename(source)
-    library.settings.set("max_upload_bytes", 100)
+    library.settings.set("max_image_upload_bytes", 100)
 
     problem = refused(lambda: library.importer.import_copy(source, UploadMetadata("a.jpg"), None, NO_RESTRICTIONS))
 
@@ -344,19 +344,19 @@ def test_copy_of_a_file_that_is_not_an_image_is_refused(library: Library, tmp_pa
 # --- Settings and housekeeping
 
 def test_upload_limits_have_defaults_and_can_be_changed(library: Library) -> None:
-    assert library.importer.max_upload_bytes() == DEFAULT_MAX_UPLOAD_BYTES == 200 * 1024 * 1024
+    assert library.importer.max_image_upload_bytes() == DEFAULT_MAX_IMAGE_UPLOAD_BYTES == 200 * 1024 * 1024
     assert library.importer.max_video_upload_bytes() == DEFAULT_MAX_VIDEO_UPLOAD_BYTES == 4 * 1024**3
 
-    library.importer.set_max_upload_bytes(2 * 1024**2)
+    library.importer.set_max_image_upload_bytes(2 * 1024**2)
     library.importer.set_max_video_upload_bytes(3 * 1024**2)
 
-    assert library.importer.max_upload_bytes() == 2 * 1024**2
+    assert library.importer.max_image_upload_bytes() == 2 * 1024**2
     assert library.importer.max_video_upload_bytes() == 3 * 1024**2
 
 
 @pytest.mark.parametrize(("image_limit", "video_limit", "largest"), [(5000, 3000, 5000), (5000, 9000, 9000)])
 def test_largest_upload_is_the_larger_limit(library: Library, image_limit: int, video_limit: int, largest: int) -> None:
-    library.settings.set("max_upload_bytes", image_limit)
+    library.settings.set("max_image_upload_bytes", image_limit)
     library.settings.set("max_video_upload_bytes", video_limit)
 
     assert library.importer.largest_upload_bytes() == largest
@@ -365,9 +365,9 @@ def test_largest_upload_is_the_larger_limit(library: Library, image_limit: int, 
 @pytest.mark.parametrize(
     ("setter", "limit", "allowed"),
     [
-        ("set_max_upload_bytes", 1024**2 - 1, False),
-        ("set_max_upload_bytes", 10 * 1024**3, True),
-        ("set_max_upload_bytes", 10 * 1024**3 + 1, False),
+        ("set_max_image_upload_bytes", 1024**2 - 1, False),
+        ("set_max_image_upload_bytes", 10 * 1024**3, True),
+        ("set_max_image_upload_bytes", 10 * 1024**3 + 1, False),
         ("set_max_video_upload_bytes", 1024**2 - 1, False),
         ("set_max_video_upload_bytes", 64 * 1024**3, True),
         ("set_max_video_upload_bytes", 64 * 1024**3 + 1, False),
