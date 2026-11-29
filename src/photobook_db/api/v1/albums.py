@@ -15,6 +15,7 @@ from photobook_db.api.v1.dependencies import (
     PreferencesServiceDependency,
     SearchServiceDependency,
 )
+from photobook_db.api.v1.media import media_path, revision_query
 from photobook_db.utils.problems import problem_responses
 from photobook_db.utils.time import as_utc
 
@@ -23,11 +24,11 @@ router = APIRouter(prefix="/albums", tags=["albums"])
 
 class AlbumCover(BaseModel):
     id: int = Field(description="The album's first photo or video, in the order they were added to it")
-    revision: int = Field(description="For the thumbnail's URL (rev=), as in the media object")
+    thumbnail: str = Field(description="As in the media object's links; add `size`")
 
 
 class Album(BaseModel):
-    tag: str = Field(examples=["album:vacation_2015"])
+    name: str = Field(description="Of its album: tag; search with `album`", examples=["vacation_2015"])
     media_count: int = Field(description="The photos and videos you may see")
     cover: AlbumCover
     last_changed_at: datetime = Field(description="When a photo or video was last added to it")
@@ -52,9 +53,12 @@ def list_albums(
     return AlbumList(
         items=[
             Album(
-                tag=f"album:{album.name}",
+                name=album.name,
                 media_count=album.media_count,
-                cover=AlbumCover(id=album.cover_id, revision=album.cover_revision),
+                cover=AlbumCover(
+                    id=album.cover_id,
+                    thumbnail=f"{media_path(album.cover_id)}/thumbnail{revision_query(album.cover_revision)}",
+                ),
                 last_changed_at=as_utc(album.last_changed_at),
             )
             for album in albums

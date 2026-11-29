@@ -47,13 +47,16 @@ IncludeHidden = Annotated[bool, Query(description="Also the media your hidden-by
 AlbumName = Annotated[
     str | None, Query(max_length=200, description="Only this album's media: the name of an album: tag, e.g. trip")
 ]
+Revision = Annotated[
+    int | None, Query(description="Its `revision`, as the media object's links give it: caches fetch a changed file")
+]
 MediaKindFilter = Annotated[MediaKind | None, Query(description="Only images or only videos; left out: both")]
 
 
 class MediaLinks(BaseModel):
     self: str
-    file: str
-    thumbnail: str
+    file: str = Field(description="With `rev` once the file has changed, so caches fetch it anew")
+    thumbnail: str = Field(description="As `file`; add `size`")
     storyboard: str | None = Field(default=None, exclude_if=lambda value: value is None, description="Videos only")
 
 
@@ -80,9 +83,7 @@ class MediaObject(BaseModel):
     )
     imported_at: datetime
     updated_at: datetime
-    revision: int = Field(
-        description="Grows when the file changes, e.g. a saved rotation; put it into thumbnail URLs as `rev`"
-    )
+    revision: int = Field(description="Grows when the file changes, e.g. a saved rotation")
     tags: list[str] = Field(
         description="Sorted by namespace, then name", examples=[["category:photo", "general:summer"]]
     )
@@ -97,6 +98,7 @@ class MediaList(BaseModel):
     items: list[MediaObject]
     next_cursor: str | None = Field(description="Pass as `cursor` for the next page; null on the last page")
     effective_query: str = Field(description="The query with the hidden-by-default filters that were added")
+    total: int | None = Field(description="All media the search finds, over all its pages; on the first page only")
 
 
 class Storyboard(BaseModel):
@@ -124,11 +126,6 @@ class TagCountList(BaseModel):
     items: list[TagWithCount] = Field(description="Every tag of the media item, in its object's order")
 
 
-class MediaCount(BaseModel):
-    count: int = Field(description="All media the search finds, over all its pages")
-    effective_query: str = Field(description="The query with the hidden-by-default filters that were added")
-
-
 class TagChanges(BaseModel):
     add_tags: list[str] = Field(default=[], max_length=200, examples=[["author:sample_artist"]])
     remove_tags: list[str] = Field(default=[], max_length=200, examples=[["general:summer"]])
@@ -138,8 +135,8 @@ class BulkTagChanges(TagChanges):
     media_ids: list[int] = Field(min_length=1, max_length=1000)
 
 
-class BulkTagResult(BaseModel):
-    updated: int
+class ChangedMedia(BaseModel):
+    items: list[MediaObject] = Field(description="Every media item of the request, in its order, as it is now")
 
 
 class Rotation(BaseModel):
@@ -203,29 +200,18 @@ def search_media(
         album=album,
         media_kind=media_kind,
     )
-    page = search.search(request, restrictions.visible_media_filter())
+    visible_media = restrictions.visible_media_filter()
+    page = search.search(request, visible_media)
+    total = None
+    if cursor is None:
+        total = search.count(q, tuple(hidden_filters), visible_media, album, media_kind).count
+
     return MediaList(
         items=[_media_object(record) for record in media_service.get_media_list(page.media_ids)],
         next_cursor=page.next_cursor,
         effective_query=page.effective_query,
+        total=total,
     )
-
-
-# Before /{media_id}, so that "count" is never read as an id.
-@router.get("/count", summary="How many photos and videos a search finds", responses=problem_responses(400, 401, 422))
-def count_media(
-    authentication: CurrentAuthentication,
-    restrictions: CurrentRestrictions,
-    search: SearchServiceDependency,
-    preferences: PreferencesServiceDependency,
-    q: SearchText = "",
-    include_hidden: IncludeHidden = False,
-    album: AlbumName = None,
-    media_kind: MediaKindFilter = None,
-) -> MediaCount:
-    hidden_filters = [] if include_hidden else preferences.hidden_filters(authentication.user.id)
-    found = search.count(q, tuple(hidden_filters), restrictions.visible_media_filter(), album, media_kind)
-    return MediaCount(count=found.count, effective_query=found.effective_query)
 
 
 @router.post(
@@ -266,11 +252,12 @@ async def upload_media(
 )
 async def change_tags_of_many(
     changes: BulkTagChanges, restrictions: CurrentRestrictions, media_service: MediaServiceDependency
-) -> BulkTagResult:
-    updated = await run_in_threadpool(
+) -> ChangedMedia:
+    await run_in_threadpool(
         media_service.change_tags_of_many, changes.media_ids, changes.add_tags, changes.remove_tags, restrictions
     )
-    return BulkTagResult(updated=updated)
+    records = media_service.get_media_list(list(dict.fromkeys(changes.media_ids)))
+    return ChangedMedia(items=[_media_object(record) for record in records])
 
 
 @router.patch(
@@ -340,6 +327,7 @@ def get_media_file(
     restrictions: FileRestrictions,
     media_service: MediaServiceDependency,
     storage: StorageServiceDependency,
+    rev: Revision = None,
 ) -> Response:
     record = media_service.get_visible_media(media_id, restrictions)
     etag = f'"{record.sha256}-{record.revision}"'
@@ -373,10 +361,7 @@ def get_media_thumbnail(
     storage: StorageServiceDependency,
     previews: PreviewsServiceDependency,
     size: Annotated[int, Query(json_schema_extra={"enum": list(THUMBNAIL_SIZES)})] = 256,
-    rev: Annotated[
-        int | None,
-        Query(description="Its `revision`: a new URL after the file changed, so caches fetch it anew"),
-    ] = None,
+    rev: Revision = None,
 ) -> Response:
     if size not in THUMBNAIL_SIZES:  # query values arrive as text, so a Literal type would refuse every size
         raise Problem(
@@ -511,7 +496,8 @@ def _client_has(request: Request, etag: str) -> bool:
 
 
 def _media_object(record: MediaRecord) -> MediaObject:
-    base = f"/api/v1/media/{record.id}"
+    base = media_path(record.id)
+    rev = revision_query(record.revision)
     return MediaObject(
         id=record.id,
         sha256=record.sha256,
@@ -529,13 +515,21 @@ def _media_object(record: MediaRecord) -> MediaObject:
         tags=[str(tag) for tag in record.tags],
         links=MediaLinks(
             self=base,
-            file=f"{base}/file",
-            thumbnail=f"{base}/thumbnail",
+            file=f"{base}/file{rev}",
+            thumbnail=f"{base}/thumbnail{rev}",
             storyboard=f"{base}/storyboard" if record.media_kind == "video" else None,
         ),
         media_kind=record.media_kind,  # type: ignore[arg-type]
         video=_video_details(record),
     )
+
+
+def media_path(media_id: int) -> str:
+    return f"/api/v1/media/{media_id}"
+
+
+def revision_query(revision: int) -> str:
+    return f"?rev={revision}" if revision > 0 else ""
 
 
 def _video_details(record: MediaRecord) -> VideoDetails | None:

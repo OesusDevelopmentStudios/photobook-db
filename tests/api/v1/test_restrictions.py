@@ -171,15 +171,10 @@ def expect_not_found(method: str, path: str) -> Callable[[TestClient, Setup], No
 
 
 def check_search_excludes(client: TestClient, setup: Setup) -> None:
-    assert setup.private_id not in found(
-        client, setup.restricted_user, {"q": "summer", "include_hidden": True}
-    )[0]
-
-
-def check_count_excludes(client: TestClient, setup: Setup) -> None:
     params = {"q": "summer", "include_hidden": True}
-    assert client.get("/api/v1/media/count", params=params, headers=setup.restricted_user).json()["count"] == 1
-    assert client.get("/api/v1/media/count", params=params, headers=setup.admin).json()["count"] == 2
+    assert setup.private_id not in found(client, setup.restricted_user, params)[0]
+    assert client.get("/api/v1/media", params=params, headers=setup.restricted_user).json()["total"] == 1
+    assert client.get("/api/v1/media", params=params, headers=setup.admin).json()["total"] == 2
 
 
 def check_upload_refuses(client: TestClient, setup: Setup) -> None:
@@ -204,8 +199,8 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
 
     response = client.get("/api/v1/albums", params={"include_hidden": True}, headers=setup.restricted_user)
 
-    albums = [(album["tag"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
-    assert albums == [("album:trip", 1, setup.safe_id)]
+    albums = [(album["name"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
+    assert albums == [("trip", 1, setup.safe_id)]
 
 
 def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClient, Setup], None]:
@@ -229,7 +224,6 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
 # must be added here; test_every_media_route_is_checked fails until it is.
 ACCESS_RULES = {
     ("GET", "/api/v1/media"): check_search_excludes,
-    ("GET", "/api/v1/media/count"): check_count_excludes,
     ("POST", "/api/v1/media"): check_upload_refuses,
     ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
     ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),

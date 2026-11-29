@@ -326,10 +326,12 @@ def test_a_new_revision_has_new_etags_and_thumbnails(
         session.commit()
 
     image = client.get(f"/api/v1/media/{uploaded['id']}", headers=headers).json()
-    file = client.get(f"/api/v1/media/{uploaded['id']}/file", headers=headers)
-    thumbnail = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", params={"rev": 1}, headers=headers)
+    file = client.get(image["links"]["file"], headers=headers)
+    thumbnail = client.get(image["links"]["thumbnail"], headers=headers)
 
     assert image["revision"] == 1
+    assert image["links"]["file"] == f"/api/v1/media/{uploaded['id']}/file?rev=1"
+    assert image["links"]["thumbnail"] == f"/api/v1/media/{uploaded['id']}/thumbnail?rev=1"
     assert file.headers["etag"] == f'"{uploaded["sha256"]}-1"'
     assert thumbnail.headers["etag"] == f'"{uploaded["sha256"]}-1-256"'
     assert client.app.state.previews.thumbnail_path(uploaded["sha256"], 256, revision=1).exists()
@@ -474,27 +476,17 @@ def test_search_pages_with_the_cursor(client: TestClient, headers: dict[str, str
     assert second["next_cursor"] is None
 
 
-def test_count_needs_a_login(client: TestClient) -> None:
-    assert client.get("/api/v1/media/count").status_code == 401
-
-
-def test_count_says_how_many_a_search_finds(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
+def test_the_first_page_says_how_many_a_search_finds(
+    client: TestClient, headers: dict[str, str], uploaded: dict
+) -> None:
     for colour in ("red", "green"):
         upload(client, headers, jpeg_bytes(colour=colour))
 
-    everything = client.get("/api/v1/media/count", headers=headers)
-    photos = client.get("/api/v1/media/count", params={"q": "category:photo summer"}, headers=headers)
+    first = client.get("/api/v1/media", params={"limit": 2}, headers=headers).json()
+    second = client.get("/api/v1/media", params={"limit": 2, "cursor": first["next_cursor"]}, headers=headers).json()
+    photos = client.get("/api/v1/media", params={"q": "category:photo summer"}, headers=headers).json()
 
-    assert everything.status_code == 200
-    assert everything.json() == {"count": 3, "effective_query": ""}
-    assert photos.json() == {"count": 1, "effective_query": "category:photo summer"}
-
-
-def test_count_refuses_an_invalid_query(client: TestClient, headers: dict[str, str]) -> None:
-    response = client.get("/api/v1/media/count", params={"q": "summer beach,,sand"}, headers=headers)
-
-    assert response.status_code == 400
-    assert response.json()["code"] == "invalid_query"
+    assert (first["total"], second["total"], photos["total"]) == (3, None, 1)
 
 
 def test_invalid_query_says_where(client: TestClient, headers: dict[str, str]) -> None:
@@ -577,7 +569,8 @@ def test_bulk_changes_every_item(client: TestClient, headers: dict[str, str]) ->
 
     response = client.post("/api/v1/media/bulk-tags", json=body, headers=headers)
 
-    assert response.json() == {"updated": 2}
+    assert [item["id"] for item in response.json()["items"]] == ids
+    assert [user_tags(item["tags"]) for item in response.json()["items"]] == [["album:trip"], ["album:trip"]]
     for media_id in ids:
         assert user_tags(client.get(f"/api/v1/media/{media_id}", headers=headers).json()["tags"]) == ["album:trip"]
 

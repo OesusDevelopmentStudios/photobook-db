@@ -77,9 +77,9 @@ def found(client: TestClient, headers: dict[str, str], **params: object) -> list
 
 
 def counted(client: TestClient, headers: dict[str, str], **params: object) -> int:
-    response = client.get("/api/v1/media/count", headers=headers, params={"q": "general:coast", **params})
+    response = client.get("/api/v1/media", headers=headers, params={"q": "general:coast", **params})
     assert response.status_code == 200, response.text
-    return response.json()["count"]
+    return response.json()["total"]
 
 
 def test_finds_photos_and_videos_unless_asked(

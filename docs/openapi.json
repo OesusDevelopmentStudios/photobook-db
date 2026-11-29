@@ -665,126 +665,6 @@
         }
       }
     },
-    "/api/v1/media/count": {
-      "get": {
-        "tags": [
-          "media"
-        ],
-        "summary": "How many photos and videos a search finds",
-        "operationId": "count_media_api_v1_media_count_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 2000,
-              "description": "Search query, e.g. category:artwork -rating:private",
-              "default": "",
-              "title": "Q"
-            },
-            "description": "Search query, e.g. category:artwork -rating:private"
-          },
-          {
-            "name": "include_hidden",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "description": "Also the media your hidden-by-default filters match",
-              "default": false,
-              "title": "Include Hidden"
-            },
-            "description": "Also the media your hidden-by-default filters match"
-          },
-          {
-            "name": "album",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "maxLength": 200
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Only this album's media: the name of an album: tag, e.g. trip",
-              "title": "Album"
-            },
-            "description": "Only this album's media: the name of an album: tag, e.g. trip"
-          },
-          {
-            "name": "media_kind",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/MediaKind"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Only images or only videos; left out: both",
-              "title": "Media Kind"
-            },
-            "description": "Only images or only videos; left out: both"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MediaCount"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          }
-        }
-      }
-    },
     "/api/v1/media/bulk-tags": {
       "post": {
         "tags": [
@@ -808,7 +688,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BulkTagResult"
+                  "$ref": "#/components/schemas/ChangedMedia"
                 }
               }
             }
@@ -1182,6 +1062,24 @@
             }
           },
           {
+            "name": "rev",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Its `revision`, as the media object's links give it: caches fetch a changed file",
+              "title": "Rev"
+            },
+            "description": "Its `revision`, as the media object's links give it: caches fetch a changed file"
+          },
+          {
             "name": "t",
             "in": "query",
             "required": false,
@@ -1330,10 +1228,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Its `revision`: a new URL after the file changed, so caches fetch it anew",
+              "description": "Its `revision`, as the media object's links give it: caches fetch a changed file",
               "title": "Rev"
             },
-            "description": "Its `revision`: a new URL after the file changed, so caches fetch it anew"
+            "description": "Its `revision`, as the media object's links give it: caches fetch a changed file"
           }
         ],
         "responses": {
@@ -1977,11 +1875,12 @@
     "schemas": {
       "Album": {
         "properties": {
-          "tag": {
+          "name": {
             "type": "string",
-            "title": "Tag",
+            "title": "Name",
+            "description": "Of its album: tag; search with `album`",
             "examples": [
-              "album:vacation_2015"
+              "vacation_2015"
             ]
           },
           "media_count": {
@@ -2001,7 +1900,7 @@
         },
         "type": "object",
         "required": [
-          "tag",
+          "name",
           "media_count",
           "cover",
           "last_changed_at"
@@ -2015,16 +1914,16 @@
             "title": "Id",
             "description": "The album's first photo or video, in the order they were added to it"
           },
-          "revision": {
-            "type": "integer",
-            "title": "Revision",
-            "description": "For the thumbnail's URL (rev=), as in the media object"
+          "thumbnail": {
+            "type": "string",
+            "title": "Thumbnail",
+            "description": "As in the media object's links; add `size`"
           }
         },
         "type": "object",
         "required": [
           "id",
-          "revision"
+          "thumbnail"
         ],
         "title": "AlbumCover"
       },
@@ -2090,18 +1989,22 @@
         ],
         "title": "BulkTagChanges"
       },
-      "BulkTagResult": {
+      "ChangedMedia": {
         "properties": {
-          "updated": {
-            "type": "integer",
-            "title": "Updated"
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MediaObject"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Every media item of the request, in its order, as it is now"
           }
         },
         "type": "object",
         "required": [
-          "updated"
+          "items"
         ],
-        "title": "BulkTagResult"
+        "title": "ChangedMedia"
       },
       "CreatedToken": {
         "properties": {
@@ -2301,26 +2204,6 @@
         ],
         "title": "LoginRequest"
       },
-      "MediaCount": {
-        "properties": {
-          "count": {
-            "type": "integer",
-            "title": "Count",
-            "description": "All media the search finds, over all its pages"
-          },
-          "effective_query": {
-            "type": "string",
-            "title": "Effective Query",
-            "description": "The query with the hidden-by-default filters that were added"
-          }
-        },
-        "type": "object",
-        "required": [
-          "count",
-          "effective_query"
-        ],
-        "title": "MediaCount"
-      },
       "MediaKind": {
         "type": "string",
         "enum": [
@@ -2337,11 +2220,13 @@
           },
           "file": {
             "type": "string",
-            "title": "File"
+            "title": "File",
+            "description": "With `rev` once the file has changed, so caches fetch it anew"
           },
           "thumbnail": {
             "type": "string",
-            "title": "Thumbnail"
+            "title": "Thumbnail",
+            "description": "As `file`; add `size`"
           },
           "storyboard": {
             "anyOf": [
@@ -2389,13 +2274,26 @@
             "type": "string",
             "title": "Effective Query",
             "description": "The query with the hidden-by-default filters that were added"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total",
+            "description": "All media the search finds, over all its pages; on the first page only"
           }
         },
         "type": "object",
         "required": [
           "items",
           "next_cursor",
-          "effective_query"
+          "effective_query",
+          "total"
         ],
         "title": "MediaList"
       },
@@ -2465,7 +2363,7 @@
           "revision": {
             "type": "integer",
             "title": "Revision",
-            "description": "Grows when the file changes, e.g. a saved rotation; put it into thumbnail URLs as `rev`"
+            "description": "Grows when the file changes, e.g. a saved rotation"
           },
           "tags": {
             "items": {

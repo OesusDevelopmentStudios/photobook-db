@@ -75,9 +75,9 @@ def test_finds_only_the_albums_media(client: TestClient, headers: dict[str, str]
 
 
 def test_counts_the_albums_media(client: TestClient, headers: dict[str, str], trip: dict[str, int]) -> None:
-    response = client.get("/api/v1/media/count", params={"album": "trip", "q": "summer"}, headers=headers)
+    response = client.get("/api/v1/media", params={"album": "trip", "q": "summer"}, headers=headers)
 
-    assert response.json()["count"] == 2
+    assert response.json()["total"] == 2
 
 
 def test_album_order_is_when_they_were_added_then_the_file_name(
@@ -132,7 +132,7 @@ def test_a_restricted_item_stays_out_of_its_album(
 
 def albums(client: TestClient, headers: dict[str, str], **params: object) -> list[tuple[str, int, int, str]]:
     items = client.get("/api/v1/albums", params=params, headers=headers).json()["items"]
-    return [(item["tag"], item["media_count"], item["cover"]["id"], item["last_changed_at"]) for item in items]
+    return [(item["name"], item["media_count"], item["cover"]["id"], item["last_changed_at"]) for item in items]
 
 
 def test_needs_a_login(client: TestClient) -> None:
@@ -144,8 +144,10 @@ def test_lists_the_albums_most_recently_changed_first(
 ) -> None:
     holiday, trip_album = albums(client, headers)
 
-    assert holiday[:3] == ("album:holiday", 1, trip["city"])  # added just now
-    assert trip_album == ("album:trip", 3, trip["hills"], "2025-02-01T00:00:00Z")  # its first image is the cover
+    assert holiday[:3] == ("holiday", 1, trip["city"])  # added just now
+    assert trip_album == ("trip", 3, trip["hills"], "2025-02-01T00:00:00Z")  # its first image is the cover
+    cover = client.get("/api/v1/albums", headers=headers).json()["items"][1]["cover"]
+    assert cover == {"id": trip["hills"], "thumbnail": f"/api/v1/media/{trip['hills']}/thumbnail"}
 
 
 def test_leaves_out_albums_with_hidden_media_unless_asked(
@@ -153,8 +155,8 @@ def test_leaves_out_albums_with_hidden_media_unless_asked(
 ) -> None:
     client.put("/api/v1/preferences", json={"hidden_filters": ["album:holiday"]}, headers=headers)
 
-    assert [album[0] for album in albums(client, headers)] == ["album:trip"]
-    assert [album[0] for album in albums(client, headers, include_hidden=True)] == ["album:holiday", "album:trip"]
+    assert [album[0] for album in albums(client, headers)] == ["trip"]
+    assert [album[0] for album in albums(client, headers, include_hidden=True)] == ["holiday", "trip"]
 
 
 def test_an_album_with_one_hidden_item_is_left_out_whole(
