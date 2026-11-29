@@ -85,14 +85,16 @@ services/<service_name>/       snake_case, e.g. services/tags/
 ## Database changes
 
 The schema changes only through Alembic migrations in `src/photobook_db/db/migrations/versions/`,
-one migration per reviewable change. The server applies them itself when it starts.
+one migration per reviewable change. The server applies them itself when it starts. Before a release,
+the migrations added since the last one are squashed into one (such as `0002_release_0_2_0`), so that a
+server of the last release upgrades in one step.
 
 1. Change the tables in `src/photobook_db/db/models.py`.
 2. Let Alembic write the migration. It compares the models with `migration-dev.sqlite3` in the
    repository root (ignored by git), so bring that file up to date first. Use the next number as id:
    ```sh
    alembic upgrade head
-   alembic revision --autogenerate --rev-id 0002 -m "short description"
+   alembic revision --autogenerate --rev-id 0003 -m "short description"
    ```
 3. Read the generated file and tidy it up; it is code like any other.
 4. `pytest` fails if the models and the migrations do not describe the same schema.
