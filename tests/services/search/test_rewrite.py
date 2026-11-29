@@ -55,7 +55,7 @@ def test_rename_replaces_the_tag(term: str, renamed: str) -> None:
 
 def test_rename_can_change_the_namespace() -> None:
     assert renamed_in_term(
-        "general:nude|rating:private", TagName("general", "nude"), PRIVATE, NAMESPACES
+        "general:draft|rating:private", TagName("general", "draft"), PRIVATE, NAMESPACES
     ) == "rating:private"
 
 

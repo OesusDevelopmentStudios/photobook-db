@@ -20,8 +20,8 @@ LIBRARY = {
     "safe_photo": (["category:photo", "rating:public", "general:beach"], datetime(2024, 5, 1)),
     "private_art": (["category:artwork", "rating:private"], datetime(2024, 5, 2)),
     "hero_art": (["category:artwork", "character:hero"], datetime(2024, 5, 3)),
-    "nude_art": (["category:artwork", "general:nude"], datetime(2024, 5, 4)),
-    "nude_photo": (["general:nude", "general:photo"], datetime(2024, 5, 5)),
+    "draft_art": (["category:artwork", "general:draft"], datetime(2024, 5, 4)),
+    "draft_photo": (["general:draft", "general:photo"], datetime(2024, 5, 5)),
     "old_untagged": ([], datetime(2020, 1, 1)),
 }
 
@@ -139,8 +139,8 @@ def test_restrictions_go_with_the_user(access: AccessService, users: dict[str, U
         (["rating:private"], {"private_art"}),
         (["rating:private|restricted"], {"private_art"}),
         (["character:*"], {"hero_art"}),
-        (["general:nude,photo"], {"nude_photo"}),  # nude artworks stay visible
-        (["category:artwork", "year:2020"], {"private_art", "hero_art", "nude_art", "old_untagged"}),
+        (["general:draft,photo"], {"draft_photo"}),  # draft artworks stay visible
+        (["category:artwork", "year:2020"], {"private_art", "hero_art", "draft_art", "old_untagged"}),
     ],
 )
 def test_hides_images_matching_any_term(
@@ -158,19 +158,19 @@ def test_unrestricted_user_sees_everything(
 # --- Which tags a restricted user may use
 
 def test_refuses_tags_that_would_restrict_the_image(access: AccessService, users: dict[str, UserInfo]) -> None:
-    user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:nude,photo"])
+    user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:draft,photo"])
 
     with pytest.raises(Problem) as raised:
-        user_restrictions.check_tags_allowed(tags("category:photo", "general:nude", "general:photo"), None)
+        user_restrictions.check_tags_allowed(tags("category:photo", "general:draft", "general:photo"), None)
 
     assert (raised.value.status, raised.value.code) == (403, "tag_restricted")
-    assert raised.value.extra["tags"] == ["general:nude", "general:photo"]
+    assert raised.value.extra["tags"] == ["general:draft", "general:photo"]
 
 
 def test_allows_tags_that_keep_the_image_visible(access: AccessService, users: dict[str, UserInfo]) -> None:
-    user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:nude,photo"])
+    user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:draft,photo"])
 
-    user_restrictions.check_tags_allowed(tags("category:artwork", "general:nude"), None)
+    user_restrictions.check_tags_allowed(tags("category:artwork", "general:draft"), None)
 
 
 def test_names_the_restricted_tag(access: AccessService, users: dict[str, UserInfo]) -> None:
@@ -188,14 +188,14 @@ def test_names_the_restricted_tag(access: AccessService, users: dict[str, UserIn
         ("rating:private", True),
         ("rating:public", False),
         ("character:hero", True),  # character:* hides every character
-        ("general:nude", False),  # restricted only together with general:photo
+        ("general:draft", False),  # restricted only together with general:photo
     ],
 )
 def test_hides_restricted_tags_from_autocomplete(
     access: AccessService, users: dict[str, UserInfo], tag: str, hidden: bool
 ) -> None:
     user_restrictions = restrictions(
-        access, users["restricted_user"], ["rating:private", "character:*", "general:nude,photo"]
+        access, users["restricted_user"], ["rating:private", "character:*", "general:draft,photo"]
     )
 
     assert user_restrictions.is_tag_hidden(tags(tag)[0]) is hidden
