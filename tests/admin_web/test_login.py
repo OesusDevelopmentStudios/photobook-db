@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import update
 
 from photobook_db.db.models import ApiToken, User
@@ -14,7 +15,7 @@ from photobook_db.utils.time import utc_now
 from .conftest import PASSWORD, csrf_token_in
 
 
-def log_in(client: TestClient, username: str, password: str = PASSWORD, next: str | None = None):  # -> Response
+def log_in(client: TestClient, username: str, password: str = PASSWORD, next: str | None = None) -> Response:
     form = {"username": username, "password": password} | ({} if next is None else {"next": next})
     return client.post("/admin/login", data=form, follow_redirects=False)
 
@@ -23,8 +24,6 @@ def log_in(client: TestClient, username: str, password: str = PASSWORD, next: st
 def admin(client: TestClient) -> None:
     client.app.state.auth.create_user("admin_user", PASSWORD, Role.ADMIN)
 
-
-# --- Logging in
 
 def test_admin_pages_send_you_to_the_login(client: TestClient) -> None:
     response = client.get("/admin", follow_redirects=False)
@@ -72,8 +71,6 @@ def test_login_page_points_to_the_setup_until_an_admin_exists(client: TestClient
     assert 'href="/admin/setup"' in client.get("/admin/login").text
 
 
-# --- The session
-
 def test_session_ends_after_twelve_hours(admin_browser: TestClient) -> None:
     with admin_browser.app.state.database.session() as session:  # as if the login were 12 hours old
         session.execute(update(ApiToken).values(expires_at=utc_now() - timedelta(seconds=1)))
@@ -99,8 +96,6 @@ def test_session_is_listed_with_the_devices(admin_browser: TestClient) -> None:
     assert token.expires_at is not None
 
 
-# --- Logging out
-
 def test_logout_ends_the_session(admin_browser: TestClient) -> None:
     csrf_token = csrf_token_in(admin_browser.get("/admin").text)
 
@@ -119,4 +114,4 @@ def test_form_without_the_right_csrf_token_is_refused(admin_browser: TestClient,
 
     assert response.status_code == 403
     assert "This form has expired" in response.text
-    assert admin_browser.get("/admin", follow_redirects=False).status_code == 200  # still logged in
+    assert admin_browser.get("/admin", follow_redirects=False).status_code == 200

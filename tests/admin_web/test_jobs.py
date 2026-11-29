@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from PIL import Image
 from sqlalchemy import update
 
@@ -30,7 +31,7 @@ def config(config: Config, tmp_path: Path) -> Config:
     return dataclasses.replace(config, import_dir=import_dir)
 
 
-def start_import(browser: TestClient, **fields: str):  # -> Response
+def start_import(browser: TestClient, **fields: str) -> Response:
     form = {"csrf_token": csrf_token_in(browser.get("/admin/import").text)} | fields
     return browser.post("/admin/import/new", data=form, follow_redirects=False)
 
@@ -50,8 +51,6 @@ def finished(browser: TestClient, job_id: int) -> JobInfo:
 def test_needs_a_login(client: TestClient) -> None:
     assert client.get("/admin/import", follow_redirects=False).status_code == 303
 
-
-# --- Folder imports
 
 def chosen_folder(page: str) -> list[str]:
     return re.findall(r'<option value="([^"]*)" selected>', page.split('name="source_subdir"')[1].split("</select>")[0])
@@ -83,7 +82,7 @@ def test_rescan_finds_new_folders_and_keeps_what_was_entered(admin_browser: Test
 def test_import_page_has_a_tag_field_per_namespace(admin_browser: TestClient) -> None:
     admin_browser.app.state.tags.create_namespace("weather", single_value=True)
     location = start_import(admin_browser, source_subdir="holiday", tag_category="photo").headers["location"]
-    finished(admin_browser, int(location.rsplit("/", 1)[1]))  # now an image has category:photo
+    finished(admin_browser, int(location.rsplit("/", 1)[1]))  # so that an image has category:photo
 
     page = admin_browser.get("/admin/import/new").text
 
@@ -146,7 +145,7 @@ def test_older_import_results_show_no_files_too_large(admin_browser: TestClient)
     assert "<dt>Too large</dt><dd>0 " in page
 
 
-# The form has no field for meta tags; one sent all the same is left out.
+# The form has no field for meta tags, so this one is sent by hand.
 def test_import_ignores_a_meta_field(admin_browser: TestClient) -> None:
     response = start_import(admin_browser, source_subdir="holiday", tag_general="summer", tag_meta="video")
 
@@ -175,8 +174,6 @@ def test_import_that_cannot_start_shows_why(admin_browser: TestClient, fields: d
     assert chosen_folder(response.text) == [fields["source_subdir"]] and " checked>" in response.text
     assert admin_browser.app.state.jobs.list_jobs() == []
 
-
-# --- Progress
 
 def test_unfinished_job_page_reloads_itself(admin_browser: TestClient) -> None:
     admin_browser.app.state.jobs.stop()  # the job stays queued
@@ -215,7 +212,7 @@ def test_relayout_job_is_linked_from_the_settings(admin_browser: TestClient) -> 
     assert "<dt>Moved</dt><dd>0</dd>" in page
 
 
-def start_removal(browser: TestClient):  # -> Response
+def start_removal(browser: TestClient) -> Response:
     form = {"csrf_token": csrf_token_in(browser.get("/admin/import").text)}
     return browser.post("/admin/import/remove-finished", data=form, follow_redirects=False)
 

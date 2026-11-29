@@ -55,8 +55,6 @@ def wait_until_finished(jobs: JobsService, job_id: int, timeout_seconds: float =
     raise AssertionError(f"Job {job_id} did not finish in time")
 
 
-# --- Running jobs
-
 def test_runs_a_job_and_keeps_its_result(jobs: JobsService, admin: UserInfo) -> None:
     jobs.register(TEST_KIND, count_items)
     jobs.start()
@@ -129,8 +127,6 @@ def test_runs_one_job_at_a_time_oldest_first(jobs: JobsService) -> None:
     assert order == [0, 1, 2, 3]
 
 
-# --- Stopping and restarting
-
 def test_stopping_queues_the_running_job_again(database: Database) -> None:
     started = threading.Event()
 
@@ -169,10 +165,6 @@ def test_job_left_running_by_a_crash_runs_again(
 
     assert wait_until_finished(jobs, job.id).status == JobStatus.DONE
 
-
-# --- Who sees which jobs
-
-# --- Removing finished jobs
 
 def job_in_state(database: Database, jobs: JobsService, status: JobStatus, finished_hours_ago: float | None) -> int:
     job_id = jobs.submit(TEST_KIND, {}, None).id  # the worker is not started: the state stays as set here

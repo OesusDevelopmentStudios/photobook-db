@@ -87,7 +87,7 @@ def test_moves_every_file_to_the_new_layout(library: Library) -> None:
     assert (job.progress_done, job.progress_total) == (2, 2)
     assert library.folders() == ["2024/artwork", "2024/photo"]
     assert all((library.library_dir / record.storage_path).is_file() for record in library.all_media())
-    assert not (library.library_dir / "photo").exists()  # the old folders are gone
+    assert not (library.library_dir / "photo").exists()
 
 
 def test_files_already_in_place_stay(library: Library) -> None:

@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Albums: the list (GET /albums), and an album's images: GET /images and /images/count with album=, and album
-order (sort=album)."""
-
 import io
 import json
 from datetime import datetime
@@ -127,8 +124,6 @@ def test_a_restricted_item_stays_out_of_its_album(
 
     assert found(client, restricted, album="trip", sort="album") == [trip["hills"]]
 
-
-# --- The list of albums
 
 def albums(client: TestClient, headers: dict[str, str], **params: object) -> list[tuple[str, int, int, str]]:
     items = client.get("/api/v1/albums", params=params, headers=headers).json()["items"]

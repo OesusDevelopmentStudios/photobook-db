@@ -120,8 +120,6 @@ def test_limit(tags: TagsService) -> None:
     assert suggestions(tags, limit=1) == ["author:sample_artist"]
 
 
-# --- One tag
-
 @pytest.mark.parametrize(
     "tag, count",
     [(TagName("author", "sample_artist"), 3), (TagName("character", "nobody_yet"), 0),

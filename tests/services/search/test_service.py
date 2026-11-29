@@ -50,8 +50,6 @@ def add_media(database: Database, number: int, taken_at: datetime, tags: list[st
 
 
 class UnrestrictedSearch:
-    """The search service for a user without restrictions."""
-
     def __init__(self, service: SearchService) -> None:
         self._service = service
 
@@ -97,8 +95,6 @@ def invalid_field(action: object) -> str:
     return raised.value.extra["errors"][0]["field"]
 
 
-# --- Sorting
-
 def test_newest_taken_first_by_default(search: UnrestrictedSearch, media_ids: list[int]) -> None:
     # 3 and 4 were taken at the same moment; the higher id comes first among equals
     assert search.search(SearchRequest()).media_ids == [media_ids[number] for number in (6, 5, 4, 3, 2, 1, 0)]
@@ -115,8 +111,6 @@ def test_by_import_time(search: UnrestrictedSearch, media_ids: list[int]) -> Non
 
     assert page.media_ids == media_ids  # image 0 was imported last
 
-
-# --- Paging
 
 @pytest.mark.parametrize(
     "request_without_cursor",
@@ -159,8 +153,6 @@ def test_paging_through_search_results(search: UnrestrictedSearch, media_ids: li
     assert all_pages(search, request) == [media_ids[number] for number in (6, 4, 2, 0)]
 
 
-# --- Random order
-
 def test_same_seed_gives_the_same_order(search: UnrestrictedSearch, media_ids: list[int]) -> None:
     first = search.search(SearchRequest(sort=Sort.RANDOM, seed=7)).media_ids
 
@@ -178,8 +170,6 @@ def test_shuffled_position_depends_on_seed_and_item() -> None:
     assert 0 <= shuffled_position(1, 10) < 2**56
 
 
-# --- Cursors
-
 @pytest.mark.parametrize("cursor", ["not base64!", "bm90IGpzb24", "eyJ2IjoxfQ", "eyJ2Ijoibm8gZGF0ZSIsImlkIjoxfQ"])
 def test_damaged_cursor_is_refused(search: UnrestrictedSearch, media_ids: list[int], cursor: str) -> None:
     assert invalid_field(lambda: search.search(SearchRequest(cursor=cursor))) == "query.cursor"
@@ -193,16 +183,12 @@ def test_cursor_of_another_sort_is_refused(search: UnrestrictedSearch, media_ids
     assert invalid_field(lambda: search.search(request)) == "query.cursor"
 
 
-# --- Hidden filters
-
 def test_hidden_filters_are_applied_and_shown(search: UnrestrictedSearch, media_ids: list[int]) -> None:
     page = search.search(SearchRequest(query="year:2025", hidden_filters=("category:artwork",)))
 
     assert page.effective_query == "year:2025 -category:artwork"
     assert sorted(page.media_ids) == [media_ids[number] for number in (1, 3, 5)]
 
-
-# --- Counting
 
 def test_count_is_the_number_of_items_over_all_pages(search: UnrestrictedSearch, media_ids: list[int]) -> None:
     assert search.count("").count == len(all_pages(search, SearchRequest(limit=2)))

@@ -47,13 +47,11 @@ def raised_problem(action: object) -> Problem:
     return raised.value
 
 
-# --- First admin account
-
 def test_setup_is_required_until_an_admin_exists(auth: AuthService) -> None:
     assert auth.is_setup_required()
 
     auth.create_user("restricted_user", PASSWORD, Role.USER)
-    assert auth.is_setup_required()  # a normal user is not enough
+    assert auth.is_setup_required()
 
     auth.create_user("admin_user", PASSWORD, Role.ADMIN)
     assert not auth.is_setup_required()
@@ -96,8 +94,6 @@ def test_complete_setup_only_once(auth: AuthService) -> None:
     assert (problem.status, problem.code) == (409, "setup_done")
 
 
-# --- Users
-
 def test_usernames_are_lowercase_and_unique(auth: AuthService) -> None:
     user = auth.create_user("  Restricted_User ", PASSWORD, Role.USER)
 
@@ -130,8 +126,6 @@ def test_stores_only_an_argon2id_hash_of_the_password(auth: AuthService, databas
     assert password_hash.startswith("$argon2id$")
     assert PASSWORD not in password_hash
 
-
-# --- Logins
 
 def test_login_returns_token_that_authenticates(auth: AuthService) -> None:
     auth.create_user("restricted_user", PASSWORD, Role.USER)
@@ -225,7 +219,7 @@ def test_cannot_revoke_another_users_token(auth: AuthService) -> None:
     problem = raised_problem(lambda: auth.revoke_token(admin.id, restricted_users_token.info.id))
 
     assert (problem.status, problem.code) == (404, "not_found")
-    auth.authenticate(restricted_users_token.token)  # still valid
+    auth.authenticate(restricted_users_token.token)
 
 
 def test_token_with_a_lifetime_expires(auth: AuthService, clock: TestClock) -> None:
@@ -260,8 +254,6 @@ def test_admins_only_login_refuses_other_users(auth: AuthService) -> None:
     assert (problem.status, problem.code) == (403, "forbidden")
     assert auth.list_tokens(auth.list_users()[0].id) == []
 
-
-# --- Too many failed logins
 
 def fail_logins(auth: AuthService, count: int) -> None:
     for _ in range(count):
@@ -298,8 +290,6 @@ def test_successful_login_resets_the_failure_count(auth: AuthService) -> None:
 
     auth.create_token("restricted_user", PASSWORD, "laptop")  # 18 failures in all, but never 10 in a row
 
-
-# --- Managing users
 
 def test_lists_users_by_name(auth: AuthService) -> None:
     auth.create_user("restricted_user", PASSWORD, Role.USER)
@@ -412,6 +402,4 @@ def test_changing_your_own_password_keeps_only_the_current_login(auth: AuthServi
     assert raised_problem(lambda: auth.authenticate(phone.token)).status == 401
     assert raised_problem(
         lambda: auth.change_own_password(restricted_user.id, laptop.info.id, PASSWORD, "x" * 12)
-    ).code == (
-        "wrong_password"  # the old password is gone
-    )
+    ).code == "wrong_password"

@@ -141,7 +141,6 @@ def test_stops_ffmpeg_that_takes_too_long(
     assert probe.frame(video, at_ms=0, max_side=100) is None
 
 
-# Without FFmpeg the server works as before and knows no videos.
 def test_knows_nothing_without_ffmpeg(tmp_path: Path) -> None:
     video = make_video(tmp_path / "clip.mp4", *TWO_SECONDS, "-c:v", "mpeg4")
     without = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")

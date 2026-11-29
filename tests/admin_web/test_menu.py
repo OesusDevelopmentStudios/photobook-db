@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The top bar of the pages behind the login: the tabs, and the user menu with Settings and Log out."""
-
 import re
 
 from fastapi.testclient import TestClient

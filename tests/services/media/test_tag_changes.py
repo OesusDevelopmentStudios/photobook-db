@@ -51,7 +51,6 @@ class Library:
         )
 
     def change_tags(self, media_id: int, add_tags: list[str], remove_tags: list[str]) -> MediaRecord:
-        """For a user without restrictions."""
         return self.images.change_tags(media_id, add_tags, remove_tags, NO_RESTRICTIONS)
 
     def change_tags_of_many(self, media_ids: list[int], add_tags: list[str], remove_tags: list[str]) -> int:
@@ -64,7 +63,6 @@ class Library:
         return (self.library_dir / record.storage_path).is_file()
 
     def added_at(self, media_id: int, tag: str) -> datetime | None:
-        """When the image got the tag; None if it does not have it."""
         return self.added_times(tag).get(media_id)
 
     def added_times(self, tag: str) -> dict[int, datetime]:
@@ -105,8 +103,6 @@ def problem_of(action: object) -> Problem:
         action()  # type: ignore[operator]
     return raised.value
 
-
-# --- One image
 
 def test_adds_and_removes_tags(library: Library) -> None:
     image = library.add_media("red", ("category:photo", "summer", "beach"))
@@ -165,7 +161,7 @@ def test_moves_the_file_when_its_folder_changes(library: Library) -> None:
     assert library.folder_of(changed) == "artwork/sample_artist/2024"
     assert Path(changed.storage_path).name == Path(image.storage_path).name
     assert library.file_exists(changed)
-    assert not (library.library_dir / "photo").exists()  # the empty old folders are gone
+    assert not (library.library_dir / "photo").exists()
 
 
 def test_keeps_the_file_when_the_folder_stays(library: Library) -> None:
@@ -219,8 +215,6 @@ def test_failed_move_keeps_the_tags_and_the_file_where_recorded(
     assert "Could not move the file" in caplog.text
 
 
-# --- Many images
-
 def test_changes_many_items_and_moves_their_files(library: Library) -> None:
     images = [library.add_media(colour, ("category:photo",)) for colour in ("red", "green", "blue")]
 
@@ -261,8 +255,6 @@ def test_items_that_already_have_the_tag_are_not_touched(library: Library) -> No
     assert library.images.get_media(tagged.id).updated_at == tagged.updated_at
     assert tag_texts(library.images.get_media(untagged.id)) == ["general:summer"]
 
-
-# --- When a tag was added (an album's order)
 
 LONG_AGO = datetime(2025, 1, 1, 12, 0)
 

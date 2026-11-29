@@ -4,6 +4,7 @@
 import re
 
 from fastapi.testclient import TestClient
+from httpx2 import Response
 
 from photobook_db.services.server_settings import ServerSettings, SettingsChanges
 
@@ -12,7 +13,7 @@ from .conftest import csrf_token_in
 MIB = 1024 * 1024
 
 
-def save(browser: TestClient, **fields: str):  # -> Response
+def save(browser: TestClient, **fields: str) -> Response:
     """Sends the form as the page shows it, with the given fields changed."""
     form = {
         "csrf_token": csrf_token_in(browser.get("/admin/settings").text),
@@ -86,7 +87,7 @@ def test_invalid_values_are_shown_in_the_form_and_nothing_is_saved(admin_browser
 
     assert response.status_code == 422
     assert "Path template: Unknown placeholder {nonsense}" in response.text
-    assert 'value="{category}/{nonsense}"' in response.text  # what was entered stays in the form
+    assert 'value="{category}/{nonsense}"' in response.text
     assert server_settings(admin_browser).current().path_template == "{category}/{author}/{year}"
 
 
@@ -106,9 +107,7 @@ def test_a_refused_video_limit_stays_in_the_form(admin_browser: TestClient) -> N
     assert server_settings(admin_browser).current().max_video_upload_bytes == 4096 * MIB
 
 
-# --- The accent colour of these pages
-
-def choose_accent(browser: TestClient, **fields: str):  # -> Response
+def choose_accent(browser: TestClient, **fields: str) -> Response:
     form = {"csrf_token": csrf_token_in(browser.get("/admin/settings").text)} | fields
     return browser.post("/admin/settings/accent", data=form, follow_redirects=False)
 

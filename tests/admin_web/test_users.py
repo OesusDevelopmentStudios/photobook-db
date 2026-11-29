@@ -3,6 +3,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 
 from photobook_db.services.auth import AuthService, Role, UserInfo
 
@@ -27,7 +28,7 @@ def restricted_user(auth: AuthService) -> UserInfo:
     return auth.create_user("restricted_user", PASSWORD)
 
 
-def post(browser: TestClient, path: str, **fields: str):  # -> Response
+def post(browser: TestClient, path: str, **fields: str) -> Response:
     form = {"csrf_token": csrf_token_in(browser.get("/admin/users").text)} | fields
     return browser.post(path, data=form, follow_redirects=False)
 
@@ -44,8 +45,6 @@ def logs_in_with_api(browser: TestClient, username: str, password: str) -> bool:
 def test_needs_a_login(client: TestClient) -> None:
     assert client.get("/admin/users", follow_redirects=False).status_code == 303
 
-
-# --- The list
 
 def test_lists_users_with_their_restricted_tags(admin_browser: TestClient, restricted_user: UserInfo) -> None:
     admin_browser.app.state.access.set_restricted_terms(restricted_user.id, ["rating:private"])
@@ -70,8 +69,6 @@ def test_searches_by_username(
     assert f'value="{search}"' in page
     assert ("No username contains" in page) == (shown == [])
 
-
-# --- New users
 
 def test_creates_a_standard_user_with_restricted_tags(admin_browser: TestClient, auth: AuthService) -> None:
     new_user_page = admin_browser.get("/admin/users/new").text
@@ -113,11 +110,9 @@ def test_new_user_that_cannot_be_created_shows_why(
 
     assert response.status_code == status
     assert message in response.text
-    assert f'value="{form["username"]}"' in response.text  # what was entered stays in the form
+    assert f'value="{form["username"]}"' in response.text
     assert [user.username for user in auth.list_users()] == ["admin_user"]
 
-
-# --- One user
 
 def test_shows_a_user(admin_browser: TestClient, restricted_user: UserInfo) -> None:
     admin_browser.app.state.access.set_restricted_terms(restricted_user.id, ["rating:private", "character:*"])
@@ -166,7 +161,7 @@ def test_new_password_replaces_the_old_one(
     post(admin_browser, f"/admin/users/{restricted_user.id}", username="restricted_user", password=NEW_PASSWORD,
          password_repeated=NEW_PASSWORD)
 
-    assert auth.list_tokens(restricted_user.id) == []  # logged out everywhere
+    assert auth.list_tokens(restricted_user.id) == []
     assert not logs_in_with_api(admin_browser, "restricted_user", PASSWORD)
     assert logs_in_with_api(admin_browser, "restricted_user", NEW_PASSWORD)
 
@@ -180,13 +175,11 @@ def test_invalid_change_shows_why_and_changes_nothing(
 
     assert response.status_code == 409
     assert "Username is taken." in response.text
-    assert ">rating:private</textarea>" in response.text  # what was entered stays in the form
+    assert ">rating:private</textarea>" in response.text
     assert (auth.get_user(restricted_user.id).username, restricted_terms(admin_browser, restricted_user)) == (
         "restricted_user", []
     )
 
-
-# --- The admin account
 
 def test_admin_has_no_restricted_tags_and_cannot_be_removed(admin_browser: TestClient, admin_user: UserInfo) -> None:
     page = admin_browser.get(f"/admin/users/{admin_user.id}").text
@@ -213,8 +206,6 @@ def test_admin_cannot_be_removed(admin_browser: TestClient, auth: AuthService, a
     assert auth.list_users() == [admin_user]
 
 
-# --- Devices
-
 def test_lists_and_logs_out_a_device(admin_browser: TestClient, auth: AuthService, restricted_user: UserInfo) -> None:
     laptop = auth.create_token("restricted_user", PASSWORD, "laptop").info
     assert "laptop" in admin_browser.get(f"/admin/users/{restricted_user.id}").text
@@ -235,8 +226,6 @@ def test_another_users_device_cannot_be_logged_out(
     assert response.status_code == 404
     assert [token.id for token in auth.list_tokens(admin_user.id)] == [web_login.id]
 
-
-# --- Removing
 
 def test_removes_a_user_after_asking(admin_browser: TestClient, auth: AuthService, restricted_user: UserInfo) -> None:
     assert f'<form method="get" action="/admin/users/{restricted_user.id}/delete">' in admin_browser.get(

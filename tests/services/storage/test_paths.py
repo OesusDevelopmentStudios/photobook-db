@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""One test per rule of the library layout: path template, folder names, file names."""
-
 from datetime import datetime
 from pathlib import PurePosixPath
 
@@ -37,8 +35,6 @@ def template_problem(text: str) -> str:
     return error["message"]
 
 
-# --- Path template
-
 def test_default_template_uses_category_and_author() -> None:
     assert template(DEFAULT_PATH_TEMPLATE).namespaces == {"category", "author"}
 
@@ -72,8 +68,6 @@ def test_rejects_characters_that_do_not_belong_in_a_path(text: str) -> None:
     assert "cannot contain" in message or "Unknown placeholder" in message
 
 
-# --- Folder names
-
 def test_folder_is_the_tag_name() -> None:
     tags = {"category": ["artwork"], "author": ["sample_artist"]}
 
@@ -103,13 +97,11 @@ def test_leading_dot_becomes_underscore() -> None:
 
 
 def test_folder_name_is_cut_to_100_bytes_between_characters() -> None:
-    name = "a" * 99 + "ą"  # 'ą' takes two bytes, so it no longer fits
+    name = "a" * 99 + "ą"  # 'ą' takes two bytes, so it does not fit
 
     assert folder_name(name) == "a" * 99
     assert len(folder_name("b" * 150).encode()) == 100
 
-
-# --- File names
 
 def test_file_name_is_stem_hash_and_detected_extension() -> None:
     assert file_name("IMG_2041.JPG", SHA256, "jpg") == "IMG_2041_3fa2b1c9.jpg"

@@ -103,8 +103,6 @@ def trip(import_dir: Path) -> Path:
     return folder
 
 
-# --- Importing
-
 def test_imports_the_folder_and_its_subfolders(server: Server, trip: Path) -> None:
     job = server.import_folder("trip", tags=["album:trip"])
 
@@ -175,8 +173,6 @@ def test_files_over_the_upload_limit_are_counted_and_left(server: Server, trip: 
     assert server.library_count() == 0
 
 
-# --- Removing the originals
-
 def test_removes_imported_files_and_duplicates_only(server: Server, trip: Path) -> None:
     job = server.import_folder("trip", remove_originals=True)
 
@@ -211,8 +207,6 @@ def test_read_only_folder_cannot_have_its_originals_removed(server: Server, trip
 
     assert (problem.status, problem.title) == (422, "Folder is read-only")
 
-
-# --- Refused before the job starts
 
 @pytest.mark.parametrize("source_subdir", ["/etc", "../library", "trip/../../library", "outside"])
 def test_folders_outside_the_import_folder_are_refused(
@@ -261,8 +255,6 @@ def test_folder_removed_before_the_job_runs_fails_the_job(server: Server, trip: 
     assert server.jobs.get_job(job.id).error == "Folder not found. The import folder has no 'trip/day 2'."
 
 
-# --- Folders to choose from
-
 def test_lists_the_folders_three_levels_deep(server: Server, import_dir: Path, tmp_path: Path) -> None:
     for folder in ("phone/2025/january/day_1", "phone/2024", "camera", "empty"):
         (import_dir / folder).mkdir(parents=True)
@@ -278,8 +270,6 @@ def test_lists_the_folders_three_levels_deep(server: Server, import_dir: Path, t
 def test_without_an_import_folder_there_are_no_folders(database: Database, tmp_path: Path) -> None:
     assert Server(database, tmp_path, import_dir=None).folder_import.source_folders() == []
 
-
-# --- Videos
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg is not installed")
 
@@ -317,7 +307,7 @@ def test_videos_have_their_own_limit(server: Server, import_dir: Path) -> None:
     assert video.exists()
 
 
-# As in 0.1.0: a server without FFmpeg counts videos as files it does not take, and leaves them.
+# A server without FFmpeg counts videos as files it does not take, and leaves them.
 @needs_ffmpeg
 def test_without_ffmpeg_videos_are_unsupported(server: Server, import_dir: Path) -> None:
     video = write_video(import_dir / "holiday" / "waves.mp4")

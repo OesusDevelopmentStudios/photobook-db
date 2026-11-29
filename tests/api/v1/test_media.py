@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from PIL import Image
 from sqlalchemy import update
 
@@ -51,7 +52,7 @@ def upload(
     headers: dict[str, str],
     content: bytes,
     metadata: dict[str, object] | str | None = None,
-):  # -> httpx Response
+) -> Response:
     default_metadata = {"original_filename": "beach.jpg"}
     metadata_text = metadata if isinstance(metadata, str) else json.dumps(metadata or default_metadata)
     return client.post(
@@ -75,8 +76,6 @@ def uploaded(client: TestClient, headers: dict[str, str]) -> dict:
     assert response.status_code == 201
     return response.json() | {"content": content}
 
-
-# --- Upload
 
 def test_upload_returns_the_media_object(client: TestClient, headers: dict[str, str]) -> None:
     content = jpeg_bytes()
@@ -229,7 +228,7 @@ def test_too_large_upload_is_refused(
 def test_image_over_the_image_limit_is_refused_when_videos_may_be_larger(
     client: TestClient, headers: dict[str, str], config: Config
 ) -> None:
-    client.app.state.settings.set("max_image_upload_bytes", 1000)  # videos keep their own, larger limit
+    client.app.state.settings.set("max_image_upload_bytes", 1000)
 
     response = upload(client, headers, noise_jpeg_bytes((300, 200)))
 
@@ -237,8 +236,6 @@ def test_image_over_the_image_limit_is_refused_when_videos_may_be_larger(
     assert (response.json()["code"], response.json()["limit_bytes"]) == ("file_too_large", 1000)
     assert incoming_files(config) == []
 
-
-# --- Reading images back
 
 def test_get_media_returns_the_same_object(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
     response = client.get(f"/api/v1/media/{uploaded['id']}", headers=headers)
@@ -316,7 +313,7 @@ def test_missing_thumbnail_is_made_again(client: TestClient, headers: dict[str, 
     assert client.app.state.previews.thumbnail_path(uploaded["sha256"], 256).exists()
 
 
-# After the file changed, e.g. a saved rotation: new ETags, and thumbnails of their own
+# A new revision: the file changed, e.g. by a saved rotation.
 def test_a_new_revision_has_new_etags_and_thumbnails(
     client: TestClient, headers: dict[str, str], uploaded: dict
 ) -> None:
@@ -337,10 +334,7 @@ def test_a_new_revision_has_new_etags_and_thumbnails(
     assert client.app.state.previews.thumbnail_path(uploaded["sha256"], 256, revision=1).exists()
 
 
-# --- Turning images
-
-
-def rotate(client: TestClient, headers: dict[str, str], media_id: int, degrees: int):  # -> httpx Response
+def rotate(client: TestClient, headers: dict[str, str], media_id: int, degrees: int) -> Response:
     return client.post(f"/api/v1/media/{media_id}/rotation", json={"degrees": degrees}, headers=headers)
 
 
@@ -364,7 +358,7 @@ def test_turns_a_jpeg_in_its_exif_orientation(client: TestClient, headers: dict[
     assert image["storage_path"] == uploaded["storage_path"]
     content = image_file(client, headers, uploaded["id"])
     assert read_orientation(content) == 6
-    assert jpeg_image_data(content) == jpeg_image_data(uploaded["content"])  # nothing lost
+    assert jpeg_image_data(content) == jpeg_image_data(uploaded["content"])
     assert image["file_size"] == len(content)
 
 
@@ -376,7 +370,7 @@ def test_makes_new_thumbnails_after_a_turn(client: TestClient, headers: dict[str
     response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", params={"rev": 1}, headers=headers)
     assert Image.open(io.BytesIO(response.content)).size == (30, 40)
     assert thumbnails.thumbnail_path(uploaded["sha256"], 256, revision=1).exists()
-    assert not thumbnails.thumbnail_path(uploaded["sha256"], 256).exists()  # the old ones are gone
+    assert not thumbnails.thumbnail_path(uploaded["sha256"], 256).exists()
 
 
 # A tag change moves the file while a turn waits for its turn: the turn reads and writes the file at its new
@@ -448,8 +442,6 @@ def test_cannot_turn_an_unknown_image(client: TestClient, headers: dict[str, str
     assert rotate(client, headers, 999, 90).status_code == 404
 
 
-# --- Searching
-
 def test_search_needs_a_login(client: TestClient) -> None:
     assert client.get("/api/v1/media").status_code == 401
 
@@ -501,23 +493,19 @@ def test_invalid_search_parameters(client: TestClient, headers: dict[str, str], 
     assert client.get("/api/v1/media", params=params, headers=headers).status_code == 422
 
 
-# --- Tag counts, for the viewer's tag pane
-
 def test_counts_the_media_of_each_of_its_tags(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
     upload(client, headers, jpeg_bytes(colour="red"), {"original_filename": "dusk.jpg", "tags": ["summer"]})
 
     response = client.get(f"/api/v1/media/{uploaded['id']}/tag-counts", headers=headers)
 
     counts = {item["tag"]: item["media_count"] for item in response.json()["items"]}
-    assert [item["tag"] for item in response.json()["items"]] == uploaded["tags"]  # every tag, in the same order
+    assert [item["tag"] for item in response.json()["items"]] == uploaded["tags"]
     assert (counts["general:summer"], counts["category:photo"], counts["meta:jpeg"]) == (2, 1, 2)
 
 
 def test_tag_counts_of_an_unknown_item_are_not_found(client: TestClient, headers: dict[str, str]) -> None:
     assert client.get("/api/v1/media/999/tag-counts", headers=headers).status_code == 404
 
-
-# --- Changing tags
 
 def test_changing_tags_needs_a_login(client: TestClient) -> None:
     assert client.patch("/api/v1/media/1", json={"add_tags": ["x"]}).status_code == 401

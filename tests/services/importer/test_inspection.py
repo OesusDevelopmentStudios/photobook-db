@@ -62,8 +62,6 @@ def unsupported_problem(path: Path) -> Problem:
     return raised.value
 
 
-# --- Type
-
 @pytest.mark.parametrize(
     ("image_format", "mime_type", "extension"),
     [
@@ -110,8 +108,6 @@ def test_rejects_a_broken_image(tmp_path: Path) -> None:
     unsupported_problem(broken)
 
 
-# --- Size
-
 def test_reads_width_and_height(tmp_path: Path) -> None:
     facts = inspect_image(write_image(tmp_path / "landscape", "PNG", size=(40, 30)))
 
@@ -137,8 +133,6 @@ def test_size_is_as_shown_after_the_exif_orientation(
 
     assert (facts.width, facts.height) == shown_size
 
-
-# --- Date taken
 
 def test_reads_date_taken_and_its_utc_offset(tmp_path: Path) -> None:
     exif = exif_with(original="2024:07:14 18:30:05", offset="+02:00")
@@ -176,16 +170,12 @@ def test_parses_utc_offsets(text: str | None, minutes: int | None) -> None:
     assert _parse_utc_offset(text) == minutes
 
 
-# --- Hash
-
 def test_sha256_of_the_whole_file(tmp_path: Path) -> None:
     path = tmp_path / "data"
     path.write_bytes(b"x" * 3_000_000)  # more than one read chunk
 
     assert file_sha256(path) == hashlib.sha256(b"x" * 3_000_000).hexdigest()
 
-
-# --- Size limits (lowered for the tests; real images that large would need too much memory)
 
 @pytest.fixture
 def small_limits(monkeypatch: pytest.MonkeyPatch) -> None:

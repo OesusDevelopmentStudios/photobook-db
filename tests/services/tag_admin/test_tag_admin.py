@@ -97,8 +97,6 @@ def problem_of(action: object) -> Problem:
     return raised.value
 
 
-# --- Renaming and merging
-
 def test_renames_a_tag_on_every_item(library: Library) -> None:
     images = [library.add_media(colour, ("sunset",)) for colour in ("red", "green")]
 
@@ -181,8 +179,6 @@ def test_the_servers_own_tags_are_not_renamed(library: Library, old_tag: str, ne
     assert [str(tag) for tag in library.images.get_media(image.id).tags] == before
 
 
-# --- Deleting
-
 def test_the_servers_own_tags_are_not_deleted(library: Library) -> None:
     image = library.add_media("red", ("sunset",))
 
@@ -212,8 +208,6 @@ def test_deleting_an_unknown_tag_is_not_found(library: Library) -> None:
     assert problem_of(lambda: library.delete("general:sunset")).status == 404
 
 
-# --- Restrictions and hidden filters follow
-
 def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> None:
     library.access.set_restricted_terms(library.restricted_user.id, ["rating:private", "character:*"])
     library.preferences.set_hidden_filters(library.restricted_user.id, ["rating:private|public", "beach"])
@@ -224,9 +218,7 @@ def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> No
     assert library.access.restricted_terms(library.restricted_user.id) == ["character:*", "rating:secret"]
     assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:secret|rating:public", "beach"]
     restricted_user_restrictions = library.access.restrictions_for(library.restricted_user)
-    assert not library.images.is_visible(
-        image.id, restricted_user_restrictions
-    )  # still hidden from the restricted_user
+    assert not library.images.is_visible(image.id, restricted_user_restrictions)
 
 
 def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -> None:
@@ -265,12 +257,12 @@ def test_restrictions_and_hidden_filters_lose_a_deleted_tag(library: Library) ->
 
     assert library.access.restricted_terms(library.restricted_user.id) == ["character:*"]
     assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:public"]
-    assert library.images.is_visible(image.id, library.access.restrictions_for(library.restricted_user))  # expected
+    assert library.images.is_visible(image.id, library.access.restrictions_for(library.restricted_user))
 
 
 def test_unknown_tag_leaves_the_lists_alone(library: Library) -> None:
     library.access.set_restricted_terms(library.restricted_user.id, ["general:nobody_has_it"])
 
-    problem_of(lambda: library.delete("general:nobody_has_it"))  # it does not exist
+    problem_of(lambda: library.delete("general:nobody_has_it"))
 
     assert library.access.restricted_terms(library.restricted_user.id) == ["general:nobody_has_it"]

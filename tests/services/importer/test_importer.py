@@ -36,8 +36,6 @@ NO_RESTRICTIONS = Restrictions([])
 
 
 class Library:
-    """The services the importer needs, and the folders they use."""
-
     def __init__(self, database: Database, tmp_path: Path) -> None:
         self.database = database
         self.library_dir = tmp_path / "library"
@@ -59,7 +57,6 @@ class Library:
         )
 
     def import_media(self, incoming: Path, metadata: UploadMetadata, user_id: int | None) -> MediaRecord:
-        """For a user without restrictions."""
         return self.importer.import_media(incoming, metadata, user_id, NO_RESTRICTIONS)
 
     def incoming_image(self, size: tuple[int, int] = (40, 30), taken: str | None = None, colour: str = "teal") -> Path:
@@ -100,8 +97,6 @@ def refused(action: object) -> Problem:
         action()  # type: ignore[operator]
     return raised.value
 
-
-# --- Imports that succeed
 
 def test_stores_the_item_where_its_tags_and_date_say(library: Library) -> None:
     incoming = library.incoming_image(taken="2024:07:14 18:30:05")
@@ -182,8 +177,6 @@ def test_taken_file_name_gets_a_number(library: Library) -> None:
     assert record.storage_path.endswith("_2.jpg")
 
 
-# --- Imports that are refused; nothing may be left behind
-
 def test_refuses_a_file_damaged_on_the_way(library: Library) -> None:
     metadata = UploadMetadata("a.jpg", client_sha256="0" * 64)
 
@@ -251,8 +244,6 @@ def test_removes_the_stored_file_when_recording_fails(library: Library, monkeypa
     library.assert_nothing_stored()
     assert [path.name for path in library.library_dir.iterdir()] == [".incoming"]  # empty folders removed too
 
-
-# --- Copies of files on the server, for folder imports
 
 def test_copy_leaves_the_source_alone(library: Library, tmp_path: Path) -> None:
     source = tmp_path / "beach.jpg"
@@ -340,8 +331,6 @@ def test_copy_of_a_file_that_is_not_an_image_is_refused(library: Library, tmp_pa
     assert source.exists()
     library.assert_nothing_stored()
 
-
-# --- Settings and housekeeping
 
 def test_upload_limits_have_defaults_and_can_be_changed(library: Library) -> None:
     assert library.importer.max_image_upload_bytes() == DEFAULT_MAX_IMAGE_UPLOAD_BYTES == 200 * 1024 * 1024

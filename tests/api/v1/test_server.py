@@ -46,7 +46,6 @@ def test_server_info_is_public_and_names_the_server(client: TestClient) -> None:
     }
 
 
-# Without FFmpeg the server knows no videos, and says so.
 def test_says_whether_it_takes_videos(client: TestClient) -> None:
     client.app.state.video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 

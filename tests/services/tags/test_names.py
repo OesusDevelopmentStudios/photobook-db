@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""One test per rule for tag and namespace names."""
-
 import pytest
 
 from photobook_db.services.tags import (
@@ -25,8 +23,6 @@ def invalid_tag_problem(name: str) -> Problem:
     assert raised.value.extra["tag"] == name  # the client learns which tag was wrong
     return raised.value
 
-
-# --- Normalising tag names
 
 def test_trims_leading_and_trailing_whitespace() -> None:
     assert normalized_tag_name("  summer \t") == "summer"
@@ -51,8 +47,6 @@ def test_treats_both_unicode_forms_of_a_letter_as_the_same() -> None:
 def test_joins_words_with_one_underscore() -> None:
     assert normalized_tag_name("on   the beach") == "on_the_beach"
 
-
-# --- Rejected tag names
 
 @pytest.mark.parametrize("name", ["a/b", "a\\b"])
 def test_rejects_path_separators(name: str) -> None:
@@ -92,8 +86,6 @@ def test_allows_one_hundred_characters_but_not_more() -> None:
     assert "at most 100 characters" in invalid_tag_problem("x" * 101).detail
 
 
-# --- Splitting "namespace:name"
-
 def test_splits_at_an_existing_namespace() -> None:
     assert split_tag("author:sample_artist", NAMESPACES) == ("author", "sample_artist")
 
@@ -117,8 +109,6 @@ def test_namespace_prefix_is_case_insensitive() -> None:
 def test_tag_is_written_with_its_namespace() -> None:
     assert str(TagName("general", "summer")) == "general:summer"
 
-
-# --- Namespace names
 
 def test_namespace_name_is_lowercased() -> None:
     assert normalized_namespace_name(" Weather ") == "weather"

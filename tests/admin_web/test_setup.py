@@ -53,7 +53,7 @@ def test_wrong_code_shows_the_form_again(client: TestClient, auth: AuthService) 
 
     assert response.status_code == 403
     assert "Wrong setup code" in response.text
-    assert 'value="admin_user"' in response.text  # the username is kept, the password and code are not
+    assert 'value="admin_user"' in response.text
     assert auth.is_setup_required()
 
 

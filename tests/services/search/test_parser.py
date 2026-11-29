@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Each example of the query language is a test, and so is each kind of error."""
-
 from datetime import date
 
 import pytest
@@ -32,8 +30,6 @@ def query(*terms: Node) -> All:
 def parsed(text: str) -> All:
     return parse_query(text, NAMESPACES)
 
-
-# --- The examples of the query language
 
 @pytest.mark.parametrize(
     ("text", "expected"),
@@ -88,8 +84,6 @@ def test_examples(text: str, expected: All) -> None:
     assert parsed(text) == expected
 
 
-# --- Further rules
-
 def test_empty_query_finds_every_item() -> None:
     assert parsed("   ") == All(())
 
@@ -131,8 +125,6 @@ def test_minus_at_the_start_of_a_term_negates_all_of_it() -> None:
 def test_dates(text: str, first: date, last: date) -> None:
     assert parsed(text) == query(DateMatch(first, last))
 
-
-# --- Errors: what was expected, and where
 
 @pytest.mark.parametrize(
     ("text", "position", "detail"),

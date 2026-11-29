@@ -96,8 +96,6 @@ def crash(*_arguments: object) -> None:
     raise SimulatedCrash
 
 
-# --- Moves that go well
-
 def test_moves_the_file_and_records_the_new_path(
     storage: StorageService, database: Database, library_dir: Path, media_id: int
 ) -> None:
@@ -152,8 +150,6 @@ def test_copies_across_filesystems(
     assert stored_path(database, media_id) == str(NEW_PATH)
 
 
-# --- Moves that fail
-
 def test_never_overwrites_a_file(
     storage: StorageService, database: Database, library_dir: Path, media_id: int
 ) -> None:
@@ -187,8 +183,6 @@ def test_paths_cannot_leave_the_library(storage: StorageService, path: str) -> N
         storage.absolute_path(path)
 
 
-# --- A crash between the steps
-
 def test_crash_before_the_file_moved(
     storage: StorageService, database: Database, library_dir: Path, media_id: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -210,7 +204,7 @@ def test_crash_after_the_file_moved(
     monkeypatch.setattr(storage, "_finish_move", crash)
     with pytest.raises(SimulatedCrash):
         storage.move_media_file(media_id, NEW_PATH)
-    assert stored_path(database, media_id) == str(OLD_PATH)  # the database still points to the old place
+    assert stored_path(database, media_id) == str(OLD_PATH)
 
     assert restart_and_replay(database, library_dir) == 1
 

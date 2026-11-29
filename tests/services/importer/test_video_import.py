@@ -113,7 +113,6 @@ def test_a_silent_long_video(library: Library) -> None:
     assert record.audio_codec is None
 
 
-# A video FFmpeg can read but not decode would be a black tile and a player error: it stays out.
 def test_refuses_a_video_over_the_video_limit(library: Library) -> None:
     incoming = incoming_video(library, *picture(), "-c:v", "mpeg4")
     limit = incoming.stat().st_size - 1
@@ -135,6 +134,7 @@ def test_a_video_may_be_larger_than_the_image_limit(library: Library) -> None:
     assert record.media_kind == "video"
 
 
+# A video FFmpeg can read but not decode would be a black tile and a player error: it stays out.
 def test_refuses_a_video_without_a_decodable_picture(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
     incoming = incoming_video(library, *picture(), "-c:v", "mpeg4")
     monkeypatch.setattr(library.video_probe, "frame", lambda *_arguments: None)

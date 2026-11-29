@@ -76,4 +76,4 @@ def test_refuses_what_is_not_one_valid_term(
 
     assert error["field"] == field
     assert error["message"].startswith(message)
-    assert preferences.hidden_filters(user_ids[0]) == []  # nothing stored
+    assert preferences.hidden_filters(user_ids[0]) == []

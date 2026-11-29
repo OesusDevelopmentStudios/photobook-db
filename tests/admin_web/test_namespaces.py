@@ -5,6 +5,7 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import select
 
 from photobook_db.db.models import Namespace, Tag
@@ -19,7 +20,7 @@ def tags(admin_browser: TestClient) -> TagsService:
     return admin_browser.app.state.tags
 
 
-def post(browser: TestClient, path: str, **fields: str):  # -> Response
+def post(browser: TestClient, path: str, **fields: str) -> Response:
     form = {"csrf_token": csrf_token_in(browser.get("/admin/namespaces").text)} | fields
     return browser.post(path, data=form, follow_redirects=False)
 
@@ -37,8 +38,6 @@ def test_needs_a_login(client: TestClient) -> None:
     assert client.get("/admin/namespaces", follow_redirects=False).status_code == 303
 
 
-# --- The list
-
 def test_lists_the_namespaces_and_which_can_be_removed(admin_browser: TestClient, tags: TagsService) -> None:
     tags.create_namespace("weather", single_value=True)
     tags.create_namespace("species", single_value=False)
@@ -53,8 +52,6 @@ def test_lists_the_namespaces_and_which_can_be_removed(admin_browser: TestClient
     assert 'title="The path template uses this namespace. Change the template first."' in page
     assert '<a href="/admin/namespaces" aria-current="page">Namespaces</a>' in page
 
-
-# --- New namespaces
 
 @pytest.mark.parametrize("ticked, single_value", [({"single_value": "true"}, True), ({}, False)])
 def test_creates_a_namespace(
@@ -87,11 +84,9 @@ def test_namespace_that_cannot_be_created_shows_why(
 
     assert response.status_code == status
     assert message in response.text
-    assert f'value="{name}"' in response.text and " checked>" in response.text  # the form keeps what was entered
+    assert f'value="{name}"' in response.text and " checked>" in response.text
     assert tags.list_namespaces() == before
 
-
-# --- Removing
 
 def test_removes_an_unused_namespace(admin_browser: TestClient, tags: TagsService) -> None:
     tags.create_namespace("weather", single_value=True)
@@ -126,8 +121,6 @@ def test_a_builtin_namespace_is_not_offered_for_removal(admin_browser: TestClien
     assert response.status_code == 409
     assert "Built-in namespaces cannot be deleted." in response.text
 
-
-# --- One namespace's page with its tags
 
 def add_tags(admin_browser: TestClient, namespace_name: str, names: list[str]) -> None:
     """Tags no image has, straight into the database."""
@@ -202,7 +195,7 @@ def test_says_why_a_tag_cannot_be_added(admin_browser: TestClient, tag_name: str
 
     assert response.status_code == status
     assert message in response.text
-    assert f'value="{tag_name}"' in response.text  # kept, to correct
+    assert f'value="{tag_name}"' in response.text
 
 
 def test_the_meta_namespace_takes_no_new_tags(admin_browser: TestClient) -> None:
@@ -217,8 +210,6 @@ def test_the_meta_namespace_takes_no_new_tags(admin_browser: TestClient) -> None
 def test_unknown_namespace_or_page_is_not_found(admin_browser: TestClient, path: str) -> None:
     assert admin_browser.get(path).status_code == 404
 
-
-# --- Fixed values: the rating page
 
 def test_the_rating_page_lists_its_values(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/namespaces/rating/tags").text

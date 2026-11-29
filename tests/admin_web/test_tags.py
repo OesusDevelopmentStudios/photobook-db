@@ -7,6 +7,7 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from PIL import Image
 
 from photobook_db.services.auth import Role
@@ -37,7 +38,7 @@ def library(admin_browser: TestClient) -> None:
         assert response.status_code == 201
 
 
-def post(browser: TestClient, path: str, **fields: str):  # -> Response
+def post(browser: TestClient, path: str, **fields: str) -> Response:
     form = {"csrf_token": csrf_token_in(browser.get("/admin/namespaces").text)} | fields
     return browser.post(path, data=form, follow_redirects=False)
 
@@ -51,8 +52,6 @@ def rows(page: str) -> dict[str, str]:
 def test_needs_a_login(client: TestClient) -> None:
     assert client.get("/admin/namespaces/general/tags/summer/delete", follow_redirects=False).status_code == 303
 
-
-# --- Each row's buttons
 
 def test_each_tag_shows_how_many_have_it(admin_browser: TestClient, library: None) -> None:
     page = admin_browser.get("/admin/namespaces/author/tags").text
@@ -90,8 +89,6 @@ def test_tags_the_server_sets_have_no_buttons(admin_browser: TestClient, library
     assert response.status_code == 422
     assert "The server sets the meta tags from the files" in response.text
 
-
-# --- Renaming
 
 def test_renames_a_tag(admin_browser: TestClient, tags: TagsService, library: None) -> None:
     response = post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="Summer Holiday")
@@ -159,8 +156,6 @@ def test_a_refused_rename_keeps_its_row_open_with_what_was_typed(
     assert tags.media_count(TagName("general", "summer")) == 3
 
 
-# --- Deleting
-
 def test_deletes_a_tag_after_asking(admin_browser: TestClient, tags: TagsService, library: None) -> None:
     question = admin_browser.get("/admin/namespaces/general/tags/summer/delete").text
     assert "The tag is taken off 3 photos and videos" in question
@@ -188,8 +183,6 @@ def test_deleting_an_unknown_tag_is_a_404_page(admin_browser: TestClient, method
     assert response.status_code == 404
     assert "This tag does not exist" in response.text
 
-
-# --- The Tags page's old addresses
 
 @pytest.mark.parametrize(
     ("old_path", "new_path"),

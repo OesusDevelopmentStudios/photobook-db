@@ -84,8 +84,6 @@ def visible(database: Database, user_restrictions: Restrictions) -> set[str]:
         return set(session.scalars(select(Media.original_filename).where(user_restrictions.visible_media_filter())))
 
 
-# --- Storing restrictions
-
 def test_no_restrictions_until_set(access: AccessService, users: dict[str, UserInfo]) -> None:
     assert access.restricted_terms(users["restricted_user"].id) == []
     assert not access.restrictions_for(users["restricted_user"]).active
@@ -131,8 +129,6 @@ def test_restrictions_go_with_the_user(access: AccessService, users: dict[str, U
     assert access.restricted_terms(users["restricted_user"].id) == []
 
 
-# --- Which images a restricted user sees
-
 @pytest.mark.parametrize(
     ("terms", "hidden"),
     [
@@ -154,8 +150,6 @@ def test_unrestricted_user_sees_everything(
 ) -> None:
     assert visible(library, access.restrictions_for(users["restricted_user"])) == set(LIBRARY)
 
-
-# --- Which tags a restricted user may use
 
 def test_refuses_tags_that_would_restrict_the_item(access: AccessService, users: dict[str, UserInfo]) -> None:
     user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:draft,photo"])

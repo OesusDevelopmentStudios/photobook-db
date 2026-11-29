@@ -161,8 +161,6 @@ def test_me_lists_no_restricted_tags_for_admins(client: TestClient, auth: AuthSe
     assert response.json()["restricted_tags"] == []
 
 
-# --- Changing your own password
-
 NEW_PASSWORD = "a brand new password"
 
 
@@ -180,8 +178,8 @@ def test_user_changes_their_own_password(client: TestClient, auth: AuthService) 
 
     assert response.status_code == 200
     assert response.json()["username"] == "restricted_user"
-    assert client.get("/api/v1/auth/me", headers=bearer(laptop)).status_code == 200  # still logged in here
-    assert client.get("/api/v1/auth/me", headers=bearer(phone)).status_code == 401  # logged out elsewhere
+    assert client.get("/api/v1/auth/me", headers=bearer(laptop)).status_code == 200
+    assert client.get("/api/v1/auth/me", headers=bearer(phone)).status_code == 401
     login = {"username": "restricted_user", "password": NEW_PASSWORD, "device_name": "tablet"}
     assert client.post("/api/v1/auth/tokens", json=login).status_code == 201
 

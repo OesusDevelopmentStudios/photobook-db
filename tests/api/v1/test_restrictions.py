@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from PIL import Image
 from sqlalchemy import update
 
@@ -38,7 +39,7 @@ def jpeg(colour: str) -> bytes:
     return buffer.getvalue()
 
 
-def upload(client: TestClient, headers: dict[str, str], content: bytes, tags: list[str]):  # -> httpx Response
+def upload(client: TestClient, headers: dict[str, str], content: bytes, tags: list[str]) -> Response:
     metadata = json.dumps({"original_filename": "a.jpg", "tags": tags})
     files = {"file": ("a.jpg", content)}
     return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata})
@@ -70,8 +71,6 @@ def found(client: TestClient, headers: dict[str, str], params: dict[str, object]
 def tags_of(client: TestClient, setup: Setup, media_id: int) -> list[str]:
     return client.get(f"/api/v1/media/{media_id}", headers=setup.admin).json()["tags"]
 
-
-# --- Seeing and finding
 
 @pytest.mark.parametrize(
     "params",
@@ -111,15 +110,13 @@ def test_lifting_a_restriction_applies_at_once(client: TestClient, setup: Setup)
     assert setup.private_id in found(client, setup.restricted_user, {"include_hidden": True})[0]
 
 
-# --- Uploading and tagging
-
 def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setup, config: Config) -> None:
     response = upload(client, setup.restricted_user, jpeg("blue"), ["rating:private"])
 
     assert response.status_code == 403
     assert (response.json()["code"], response.json()["tags"]) == ("tag_restricted", ["rating:private"])
     assert os.listdir(config.library_dir / ".incoming") == []
-    assert len(found(client, setup.admin, {})[0]) == 2  # nothing was stored
+    assert len(found(client, setup.admin, {})[0]) == 2  # only the two of the setup
 
 
 def test_duplicate_of_a_restricted_item_does_not_say_which(client: TestClient, setup: Setup) -> None:
@@ -156,8 +153,6 @@ def test_bulk_change_with_a_restricted_item_changes_nothing(client: TestClient, 
     assert response.status_code == 404
     assert "album:trip" not in tags_of(client, setup, setup.safe_id)
 
-
-# --- Every image endpoint, as a restricted user against a restricted image
 
 def expect_not_found(method: str, path: str) -> Callable[[TestClient, Setup], None]:
     def check(client: TestClient, setup: Setup) -> None:

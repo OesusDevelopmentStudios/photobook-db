@@ -35,8 +35,6 @@ def test_refuses_tags_only_the_server_sets(tags: TagsService) -> None:
     assert (problem.status, problem.code, problem.extra["tags"]) == (422, "tag_read_only", ["meta:hi_res"])
 
 
-# --- Namespaces
-
 def test_lists_the_builtin_namespaces(tags: TagsService) -> None:
     namespaces = {namespace.name: namespace for namespace in tags.list_namespaces()}
 
@@ -113,8 +111,6 @@ def test_unknown_namespace_is_not_found(tags: TagsService) -> None:
     assert raised_problem(lambda: tags.delete_namespace("weather")).status == 404
 
 
-# --- Parsing tags
-
 def test_parses_and_normalises_a_tag(tags: TagsService) -> None:
     assert tags.parse_tag("Author:Sample Artist") == TagName("author", "sample_artist")
 
@@ -126,8 +122,6 @@ def test_new_namespace_becomes_a_tag_prefix(tags: TagsService) -> None:
 
     assert tags.parse_tag("weather:sunny") == TagName("weather", "sunny")
 
-
-# --- Resolving the tags given for an image
 
 def test_resolve_keeps_each_tag_once_in_the_given_order(tags: TagsService) -> None:
     resolved = tags.resolve_tags(["summer", "Beach", "general:summer"])
@@ -146,8 +140,6 @@ def test_resolve_keeps_every_tag_of_a_multi_value_namespace(tags: TagsService) -
 
     assert [str(tag) for tag in resolved] == ["author:first_artist", "author:second_artist"]
 
-
-# --- Ratings
 
 def test_ratings_are_public_and_private_by_default(tags: TagsService) -> None:
     assert tags.fixed_values()["rating"] == ["public", "private"]
@@ -171,8 +163,6 @@ def test_a_new_rating_is_a_value_an_admin_adds(tags: TagsService) -> None:
         "public", "private", "secret"
     )
 
-
-# --- Image counts of given tags
 
 def test_counts_media_of_given_tags_in_their_order(tags: TagsService, database: Database) -> None:
     add_tag(database, "general", "beach")

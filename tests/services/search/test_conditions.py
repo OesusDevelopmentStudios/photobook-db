@@ -89,8 +89,6 @@ def found(database: Database, query: str, hidden_filters: list[str] | None = Non
         return {file_name.removesuffix(".jpg") for file_name in file_names}
 
 
-# --- Searching
-
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
@@ -116,8 +114,6 @@ def found(database: Database, query: str, hidden_filters: list[str] | None = Non
 def test_finds_the_matching_media(library: Database, query: str, expected: set[str]) -> None:
     assert found(library, query) == expected
 
-
-# --- Hidden-by-default filters
 
 def effective_query(query: str, hidden_filters: list[str]) -> str:
     return apply_hidden_filters(query, parse_query(query, NAMESPACES), hidden_filters, NAMESPACES).effective_query
@@ -161,8 +157,6 @@ def test_lists_the_tags_a_query_mentions() -> None:
         TagMatch("album", "a", any_name_starting=True),
     ]
 
-
-# --- The same meaning without the database
 
 @pytest.mark.parametrize(
     "query",

@@ -210,8 +210,6 @@ def test_without_stored_ratings_the_defaults_become_tags(database_path: Path) ->
     assert tag_names(database_path, "rating") == ["public", "private"]
 
 
-# --- From 0.1.0 (0001) to 0.2.0 (0002_release_0_2_0) and back
-
 RELEASE_0_1_0 = "0001"
 RELEASE_0_2_0 = "0002_release_0_2_0"
 

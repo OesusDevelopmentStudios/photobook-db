@@ -100,7 +100,7 @@ def test_gives_a_jpeg_without_exif_its_first() -> None:
     assert read_orientation(original) == 1
 
     changed = with_orientation(original, 3)
-    changed_again = with_orientation(changed, 5)  # now in place, in the new segment
+    changed_again = with_orientation(changed, 5)  # changed in place, in the segment the first call added
 
     assert read_orientation(changed) == 3
     assert exif_of(changed_again)[ORIENTATION_TAG] == 5
@@ -131,7 +131,7 @@ def test_refuses_other_formats() -> None:
 def test_refuses_damaged_exif() -> None:
     damaged = encoded("JPEG", {ORIENTATION_TAG: 1})
     start = damaged.index(b"Exif\x00\x00") + 6
-    damaged = damaged[:start] + b"XX" + damaged[start + 2:]  # no TIFF byte order any more
+    damaged = damaged[:start] + b"XX" + damaged[start + 2:]  # not a TIFF byte order (II or MM)
 
     with pytest.raises(ValueError):
         with_orientation(damaged, 6)

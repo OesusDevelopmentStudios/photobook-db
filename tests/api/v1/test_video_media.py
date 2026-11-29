@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from PIL import Image
 from sqlalchemy import update
 
@@ -113,7 +114,7 @@ def test_a_video_has_its_details(client: TestClient, headers: dict[str, str], co
     }
 
 
-# An image's object only gains its kind: a client from before videos sees nothing else new.
+# An image's object only gains its kind, so a client that knows no videos sees nothing else new.
 def test_only_a_video_links_to_a_storyboard(
     client: TestClient, headers: dict[str, str], coast: dict[str, int]
 ) -> None:
@@ -143,8 +144,6 @@ def test_a_server_without_ffmpeg_has_no_storyboards(
 
     assert (response.status_code, response.json()["code"]) == (503, "storyboard_unavailable")
 
-
-# --- Stream URLs, for a player that cannot send the token
 
 def stream_url(client: TestClient, headers: dict[str, str], media_id: int) -> str:
     response = client.post(f"/api/v1/media/{media_id}/stream", headers=headers)
@@ -197,7 +196,7 @@ def test_a_stream_url_ends_with_its_login(client: TestClient, headers: dict[str,
     url = stream_url(client, headers, coast["video"])
     token_id = parse_qs(urlsplit(url).query)["t"][0]
 
-    assert client.delete(f"/api/v1/auth/tokens/{token_id}", headers=headers).status_code == 204  # logged out
+    assert client.delete(f"/api/v1/auth/tokens/{token_id}", headers=headers).status_code == 204
 
     assert client.get(url).status_code == 401
 
@@ -228,8 +227,6 @@ def test_an_image_has_no_video_fields(client: TestClient, headers: dict[str, str
     assert "video" not in photo
 
 
-# --- Uploading videos
-
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg is not installed")
 
 
@@ -243,7 +240,7 @@ def video_bytes(tmp_path: Path) -> bytes:
     return path.read_bytes()
 
 
-def upload_video(client: TestClient, headers: dict[str, str], content: bytes):  # -> httpx Response
+def upload_video(client: TestClient, headers: dict[str, str], content: bytes) -> Response:
     return client.post(
         "/api/v1/media",
         headers=headers,
