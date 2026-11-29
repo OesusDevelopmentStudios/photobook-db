@@ -8,6 +8,9 @@
 #   systemctl --user enable --now photobook-db
 #
 # To start it at boot without logging in: loginctl enable-linger $USER
+#
+# Videos need ffmpeg and ffprobe on the PATH when the server starts, with H.264 and HEVC decoders: see
+# docs/remote-server.md.
 
 [Unit]
 Description=photobook-db photo and video library server

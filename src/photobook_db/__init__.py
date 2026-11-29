@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""photobook-db: image library server for Photobook."""
+"""photobook-db: photo and video library server for Photobook."""
 
 from importlib.metadata import version
 

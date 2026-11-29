@@ -2,7 +2,7 @@
 
 This guide sets up photobook-db on the computer where you use the photobook desktop app, step by step. The
 server then runs in the background as a service of your user, never as root. For a server on a NAS or a
-Raspberry Pi, see [Install](../README.md#install) in the README instead.
+Raspberry Pi, see [A server on another computer](remote-server.md) instead.
 
 With the server on the same computer, the desktop app can also show a photo's or video's file in its folder
 ("Open Containing Folder").

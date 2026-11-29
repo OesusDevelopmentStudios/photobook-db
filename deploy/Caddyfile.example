@@ -11,6 +11,10 @@
 #    - pipx install: nothing to change. It listens on 127.0.0.1 and trusts 127.0.0.1 by default.
 # 2. Use one of the two sites below: copy it to /etc/caddy/Caddyfile, put in your name and reload Caddy:
 #    sudo systemctl reload caddy
+#
+# The desktop app plays a video through a signed link, which plays that video for anyone who has it until it
+# expires (12 hours) or its login ends. With a log directive, Caddy writes these links to its access log: keep
+# such a log private, or leave it off, as here.
 
 # A name on the internet, e.g. a dynamic-DNS name for your home connection, with ports 80 and 443 forwarded to
 # this computer. Caddy gets a free certificate from Let's Encrypt.

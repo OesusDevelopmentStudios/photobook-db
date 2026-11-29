@@ -3,7 +3,7 @@
 Readability comes first. The code should be easy to understand and maintain for someone who has
 never seen it before.
 
-## Building and runnin the server
+## Building and running the server
 
 Set up a virtual environment in the repository and install the project with its development tools:
 
@@ -14,7 +14,8 @@ pip install -e '.[dev]'
 ```
 
 FFmpeg (`ffmpeg` and `ffprobe` on `PATH`) is optional: with it the server takes videos, and the video tests run;
-without it they are skipped.
+without it they are skipped. The tests make their videos with codecs every FFmpeg has. Some videos need H.264
+and HEVC decoders (see [docs/remote-server.md](docs/remote-server.md#1-install-ffmpeg)).
 
 Run the server (in the virtual environment):
 
@@ -23,7 +24,7 @@ photobook-db serve
 curl http://127.0.0.1:8737/api/v1/server/info
 ```
 
-## Avialble settings
+## Available settings
 
 These environment variables are read when the server starts.
 
@@ -35,7 +36,7 @@ These environment variables are read when the server starts.
 | `PHOTOBOOK_LIBRARY_DIR` | `~/Pictures/photobook-library` | Folder for the photos and videos, arranged by their tags. Created if missing |
 | `PHOTOBOOK_IMPORT_DIR` | not set | Folder that admins can import from with an import job, e.g. a NAS share. Unset: no folder imports |
 | `PHOTOBOOK_TRUSTED_PROXIES` | `127.0.0.1` | Addresses (or networks, comma-separated, or `*`) of a reverse proxy whose `X-Forwarded-*` headers are believed. See [deploy/Caddyfile.example](deploy/Caddyfile.example) |
-| `PHOTOBOOK_HOST_MACHINE_ID_FILE` | `/etc/machine-id` | The machine ID of the computer the server runs on. A desktop app that proves it runs there gets the library folder's path, to open an image's folder in the file manager. The container image reads `/run/host/machine-id`: mount the host's `/etc/machine-id` there, read-only, as [deploy/photobook-db.container](deploy/photobook-db.container) does |
+| `PHOTOBOOK_HOST_MACHINE_ID_FILE` | `/etc/machine-id` | The machine ID of the computer the server runs on. A desktop app that proves it runs there gets the library folder's path, to open a photo's or video's folder in the file manager. The container image reads `/run/host/machine-id`: mount the host's `/etc/machine-id` there, read-only, as [deploy/photobook-db.container](deploy/photobook-db.container) does |
 | `PHOTOBOOK_HOST_LIBRARY_DIR` | `PHOTOBOOK_LIBRARY_DIR` | The library folder as programs on that computer see it; in a container, the host folder mounted at `/library` |
 
 ## API documentation
