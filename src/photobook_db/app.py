@@ -14,20 +14,18 @@ from photobook_db.api import v1
 from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, open_database
 from photobook_db.services.access import AccessService
-from photobook_db.services.auth import AuthService
+from photobook_db.services.auth import AuthService, StreamService
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
-from photobook_db.services.rotation import RotationService
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.server_settings import ServerSettings
-from photobook_db.services.media import MediaService
+from photobook_db.services.media import MediaService, RotationService
 from photobook_db.services.jobs import FolderImport, JobKind, JobsService, MetaTagging, Relayout
 from photobook_db.services.importer import ImporterService
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
-from photobook_db.services.stream import StreamService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
 from photobook_db.utils.access_log import hide_signatures_in_access_log

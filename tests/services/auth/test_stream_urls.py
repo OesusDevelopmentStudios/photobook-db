@@ -9,7 +9,7 @@ import pytest
 
 from photobook_db.db import Database
 from photobook_db.services.settings import SettingsService
-from photobook_db.services.stream import SIGNING_KEY_SETTING, StreamService
+from photobook_db.services.auth import SIGNING_KEY_SETTING, StreamService
 from photobook_db.utils.problems import Problem
 
 NOW = datetime(2026, 11, 27, 12, 0)  # UTC without a time zone, as the server's clock gives it

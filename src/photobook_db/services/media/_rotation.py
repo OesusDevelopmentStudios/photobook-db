@@ -6,9 +6,9 @@ import io
 from PIL import Image
 
 from photobook_db.services.access import Restrictions
-from photobook_db.services.media import MediaRecord, MediaService
-from photobook_db.services.storage import StorageService
+from photobook_db.services.media._service import MediaRecord, MediaService
 from photobook_db.services.previews import PreviewsService
+from photobook_db.services.storage import StorageService
 from photobook_db.utils import image_limits  # noqa: F401  (allows the large JPEGs the importer accepts)
 from photobook_db.utils.exif_orientation import read_orientation, turned_orientation, with_orientation
 from photobook_db.utils.problems import Problem

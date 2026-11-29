@@ -9,19 +9,17 @@ from fastapi import Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from photobook_db.services.access import AccessService, Restrictions
-from photobook_db.services.auth import Authentication, AuthService, Role, not_authenticated
-from photobook_db.services.media import MediaService
+from photobook_db.services.auth import AuthService, Authentication, Role, StreamService, not_authenticated
+from photobook_db.services.media import MediaService, RotationService
 from photobook_db.services.importer import ImporterService
 from photobook_db.services.jobs import FolderImport, JobsService
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
-from photobook_db.services.rotation import RotationService
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.server_settings import ServerSettings
 from photobook_db.services.storage import StorageService
-from photobook_db.services.stream import StreamService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
 from photobook_db.utils.problems import Problem

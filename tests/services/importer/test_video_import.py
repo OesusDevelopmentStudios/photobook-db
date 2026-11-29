@@ -13,8 +13,8 @@ from PIL import Image
 
 from photobook_db.db import Database
 from photobook_db.services.importer import UploadMetadata
+from photobook_db.services.media import RotationService
 from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.rotation import RotationService
 from photobook_db.utils.problems import Problem
 
 from .test_importer import IMPORT_TIME, NO_RESTRICTIONS, Library, refused
