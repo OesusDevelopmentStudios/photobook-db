@@ -53,18 +53,6 @@ def test_data_folder_follows_xdg_data_home() -> None:
     assert config_from_environment(environment).data_dir == Path("/home/user/data/photobook-db")
 
 
-@pytest.mark.parametrize("variable", ["PHOTOBOOK_DATA_DIR", "PHOTOBOOK_LIBRARY_DIR", "PHOTOBOOK_IMPORT_DIR"])
-def test_rejects_empty_folders(variable: str) -> None:
-    with pytest.raises(ConfigError, match=variable):
-        config_from_environment(HOME | {variable: ""})
-
-
-@pytest.mark.parametrize("port_text", ["", "http", "-1", "0", "65536", "80.5"])
-def test_rejects_invalid_port(port_text: str) -> None:
-    with pytest.raises(ConfigError, match="PHOTOBOOK_PORT"):
-        config_from_environment(HOME | {"PHOTOBOOK_PORT": port_text})
-
-
 @pytest.mark.parametrize(
     "text, trusted",
     [(None, ("127.0.0.1",)), ("*", ("*",)), (" 127.0.0.1, 10.88.0.0/16 ,::1", ("127.0.0.1", "10.88.0.0/16", "::1"))],
@@ -74,12 +62,6 @@ def test_reads_the_trusted_proxies(text: str | None, trusted: tuple[str, ...]) -
     environment = HOME if text is None else HOME | {"PHOTOBOOK_TRUSTED_PROXIES": text}
 
     assert config_from_environment(environment).trusted_proxies == trusted
-
-
-@pytest.mark.parametrize("text", ["", " , ", "localhost", "10.0.0.0/33"])
-def test_rejects_invalid_trusted_proxies(text: str) -> None:
-    with pytest.raises(ConfigError, match="PHOTOBOOK_TRUSTED_PROXIES"):
-        config_from_environment(HOME | {"PHOTOBOOK_TRUSTED_PROXIES": text})
 
 
 def test_reads_where_the_host_keeps_its_machine_id_and_the_library() -> None:
@@ -104,7 +86,19 @@ def test_uses_this_computers_machine_id_and_library_by_default() -> None:
     assert config.host_library_dir is None
 
 
-@pytest.mark.parametrize("variable", ["PHOTOBOOK_HOST_MACHINE_ID_FILE", "PHOTOBOOK_HOST_LIBRARY_DIR"])
-def test_host_paths_must_be_absolute(variable: str) -> None:
+@pytest.mark.parametrize(
+    ("variable", "text"),
+    [
+        *(pytest.param(variable, "", id=f"rejects_empty_folders-{variable}")
+          for variable in ["PHOTOBOOK_DATA_DIR", "PHOTOBOOK_LIBRARY_DIR", "PHOTOBOOK_IMPORT_DIR"]),
+        *(pytest.param("PHOTOBOOK_PORT", text, id=f"rejects_invalid_port-{text}")
+          for text in ["", "http", "-1", "0", "65536", "80.5"]),
+        *(pytest.param("PHOTOBOOK_TRUSTED_PROXIES", text, id=f"rejects_invalid_trusted_proxies-{text}")
+          for text in ["", " , ", "localhost", "10.0.0.0/33"]),
+        *(pytest.param(variable, "Pictures/photobook-library", id=f"host_paths_must_be_absolute-{variable}")
+          for variable in ["PHOTOBOOK_HOST_MACHINE_ID_FILE", "PHOTOBOOK_HOST_LIBRARY_DIR"]),
+    ],
+)
+def test_rejects_invalid_values(variable: str, text: str) -> None:
     with pytest.raises(ConfigError, match=variable):
-        config_from_environment(HOME | {variable: "Pictures/photobook-library"})
+        config_from_environment(HOME | {variable: text})

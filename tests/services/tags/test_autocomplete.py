@@ -63,10 +63,6 @@ def tags(database: Database) -> TagsService:
     return TagsService(database, lambda: frozenset({"category", "author"}))
 
 
-def suggestions(tags: TagsService, prefix: str = "", namespace: str | None = None, limit: int = 20) -> list[str]:
-    return [str(match.tag) for match in tags.tag_page(prefix, namespace, limit).items]
-
-
 def test_most_used_tags_come_first(tags: TagsService) -> None:
     matches = tags.tag_page().items
 
@@ -84,40 +80,31 @@ def test_tags_without_media_come_last(tags: TagsService) -> None:
     assert "character:nobody_yet" in [str(match.tag) for match in found if match.media_count == 0]
 
 
-def test_equally_used_tags_are_in_alphabetical_order(tags: TagsService) -> None:
-    assert suggestions(tags, "general:")[1:] == ["general:a_b", "general:axb", "general:on_the_beach"]
-
-
-def test_prefix_with_namespace_searches_that_namespace(tags: TagsService) -> None:
-    assert suggestions(tags, "author:sam") == ["author:sample_artist", "author:sam_winchester"]
-
-
-def test_prefix_without_namespace_searches_all_namespaces(tags: TagsService) -> None:
-    assert suggestions(tags, "sam") == ["author:sample_artist", "general:samurai", "author:sam_winchester"]
-
-
-def test_typed_text_is_normalised_like_a_tag(tags: TagsService) -> None:
-    assert suggestions(tags, "  On The Be") == ["general:on_the_beach"]
-
-
-def test_underscore_is_not_a_wildcard(tags: TagsService) -> None:
-    assert suggestions(tags, "a_") == ["general:a_b"]
-
-
-def test_namespace_filter(tags: TagsService) -> None:
-    assert suggestions(tags, namespace="Author") == ["author:sample_artist", "author:sam_winchester"]
-
-
-def test_contradicting_namespaces_find_nothing(tags: TagsService) -> None:
-    assert suggestions(tags, "author:sam", namespace="general") == []
-
-
-def test_unknown_namespace_finds_nothing(tags: TagsService) -> None:
-    assert suggestions(tags, namespace="weather") == []
-
-
-def test_limit(tags: TagsService) -> None:
-    assert suggestions(tags, limit=1) == ["author:sample_artist"]
+@pytest.mark.parametrize(
+    ("prefix", "namespace", "limit", "expected"),
+    [
+        pytest.param(
+            "general:", None, 20, ["general:samurai", "general:a_b", "general:axb", "general:on_the_beach"],
+            id="equally_used_tags_are_in_alphabetical_order",
+        ),
+        pytest.param(
+            "author:sam", None, 20, ["author:sample_artist", "author:sam_winchester"],
+            id="prefix_with_namespace_searches_that_namespace",
+        ),
+        pytest.param(
+            "sam", None, 20, ["author:sample_artist", "general:samurai", "author:sam_winchester"],
+            id="prefix_without_namespace_searches_all_namespaces",
+        ),
+        pytest.param("  On The Be", None, 20, ["general:on_the_beach"], id="typed_text_is_normalised_like_a_tag"),
+        pytest.param("a_", None, 20, ["general:a_b"], id="underscore_is_not_a_wildcard"),
+        pytest.param("", "Author", 20, ["author:sample_artist", "author:sam_winchester"], id="namespace_filter"),
+        pytest.param("author:sam", "general", 20, [], id="contradicting_namespaces_find_nothing"),
+        pytest.param("", "weather", 20, [], id="unknown_namespace_finds_nothing"),
+        pytest.param("", None, 1, ["author:sample_artist"], id="limit"),
+    ],
+)
+def test_suggestions(tags: TagsService, prefix: str, namespace: str | None, limit: int, expected: list[str]) -> None:
+    assert [str(match.tag) for match in tags.tag_page(prefix, namespace, limit).items] == expected
 
 
 @pytest.mark.parametrize(

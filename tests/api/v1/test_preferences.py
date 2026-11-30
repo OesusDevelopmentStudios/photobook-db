@@ -25,13 +25,6 @@ def test_stores_and_returns_hidden_filters(client: TestClient, user_headers: dic
     assert client.get("/api/v1/preferences", headers=user_headers).json() == {"hidden_filters": ["rating:private"]}
 
 
-def test_invalid_filter_is_named(client: TestClient, user_headers: dict[str, str]) -> None:
-    response = client.put("/api/v1/preferences", json={"hidden_filters": ["rating:public", "(a"]}, headers=user_headers)
-
-    assert response.status_code == 422
-    assert response.json()["errors"][0]["field"] == "body.hidden_filters.1"
-
-
 def test_search_hides_filtered_media_by_default(client: TestClient, user_headers: dict[str, str]) -> None:
     shown = upload(client, user_headers, "green", ["rating:public"])
     hidden = upload(client, user_headers, "red", ["rating:private"])

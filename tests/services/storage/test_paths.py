@@ -40,14 +40,30 @@ def test_default_template_uses_category_and_author() -> None:
     assert template(DEFAULT_PATH_TEMPLATE).namespaces == {"category", "author"}
 
 
-def test_folder_can_mix_placeholders_and_fixed_text() -> None:
-    path = folder_path(template("photos/{year}-{month}"), {}, TAKEN_AT)
-
-    assert path == PurePosixPath("photos/2025-07")
-
-
-def test_empty_template_stores_files_in_the_library_folder() -> None:
-    assert folder_path(template(""), {}, TAKEN_AT) == PurePosixPath(".")
+@pytest.mark.parametrize(
+    ("text", "tags", "taken_at", "expected"),
+    [
+        pytest.param(
+            "photos/{year}-{month}", {}, TAKEN_AT, "photos/2025-07", id="folder_can_mix_placeholders_and_fixed_text"
+        ),
+        pytest.param("", {}, TAKEN_AT, ".", id="empty_template_stores_files_in_the_library_folder"),
+        pytest.param(
+            DEFAULT_PATH_TEMPLATE, {"category": ["artwork"], "author": ["sample_artist"]}, TAKEN_AT,
+            "artwork/sample_artist/2025", id="folder_is_the_tag_name",
+        ),
+        pytest.param(
+            DEFAULT_PATH_TEMPLATE, {"category": ["photo"]}, TAKEN_AT, "photo/_unknown/2025",
+            id="missing_tag_gives_unknown_folder",
+        ),
+        pytest.param(
+            DEFAULT_PATH_TEMPLATE, {"category": ["artwork"], "author": ["first_artist", "second_artist"]}, TAKEN_AT,
+            "artwork/_various/2025", id="several_tags_give_various_folder",
+        ),
+        pytest.param("{month}", {}, datetime(2025, 3, 1), "03", id="month_has_two_digits"),
+    ],
+)
+def test_folder_path(text: str, tags: dict[str, list[str]], taken_at: datetime, expected: str) -> None:
+    assert folder_path(template(text), tags, taken_at) == PurePosixPath(expected)
 
 
 def test_rejects_unknown_placeholders_and_names_the_allowed_ones() -> None:
@@ -69,30 +85,6 @@ def test_rejects_characters_that_do_not_belong_in_a_path(text: str) -> None:
     assert "cannot contain" in message or "Unknown placeholder" in message
 
 
-def test_folder_is_the_tag_name() -> None:
-    tags = {"category": ["artwork"], "author": ["sample_artist"]}
-
-    path = folder_path(template(DEFAULT_PATH_TEMPLATE), tags, TAKEN_AT)
-
-    assert path == PurePosixPath("artwork/sample_artist/2025")
-
-
-def test_missing_tag_gives_unknown_folder() -> None:
-    path = folder_path(template(DEFAULT_PATH_TEMPLATE), {"category": ["photo"]}, TAKEN_AT)
-
-    assert path == PurePosixPath("photo/_unknown/2025")
-
-
-def test_several_tags_give_various_folder() -> None:
-    tags = {"category": ["artwork"], "author": ["first_artist", "second_artist"]}
-
-    assert folder_path(template(DEFAULT_PATH_TEMPLATE), tags, TAKEN_AT) == PurePosixPath("artwork/_various/2025")
-
-
-def test_month_has_two_digits() -> None:
-    assert folder_path(template("{month}"), {}, datetime(2025, 3, 1)) == PurePosixPath("03")
-
-
 def test_leading_dot_becomes_underscore() -> None:
     assert folder_name(".hidden") == "_hidden"
 
@@ -104,31 +96,24 @@ def test_folder_name_is_cut_to_100_bytes_between_characters() -> None:
     assert len(folder_name("b" * 150).encode()) == 100
 
 
-def test_file_name_is_stem_hash_and_detected_extension() -> None:
-    assert file_name("IMG_2041.JPG", SHA256, "jpg") == "IMG_2041_3fa2b1c9.jpg"
-
-
-def test_file_without_extension_gets_one() -> None:
-    assert file_name("scan", SHA256, "png") == "scan_3fa2b1c9.png"
-
-
-@pytest.mark.parametrize("original", ["C:\\photos\\beach.jpg", "/home/user/beach.jpg", "../beach.jpg"])
-def test_only_the_last_part_of_a_path_counts(original: str) -> None:
-    assert file_name(original, SHA256, "jpg") == "beach_3fa2b1c9.jpg"
-
-
-@pytest.mark.parametrize(("original", "expected"), [(".beach.jpg", "beach"), (".jpg", "jpg")])
-def test_hidden_file_name_is_not_hidden_in_the_library(original: str, expected: str) -> None:
-    assert file_name(original, SHA256, "jpg") == f"{expected}_3fa2b1c9.jpg"
-
-
-def test_control_characters_become_underscores() -> None:
-    assert file_name("bad\nname.jpg", SHA256, "jpg") == "bad_name_3fa2b1c9.jpg"
-
-
-@pytest.mark.parametrize("original", ["", "...", "  .png"])
-def test_empty_stem_gets_a_fallback_name(original: str) -> None:
-    assert file_name(original, SHA256, "png") == "media_3fa2b1c9.png"
+@pytest.mark.parametrize(
+    ("original", "extension", "expected"),
+    [
+        pytest.param(
+            "IMG_2041.JPG", "jpg", "IMG_2041_3fa2b1c9.jpg", id="file_name_is_stem_hash_and_detected_extension"
+        ),
+        pytest.param("scan", "png", "scan_3fa2b1c9.png", id="file_without_extension_gets_one"),
+        *(pytest.param(original, "jpg", "beach_3fa2b1c9.jpg", id=f"only_the_last_part_of_a_path_counts-{original}")
+          for original in ["C:\\photos\\beach.jpg", "/home/user/beach.jpg", "../beach.jpg"]),
+        pytest.param(".beach.jpg", "jpg", "beach_3fa2b1c9.jpg", id="hidden_file_name_is_not_hidden_in_the_library-1"),
+        pytest.param(".jpg", "jpg", "jpg_3fa2b1c9.jpg", id="hidden_file_name_is_not_hidden_in_the_library-2"),
+        pytest.param("bad\nname.jpg", "jpg", "bad_name_3fa2b1c9.jpg", id="control_characters_become_underscores"),
+        *(pytest.param(original, "png", "media_3fa2b1c9.png", id=f"empty_stem_gets_a_fallback_name-{original}")
+          for original in ["", "...", "  .png"]),
+    ],
+)
+def test_file_name(original: str, extension: str, expected: str) -> None:
+    assert file_name(original, SHA256, extension) == expected
 
 
 def test_long_stem_is_cut_to_200_bytes() -> None:

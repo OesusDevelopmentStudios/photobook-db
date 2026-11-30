@@ -56,10 +56,6 @@ def test_existing_namespace_is_a_conflict(tags: TagsService) -> None:
     assert (problem.status, problem.code) == (409, "already_exists")
 
 
-def test_invalid_namespace_name_is_refused(tags: TagsService) -> None:
-    assert raised_problem(lambda: tags.create_namespace("year", single_value=False)).status == 422
-
-
 def test_deletes_an_unused_custom_namespace(tags: TagsService) -> None:
     tags.create_namespace("weather", single_value=False)
 

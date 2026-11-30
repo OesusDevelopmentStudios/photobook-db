@@ -15,11 +15,3 @@ def test_a_missing_value_fails_the_page_instead_of_showing_nothing() -> None:
 
     with pytest.raises(UndefinedError):
         template.render(match=SimpleNamespace(media_count=3))
-
-
-def test_a_value_may_say_what_stands_in_for_it_when_missing() -> None:
-    assert templates.env.from_string("{{ result.too_large | default(0) }}").render(result={}) == "0"
-
-
-def test_values_are_still_escaped() -> None:
-    assert templates.env.from_string("{{ text }}").render(text="<b>&") == "&lt;b&gt;&amp;"

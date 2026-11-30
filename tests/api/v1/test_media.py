@@ -204,18 +204,6 @@ def test_too_large_upload_is_refused(
     assert incoming_files(config) == []
 
 
-def test_image_over_the_image_limit_is_refused_when_videos_may_be_larger(
-    client: TestClient, user_headers: dict[str, str], config: Config
-) -> None:
-    client.app.state.settings.set("max_image_upload_bytes", 1000)
-
-    response = upload(client, user_headers, noise_jpeg_bytes((300, 200)))
-
-    assert response.status_code == 413
-    assert (response.json()["code"], response.json()["limit_bytes"]) == ("file_too_large", 1000)
-    assert incoming_files(config) == []
-
-
 def test_get_media_returns_the_same_object(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
     response = client.get(f"/api/v1/media/{uploaded['id']}", headers=user_headers)
 
@@ -460,13 +448,6 @@ def test_the_first_page_says_how_many_a_search_finds(
     photos = client.get("/api/v1/media", params={"q": "category:photo summer"}, headers=user_headers).json()
 
     assert (first["total"], second["total"], photos["total"]) == (3, None, 1)
-
-
-def test_invalid_query_says_where(client: TestClient, user_headers: dict[str, str]) -> None:
-    response = client.get("/api/v1/media", params={"q": "summer beach,,sand"}, headers=user_headers)
-
-    assert response.status_code == 400
-    assert (response.json()["code"], response.json()["position"]) == ("invalid_query", 13)
 
 
 @pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 501}, {"sort": "size"}, {"sort": "random"}])

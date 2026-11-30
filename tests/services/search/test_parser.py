@@ -78,38 +78,28 @@ def parsed(text: str) -> All:
                 starting("album", "vacation"),
             ),
         ),
+        pytest.param("   ", All(()), id="empty_query_finds_every_item"),
+        pytest.param("re:zero", query(tag("general", "re:zero")), id="unknown_prefix_stays_part_of_a_general_tag"),
+        pytest.param(
+            "album:(a1,a2)", query(All((tag("album", "a1"), tag("album", "a2")))),
+            id="prefix_of_a_group_applies_inside_it",
+        ),
+        pytest.param(
+            "album:(a1,category:photo)", query(All((tag("album", "a1"), tag("category", "photo")))),
+            id="own_prefix_wins_over_the_groups",
+        ),
+        pytest.param("character:*", query(starting("character", "")), id="star_alone_means_any_tag_in_the_namespace"),
+        pytest.param(
+            "Author:First* SUMMER", query(starting("author", "first"), tag("general", "summer")),
+            id="values_and_prefixes_are_normalised_like_tags",
+        ),
+        pytest.param(
+            "-a,b", query(Not(All(general("a", "b")))), id="minus_at_the_start_of_a_term_negates_all_of_it"
+        ),
     ],
 )
 def test_examples(text: str, expected: All) -> None:
     assert parsed(text) == expected
-
-
-def test_empty_query_finds_every_item() -> None:
-    assert parsed("   ") == All(())
-
-
-def test_unknown_prefix_stays_part_of_a_general_tag() -> None:
-    assert parsed("re:zero") == query(tag("general", "re:zero"))
-
-
-def test_prefix_of_a_group_applies_inside_it() -> None:
-    assert parsed("album:(a1,a2)") == query(All((tag("album", "a1"), tag("album", "a2"))))
-
-
-def test_own_prefix_wins_over_the_groups() -> None:
-    assert parsed("album:(a1,category:photo)") == query(All((tag("album", "a1"), tag("category", "photo"))))
-
-
-def test_star_alone_means_any_tag_in_the_namespace() -> None:
-    assert parsed("character:*") == query(starting("character", ""))
-
-
-def test_values_and_prefixes_are_normalised_like_tags() -> None:
-    assert parsed("Author:First* SUMMER") == query(starting("author", "first"), tag("general", "summer"))
-
-
-def test_minus_at_the_start_of_a_term_negates_all_of_it() -> None:
-    assert parsed("-a,b") == query(Not(All(general("a", "b"))))
 
 
 @pytest.mark.parametrize(
@@ -143,6 +133,9 @@ def test_dates(text: str, first: date, last: date) -> None:
         ("date:2025-13-01", 5, "No such date: 2025-13-01"),
         ("date:2025-06-30..2025-01-01", 5, "The range ends before it starts"),
         ("date:2025-01-01..later", 17, "Expected a date like 2025-07-14"),
+        pytest.param(
+            "summer beach,,sand", 13, "Expected a value", id="error_position_counts_from_the_start_of_the_whole_query"
+        ),
     ],
 )
 def test_errors_say_what_was_expected_and_where(text: str, position: int, detail: str) -> None:
@@ -151,10 +144,3 @@ def test_errors_say_what_was_expected_and_where(text: str, position: int, detail
 
     assert (raised.value.status, raised.value.code) == (400, "invalid_query")
     assert (raised.value.extra["position"], raised.value.detail) == (position, detail)
-
-
-def test_error_position_counts_from_the_start_of_the_whole_query() -> None:
-    with pytest.raises(Problem) as raised:
-        parsed("summer beach,,sand")
-
-    assert raised.value.extra["position"] == 13

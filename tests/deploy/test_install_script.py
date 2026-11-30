@@ -181,49 +181,29 @@ def test_asks_in_the_terminal(machine: Machine, tmp_path: Path) -> None:
     assert not any(call.startswith("loginctl") for call in machine.calls())
 
 
-def test_needs_a_terminal_or_yes(machine: Machine) -> None:
-    result = install(machine)
+@pytest.mark.parametrize(
+    ("environment", "options", "message"),
+    [
+        pytest.param({}, (), "--yes", id="needs_a_terminal_or_yes"),
+        pytest.param({"FAKE_UID": "0"}, ("--yes",), "not as root", id="refuses_root"),
+        pytest.param({"FAKE_PODMAN_VERSION": "4.3.1"}, ("--yes",), "Podman 4.4", id="needs_podman_4_4"),
+        *(pytest.param({}, ("--yes", "--library", library), "cannot contain",
+                       id=f"refuses_a_folder_podman_cannot_mount-{library}")
+          for library in ["/tmp/my photos", "/tmp/a:b", "/tmp/100%"]),
+        *(pytest.param({}, ("--yes", "--port", port), "not a port number", id=f"refuses_a_wrong_port-{port}")
+          for port in ["0", "70000", "http"]),
+    ],
+)
+def test_refuses_and_writes_no_unit(
+    machine: Machine, environment: dict[str, str], options: tuple[str, ...], message: str
+) -> None:
+    machine.environment |= environment
+
+    result = install(machine, *options)
 
     assert result.returncode != 0
-    assert "--yes" in result.stderr
+    assert message in result.stderr
     assert not machine.unit_file.exists()
-
-
-def test_refuses_root(machine: Machine) -> None:
-    machine.environment["FAKE_UID"] = "0"
-
-    result = install(machine, "--yes")
-
-    assert result.returncode != 0
-    assert "not as root" in result.stderr
-    assert not machine.unit_file.exists()
-
-
-def test_needs_podman_4_4(machine: Machine) -> None:
-    machine.environment["FAKE_PODMAN_VERSION"] = "4.3.1"
-
-    result = install(machine, "--yes")
-
-    assert result.returncode != 0
-    assert "Podman 4.4" in result.stderr
-    assert not machine.unit_file.exists()
-
-
-@pytest.mark.parametrize("library", ["/tmp/my photos", "/tmp/a:b", "/tmp/100%"])
-def test_refuses_a_folder_podman_cannot_mount(machine: Machine, library: str) -> None:
-    result = install(machine, "--yes", "--library", library)
-
-    assert result.returncode != 0
-    assert "cannot contain" in result.stderr
-    assert not machine.unit_file.exists()
-
-
-@pytest.mark.parametrize("port", ["0", "70000", "http"])
-def test_refuses_a_wrong_port(machine: Machine, port: str) -> None:
-    result = install(machine, "--yes", "--port", port)
-
-    assert result.returncode != 0
-    assert "not a port number" in result.stderr
 
 
 def test_keeps_an_existing_unit_unless_asked_to_replace_it(machine: Machine) -> None:

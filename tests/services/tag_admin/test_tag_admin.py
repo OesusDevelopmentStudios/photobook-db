@@ -3,7 +3,7 @@
 
 """Renaming, merging and deleting tags, with real files and the real worker."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -136,9 +136,16 @@ def test_renaming_to_the_same_tag_changes_nothing(library: Library) -> None:
     assert library.tags_of(image) == ["general:sunset"]
 
 
-@pytest.mark.parametrize("new_tag", ["sunset", "dusk"])
-def test_unknown_tag_is_not_found(library: Library, new_tag: str) -> None:
-    assert raised_problem(lambda: library.rename("general:sunset", new_tag)).status == 404
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda library: library.rename("general:sunset", "sunset"), id="unknown_tag_is_not_found-sunset"),
+        pytest.param(lambda library: library.rename("general:sunset", "dusk"), id="unknown_tag_is_not_found-dusk"),
+        pytest.param(lambda library: library.delete("general:sunset"), id="deleting_an_unknown_tag_is_not_found"),
+    ],
+)
+def test_unknown_tag_is_not_found(library: Library, change: Callable[[Library], object]) -> None:
+    assert raised_problem(lambda: change(library)).status == 404
 
 
 def test_invalid_new_tag_changes_nothing(library: Library) -> None:
@@ -151,25 +158,22 @@ def test_invalid_new_tag_changes_nothing(library: Library) -> None:
 
 
 @pytest.mark.parametrize(
-    ("old_tag", "new_tag"), [("meta:jpeg", "meta:png"), ("meta:jpeg", "general:jpeg"), ("general:sunset", "meta:dusk")]
+    "change",
+    [
+        *(pytest.param(lambda library, old=old, new=new: library.rename(old, new),
+                       id=f"the_servers_own_tags_are_not_renamed-{old}-{new}")
+          for old, new in [("meta:jpeg", "meta:png"), ("meta:jpeg", "general:jpeg"), ("general:sunset", "meta:dusk")]),
+        pytest.param(lambda library: library.delete("meta:jpeg"), id="the_servers_own_tags_are_not_deleted"),
+    ],
 )
-def test_the_servers_own_tags_are_not_renamed(library: Library, old_tag: str, new_tag: str) -> None:
+def test_the_servers_own_tags_are_not_changed(library: Library, change: Callable[[Library], object]) -> None:
     image = library.add_media("red", ("sunset",))
     before = [str(tag) for tag in library.images.get_media(image.id).tags]
 
-    problem = raised_problem(lambda: library.rename(old_tag, new_tag))
+    problem = raised_problem(lambda: change(library))
 
     assert (problem.status, problem.code) == (422, "namespace_read_only")
     assert [str(tag) for tag in library.images.get_media(image.id).tags] == before
-
-
-def test_the_servers_own_tags_are_not_deleted(library: Library) -> None:
-    image = library.add_media("red", ("sunset",))
-
-    problem = raised_problem(lambda: library.delete("meta:jpeg"))
-
-    assert (problem.status, problem.code) == (422, "namespace_read_only")
-    assert "meta:jpeg" in [str(tag) for tag in library.images.get_media(image.id).tags]
 
 
 def test_deletes_a_tag_from_every_item(library: Library) -> None:
@@ -186,10 +190,6 @@ def test_deleting_a_folder_tag_moves_the_files(library: Library) -> None:
     library.wait_for(library.delete("author:anon_one"))
 
     assert library.folder_of(image) == "photo/_unknown/2024"
-
-
-def test_deleting_an_unknown_tag_is_not_found(library: Library) -> None:
-    assert raised_problem(lambda: library.delete("general:sunset")).status == 404
 
 
 def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> None:

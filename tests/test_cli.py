@@ -34,30 +34,24 @@ def test_serve_refuses_invalid_settings(monkeypatch: pytest.MonkeyPatch, capsys:
     assert "PHOTOBOOK_PORT" in capsys.readouterr().err
 
 
-def test_serve_refuses_data_folder_it_cannot_create(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("variable", "folder"),
+    [
+        pytest.param("PHOTOBOOK_DATA_DIR", "data", id="serve_refuses_data_folder_it_cannot_create"),
+        pytest.param("PHOTOBOOK_LIBRARY_DIR", "library", id="serve_refuses_library_folder_it_cannot_create"),
+    ],
+)
+def test_serve_refuses_a_folder_it_cannot_create(
+    variable: str, folder: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocking_file = tmp_path / "a-file"
     blocking_file.write_text("not a folder")
-    monkeypatch.setenv("PHOTOBOOK_DATA_DIR", str(blocking_file / "data"))
+    monkeypatch.setenv(variable, str(blocking_file / folder))
 
     exit_code = main(["serve"])
 
     assert exit_code == 1
-    assert "cannot create the data folder" in capsys.readouterr().err
-
-
-def test_serve_refuses_library_folder_it_cannot_create(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    blocking_file = tmp_path / "a-file"
-    blocking_file.write_text("not a folder")
-    monkeypatch.setenv("PHOTOBOOK_LIBRARY_DIR", str(blocking_file / "library"))
-
-    exit_code = main(["serve"])
-
-    assert exit_code == 1
-    assert "cannot create the library folder" in capsys.readouterr().err
+    assert f"cannot create the {folder} folder" in capsys.readouterr().err
 
 
 def test_serve_trusts_the_configured_proxies(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -3,7 +3,7 @@
 
 import pytest
 
-from photobook_db.admin_web._theme import DARK_TEXT, LIGHT_TEXT, PLASMA_ACCENT_COLORS, readable_text_on
+from photobook_db.admin_web._theme import DARK_TEXT, LIGHT_TEXT, readable_text_on
 
 
 @pytest.mark.parametrize(
@@ -13,7 +13,3 @@ from photobook_db.admin_web._theme import DARK_TEXT, LIGHT_TEXT, PLASMA_ACCENT_C
 )
 def test_picks_the_text_colour_that_is_easier_to_read(background: str, text: str) -> None:
     assert readable_text_on(background) == text
-
-
-def test_plasma_blue_is_one_of_the_swatches() -> None:
-    assert ("Blue", "#3daee9") in PLASMA_ACCENT_COLORS

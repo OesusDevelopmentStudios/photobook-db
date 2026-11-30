@@ -24,86 +24,67 @@ def invalid_tag_problem(name: str) -> Problem:
     return raised.value
 
 
-def test_trims_leading_and_trailing_whitespace() -> None:
-    assert normalized_tag_name("  summer \t") == "summer"
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        pytest.param("  summer \t", "summer", id="trims_leading_and_trailing_whitespace"),
+        pytest.param("Summer", "summer", id="converts_to_lowercase"),
+        pytest.param("ąę", "ąę", id="allows_unicode-ąę"),
+        pytest.param("日本", "日本", id="allows_unicode-日本"),
+        pytest.param("café", "café", id="allows_unicode-café"),
+        # e followed by a combining accent: the same as é as one character
+        pytest.param("cafe\u0301", "café", id="treats_both_unicode_forms_of_a_letter_as_the_same"),
+        pytest.param("on   the beach", "on_the_beach", id="joins_words_with_one_underscore"),
+        pytest.param("sci-fi", "sci-fi", id="allows_minus_inside_a_name"),
+        pytest.param("x" * 100, "x" * 100, id="allows_one_hundred_characters"),
+    ],
+)
+def test_normalizes(name: str, expected: str) -> None:
+    assert normalized_tag_name(name) == expected
 
 
-def test_converts_to_lowercase() -> None:
-    assert normalized_tag_name("Summer") == "summer"
+@pytest.mark.parametrize(
+    ("name", "detail"),
+    [
+        *(pytest.param(name, "A tag name cannot contain control characters.", id=f"rejects_control_characters-{index}")
+          for index, name in enumerate(["a\x00b", "a\tb", "a\nb", "a\x7fb"])),
+        *(pytest.param(name, "A tag name cannot be '.' or '..'.", id=f"rejects_dot_names-{name}")
+          for name in [".", "..", " .. "]),
+        pytest.param("", "A tag name cannot be empty.", id="rejects_empty_names-empty"),
+        pytest.param("   ", "A tag name cannot be empty.", id="rejects_empty_names-spaces"),
+    ],
+)
+def test_rejects_with_a_fixed_detail(name: str, detail: str) -> None:
+    assert invalid_tag_problem(name).detail == detail
 
 
-@pytest.mark.parametrize("name", ["ąę", "日本", "café"])
-def test_allows_unicode(name: str) -> None:
-    assert normalized_tag_name(name) == name
+@pytest.mark.parametrize(
+    ("name", "part_of_detail"),
+    [
+        pytest.param("a/b", "cannot contain", id="rejects_path_separators-slash"),
+        pytest.param("a\\b", "cannot contain", id="rejects_path_separators-backslash"),
+        *(pytest.param(name, "search operator", id=f"rejects_search_operators-{name}")
+          for name in ["a,b", "a|b", "(a", "a)", "sam*"]),
+        pytest.param("-summer", "cannot start with '-'", id="rejects_leading_minus"),
+        pytest.param("x" * 101, "at most 100 characters", id="rejects_more_than_one_hundred_characters"),
+    ],
+)
+def test_rejects_and_says_why(name: str, part_of_detail: str) -> None:
+    assert part_of_detail in invalid_tag_problem(name).detail
 
 
-def test_treats_both_unicode_forms_of_a_letter_as_the_same() -> None:
-    composed = "café"  # é as one character
-    decomposed = "café"  # e followed by a combining accent
-
-    assert normalized_tag_name(decomposed) == normalized_tag_name(composed)
-
-
-def test_joins_words_with_one_underscore() -> None:
-    assert normalized_tag_name("on   the beach") == "on_the_beach"
-
-
-@pytest.mark.parametrize("name", ["a/b", "a\\b"])
-def test_rejects_path_separators(name: str) -> None:
-    assert "cannot contain" in invalid_tag_problem(name).detail
-
-
-@pytest.mark.parametrize("name", ["a\x00b", "a\tb", "a\nb", "a\x7fb"])
-def test_rejects_control_characters(name: str) -> None:
-    assert invalid_tag_problem(name).detail == "A tag name cannot contain control characters."
-
-
-@pytest.mark.parametrize("name", [".", "..", " .. "])
-def test_rejects_dot_names(name: str) -> None:
-    assert invalid_tag_problem(name).detail == "A tag name cannot be '.' or '..'."
-
-
-@pytest.mark.parametrize("name", ["a,b", "a|b", "(a", "a)", "sam*"])
-def test_rejects_search_operators(name: str) -> None:
-    assert "search operator" in invalid_tag_problem(name).detail
-
-
-def test_rejects_leading_minus() -> None:
-    assert "cannot start with '-'" in invalid_tag_problem("-summer").detail
-
-
-def test_allows_minus_inside_a_name() -> None:
-    assert normalized_tag_name("sci-fi") == "sci-fi"
-
-
-@pytest.mark.parametrize("name", ["", "   "])
-def test_rejects_empty_names(name: str) -> None:
-    assert invalid_tag_problem(name).detail == "A tag name cannot be empty."
-
-
-def test_allows_one_hundred_characters_but_not_more() -> None:
-    assert normalized_tag_name("x" * 100) == "x" * 100
-    assert "at most 100 characters" in invalid_tag_problem("x" * 101).detail
-
-
-def test_splits_at_an_existing_namespace() -> None:
-    assert split_tag("author:sample_artist", NAMESPACES) == ("author", "sample_artist")
-
-
-def test_text_without_namespace_is_general() -> None:
-    assert split_tag("summer", NAMESPACES) == (GENERAL_NAMESPACE, "summer")
-
-
-def test_unknown_namespace_stays_part_of_a_general_tag() -> None:
-    assert split_tag("re:zero", NAMESPACES) == (GENERAL_NAMESPACE, "re:zero")
-
-
-def test_splits_only_at_the_first_colon() -> None:
-    assert split_tag("album:trip:paris", NAMESPACES) == ("album", "trip:paris")
-
-
-def test_namespace_prefix_is_case_insensitive() -> None:
-    assert split_tag("Author:Pol", NAMESPACES) == ("author", "Pol")
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("author:sample_artist", ("author", "sample_artist"), id="splits_at_an_existing_namespace"),
+        pytest.param("summer", (GENERAL_NAMESPACE, "summer"), id="text_without_namespace_is_general"),
+        pytest.param("re:zero", (GENERAL_NAMESPACE, "re:zero"), id="unknown_namespace_stays_part_of_a_general_tag"),
+        pytest.param("album:trip:paris", ("album", "trip:paris"), id="splits_only_at_the_first_colon"),
+        pytest.param("Author:Pol", ("author", "Pol"), id="namespace_prefix_is_case_insensitive"),
+    ],
+)
+def test_split_tag(text: str, expected: tuple[str, str]) -> None:
+    assert split_tag(text, NAMESPACES) == expected
 
 
 def test_tag_is_written_with_its_namespace() -> None:
@@ -114,18 +95,19 @@ def test_namespace_name_is_lowercased() -> None:
     assert normalized_namespace_name(" Weather ") == "weather"
 
 
-@pytest.mark.parametrize("name", ["", "with space", "dash-ed", "ünicode", "x" * 33])
-def test_rejects_invalid_namespace_names(name: str) -> None:
+@pytest.mark.parametrize(
+    ("name", "part_of_message"),
+    [
+        *(pytest.param(name, "1 to 32 characters", id=f"rejects_invalid_namespace_names-{name[:10] or 'empty'}")
+          for name in ["", "with space", "dash-ed", "ünicode", "x" * 33]),
+        *(pytest.param(name, "reserved", id=f"rejects_search_field_names_as_namespaces-{name}")
+          for name in ["year", "month", "date"]),
+    ],
+)
+def test_rejects_namespace_names(name: str, part_of_message: str) -> None:
     with pytest.raises(Problem) as raised:
         normalized_namespace_name(name)
 
     assert raised.value.code == "validation_error"
     assert raised.value.extra["errors"][0]["field"] == "name"
-
-
-@pytest.mark.parametrize("name", ["year", "month", "date"])
-def test_rejects_search_field_names_as_namespaces(name: str) -> None:
-    with pytest.raises(Problem) as raised:
-        normalized_namespace_name(name)
-
-    assert "reserved" in raised.value.extra["errors"][0]["message"]
+    assert part_of_message in raised.value.extra["errors"][0]["message"]

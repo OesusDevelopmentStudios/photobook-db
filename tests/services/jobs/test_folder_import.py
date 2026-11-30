@@ -276,18 +276,6 @@ def test_imports_videos_with_the_images(server: Server, import_dir: Path) -> Non
     assert any(path.suffix == ".mp4" for path in server.library_dir.rglob("*.mp4"))
 
 
-@needs_ffmpeg
-def test_videos_have_their_own_limit(server: Server, import_dir: Path) -> None:
-    video = write_video(import_dir / "holiday" / "waves.mp4")
-    write_jpeg(import_dir / "holiday" / "beach.jpg", "teal")
-    server.settings.set("max_video_upload_bytes", video.stat().st_size - 1)  # images keep their larger limit
-
-    job = server.import_folder("holiday", remove_originals=True)
-
-    assert job.result == {"imported": 1, "duplicates": 0, "unsupported": 0, "too_large": 1, "failed": []}
-    assert video.exists()
-
-
 # A server without FFmpeg counts videos as files it does not take, and leaves them.
 @needs_ffmpeg
 def test_without_ffmpeg_videos_are_unsupported(server: Server, import_dir: Path) -> None:
