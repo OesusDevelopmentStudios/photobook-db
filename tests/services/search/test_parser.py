@@ -8,7 +8,7 @@ import pytest
 from photobook_db.services.search import All, AnyOf, DateMatch, Node, Not, TagMatch, parse_query
 from photobook_db.utils.problems import Problem
 
-NAMESPACES = {"category", "author", "character", "rating", "album", "general"}
+from ...helpers import NAMESPACES
 
 
 def tag(namespace: str, name: str) -> TagMatch:

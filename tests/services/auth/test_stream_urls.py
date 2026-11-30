@@ -10,7 +10,8 @@ import pytest
 from photobook_db.db import Database
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.auth import SIGNING_KEY_SETTING, StreamService
-from photobook_db.utils.problems import Problem
+
+from ...helpers import raised_problem
 
 NOW = datetime(2026, 11, 27, 12, 0)  # UTC without a time zone, as the server's clock gives it
 
@@ -38,12 +39,6 @@ def streams(settings: SettingsService, clock: Clock) -> StreamService:
     return StreamService(settings, now=clock)
 
 
-def refused(action: object) -> Problem:
-    with pytest.raises(Problem) as raised:
-        action()  # type: ignore[operator]
-    return raised.value
-
-
 def test_a_grant_lasts_twelve_hours(streams: StreamService) -> None:
     grant = streams.grant(media_id=7, token_id=3)
 
@@ -56,7 +51,7 @@ def test_expires(streams: StreamService, clock: Clock) -> None:
     grant = streams.grant(7, 3)
     clock.now = NOW + timedelta(hours=12)
 
-    problem = refused(lambda: streams.check(7, 3, grant.expires, grant.signature))
+    problem = raised_problem(lambda: streams.check(7, 3, grant.expires, grant.signature))
 
     assert (problem.status, problem.code) == (401, "not_authenticated")
 
@@ -79,7 +74,7 @@ def test_signature_covers_everything(streams: StreamService, change: str) -> Non
     grant = streams.grant(7, 3)
     changed = CHANGES[change](7, 3, grant.expires, grant.signature)
 
-    assert refused(lambda: streams.check(*changed)).code == "not_authenticated"
+    assert raised_problem(lambda: streams.check(*changed)).code == "not_authenticated"
 
 
 def test_the_key_is_made_once_and_kept(settings: SettingsService, clock: Clock) -> None:

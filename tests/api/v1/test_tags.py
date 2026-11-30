@@ -1,25 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import io
 import json
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
-
-from photobook_db.services.auth import Role
-
-PASSWORD = "correct horse battery"
 
 
-@pytest.fixture
-def user_headers(client: TestClient) -> dict[str, str]:
-    client.app.state.auth.create_user("restricted_user", PASSWORD, Role.USER)
-    response = client.post(
-        "/api/v1/auth/tokens", json={"username": "restricted_user", "password": PASSWORD, "device_name": "t"}
-    )
-    return {"Authorization": f"Bearer {response.json()['token']}"}
+from ...helpers import jpeg_bytes
 
 
 def test_tags_need_a_login(client: TestClient) -> None:
@@ -82,10 +70,8 @@ def test_a_damaged_cursor_is_refused(client: TestClient, user_headers: dict[str,
 
 
 def upload(client: TestClient, headers: dict[str, str], tags: list[str], colour: str = "teal") -> int:
-    buffer = io.BytesIO()
-    Image.new("RGB", (8, 8), colour).save(buffer, format="JPEG")
     metadata = json.dumps({"original_filename": "beach.jpg", "tags": tags})
-    files = {"file": ("beach.jpg", buffer.getvalue())}
+    files = {"file": ("beach.jpg", jpeg_bytes(colour, (8, 8)))}
     return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata}).json()["id"]
 
 

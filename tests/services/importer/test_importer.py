@@ -27,9 +27,8 @@ from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
 from photobook_db.services.previews import PreviewsService
-from photobook_db.utils.problems import Problem
 
-from ...tag_lists import user_tags
+from ...helpers import raised_problem, user_tags
 
 IMPORT_TIME = datetime(2026, 11, 12, 9, 30)
 NO_RESTRICTIONS = Restrictions([])
@@ -90,12 +89,6 @@ def library(database: Database, tmp_path: Path) -> Library:
 
 def sha256_of(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def refused(action: object) -> Problem:
-    with pytest.raises(Problem) as raised:
-        action()  # type: ignore[operator]
-    return raised.value
 
 
 def test_stores_the_item_where_its_tags_and_date_say(library: Library) -> None:
@@ -180,7 +173,7 @@ def test_taken_file_name_gets_a_number(library: Library) -> None:
 def test_refuses_a_file_damaged_on_the_way(library: Library) -> None:
     metadata = UploadMetadata("a.jpg", client_sha256="0" * 64)
 
-    problem = refused(lambda: library.import_media(library.incoming_image(), metadata, user_id=None))
+    problem = raised_problem(lambda: library.import_media(library.incoming_image(), metadata, user_id=None))
 
     assert (problem.status, problem.code) == (422, "checksum_mismatch")
     library.assert_nothing_stored()
@@ -190,7 +183,7 @@ def test_refuses_a_duplicate_and_keeps_the_existing_item(library: Library) -> No
     first = library.import_media(library.incoming_image(), UploadMetadata("a.jpg"), user_id=None)
     again = library.incoming_image()  # the same picture, so the same bytes
 
-    problem = refused(
+    problem = raised_problem(
         lambda: library.import_media(again, UploadMetadata("b.jpg", tags=("summer",)), user_id=None)
     )
 
@@ -205,7 +198,7 @@ def test_refuses_a_duplicate_and_keeps_the_existing_item(library: Library) -> No
 def test_refuses_an_invalid_tag(library: Library) -> None:
     metadata = UploadMetadata("a.jpg", tags=("rating:public", "a|b"))
 
-    problem = refused(lambda: library.import_media(library.incoming_image(), metadata, user_id=None))
+    problem = raised_problem(lambda: library.import_media(library.incoming_image(), metadata, user_id=None))
 
     assert (problem.status, problem.code) == (422, "invalid_tag")
     library.assert_nothing_stored()
@@ -215,7 +208,7 @@ def test_refuses_a_file_that_is_not_an_image(library: Library) -> None:
     incoming = library.importer.new_incoming_path()
     incoming.write_text("not an image")
 
-    problem = refused(lambda: library.import_media(incoming, UploadMetadata("notes.jpg"), user_id=None))
+    problem = raised_problem(lambda: library.import_media(incoming, UploadMetadata("notes.jpg"), user_id=None))
 
     assert (problem.status, problem.code) == (415, "unsupported_media_type")
     library.assert_nothing_stored()
@@ -226,7 +219,7 @@ def test_refuses_damaged_image_data(library: Library) -> None:
     whole = incoming.read_bytes()
     incoming.write_bytes(whole[: len(whole) // 2])  # the header is fine, the picture is cut off
 
-    problem = refused(lambda: library.import_media(incoming, UploadMetadata("a.jpg"), user_id=None))
+    problem = raised_problem(lambda: library.import_media(incoming, UploadMetadata("a.jpg"), user_id=None))
 
     assert problem.detail == "The image data is damaged."
     library.assert_nothing_stored()
@@ -265,7 +258,9 @@ def test_copy_of_a_duplicate_is_refused_before_copying(
     library.incoming_image().rename(source)
     monkeypatch.setattr(library.importer, "new_incoming_path", lambda: pytest.fail("copied a duplicate"))
 
-    problem = refused(lambda: library.importer.import_copy(source, UploadMetadata("b.jpg"), None, NO_RESTRICTIONS))
+    problem = raised_problem(
+        lambda: library.importer.import_copy(source, UploadMetadata("b.jpg"), None, NO_RESTRICTIONS)
+    )
 
     assert (problem.code, problem.extra["existing_media_id"]) == ("duplicate_media", first.id)
     assert source.exists()
@@ -276,7 +271,7 @@ def test_refuses_an_image_over_the_image_limit(library: Library) -> None:
     limit = incoming.stat().st_size - 1
     library.settings.set("max_image_upload_bytes", limit)  # videos keep their larger limit
 
-    problem = refused(lambda: library.import_media(incoming, UploadMetadata("a.jpg"), None))
+    problem = raised_problem(lambda: library.import_media(incoming, UploadMetadata("a.jpg"), None))
 
     assert (problem.status, problem.code, problem.extra["limit_bytes"]) == (413, "file_too_large", limit)
     assert "images" in problem.detail
@@ -302,7 +297,9 @@ def test_copy_over_both_limits_is_refused_before_reading_it(
     )
     monkeypatch.setattr(library.importer, "new_incoming_path", lambda: pytest.fail("copied a file too large"))
 
-    problem = refused(lambda: library.importer.import_copy(source, UploadMetadata("a.jpg"), None, NO_RESTRICTIONS))
+    problem = raised_problem(
+        lambda: library.importer.import_copy(source, UploadMetadata("a.jpg"), None, NO_RESTRICTIONS)
+    )
 
     assert (problem.code, problem.extra["limit_bytes"]) == ("file_too_large", 200)
     assert source.exists()
@@ -314,7 +311,9 @@ def test_copy_over_its_kinds_limit_is_refused(library: Library, tmp_path: Path) 
     library.incoming_image().rename(source)
     library.settings.set("max_image_upload_bytes", 100)
 
-    problem = refused(lambda: library.importer.import_copy(source, UploadMetadata("a.jpg"), None, NO_RESTRICTIONS))
+    problem = raised_problem(
+        lambda: library.importer.import_copy(source, UploadMetadata("a.jpg"), None, NO_RESTRICTIONS)
+    )
 
     assert (problem.code, problem.extra["limit_bytes"]) == ("file_too_large", 100)
     assert source.exists()
@@ -325,7 +324,9 @@ def test_copy_of_a_file_that_is_not_an_image_is_refused(library: Library, tmp_pa
     source = tmp_path / "notes.txt"
     source.write_text("not an image")
 
-    problem = refused(lambda: library.importer.import_copy(source, UploadMetadata("notes.txt"), None, NO_RESTRICTIONS))
+    problem = raised_problem(
+        lambda: library.importer.import_copy(source, UploadMetadata("notes.txt"), None, NO_RESTRICTIONS)
+    )
 
     assert problem.code == "unsupported_media_type"
     assert source.exists()
@@ -368,7 +369,7 @@ def test_upload_limits_have_a_range(library: Library, setter: str, limit: int, a
         change(limit)
         return
 
-    assert refused(lambda: change(limit)).code == "validation_error"
+    assert raised_problem(lambda: change(limit)).code == "validation_error"
 
 
 def test_interrupted_uploads_are_removed(library: Library) -> None:

@@ -5,7 +5,6 @@
 
 import shutil
 import subprocess
-import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,11 +19,13 @@ from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import ImporterService, UploadMetadata
 from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.jobs import JobInfo, JobKind, JobsService, JobStatus, MetaTagging
+from photobook_db.services.jobs import JobInfo, JobKind, JobsService, MetaTagging
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.services.previews import PreviewsService
+
+from ...helpers import PASSWORD, wait_for_job
 
 
 class Library:
@@ -40,7 +41,7 @@ class Library:
         self.jobs = JobsService(database)
         self.meta_tagging = MetaTagging(self.jobs, self.images, self.storage, self.importer)
         self.jobs.register(JobKind.META_TAGS, self.meta_tagging.run)
-        self.admin = AuthService(database).create_user("admin_user", "correct horse battery", Role.ADMIN)
+        self.admin = AuthService(database).create_user("admin_user", PASSWORD, Role.ADMIN)
 
     def add_older_media(self, colour: str, frames: int = 1, tags: tuple[str, ...] = ("summer",)) -> MediaRecord:
         """As stored before 0.2.0: without meta tags. A GIF with `frames` frames, the first in `colour`."""
@@ -74,15 +75,7 @@ class Library:
         return [str(tag) for tag in self.images.get_media(image.id).tags]
 
     def finished(self, job: JobInfo) -> JobInfo:
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            job = self.jobs.get_job(job.id)
-            if job.status in (JobStatus.DONE, JobStatus.FAILED):
-                return job
-
-            time.sleep(0.01)
-
-        raise AssertionError("The job did not finish in time")
+        return wait_for_job(self.jobs, job.id)
 
 
 @pytest.fixture

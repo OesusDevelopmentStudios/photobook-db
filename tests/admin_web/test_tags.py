@@ -1,24 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import io
 import json
 import re
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx2 import Response
-from PIL import Image
 
 from photobook_db.services.auth import Role
 from photobook_db.services.tags import TagName, TagsService
 
-from .conftest import PASSWORD, csrf_token_in
-
-
-@pytest.fixture
-def tags(admin_browser: TestClient) -> TagsService:
-    return admin_browser.app.state.tags
+from ..helpers import PASSWORD, jpeg_bytes
+from .conftest import post
 
 
 @pytest.fixture
@@ -26,21 +19,14 @@ def library(admin_browser: TestClient) -> None:
     """Three images: author:sample_artist on two of them, author:sam_other on one, summer on all."""
     token = admin_browser.app.state.auth.create_token("admin_user", PASSWORD, "test").token
     for colour, author in [("red", "sample_artist"), ("teal", "sample_artist"), ("navy", "sam_other")]:
-        buffer = io.BytesIO()
-        Image.new("RGB", (8, 8), colour).save(buffer, format="JPEG")
         metadata = json.dumps({"original_filename": "beach.jpg", "tags": [f"author:{author}", "summer", "q&a?#1"]})
         response = admin_browser.post(
             "/api/v1/media",
             headers={"Authorization": f"Bearer {token}"},
-            files={"file": ("beach.jpg", buffer.getvalue())},
+            files={"file": ("beach.jpg", jpeg_bytes(colour, (8, 8)))},
             data={"metadata": metadata},
         )
         assert response.status_code == 201
-
-
-def post(browser: TestClient, path: str, **fields: str) -> Response:
-    form = {"csrf_token": csrf_token_in(browser.get("/admin/namespaces").text)} | fields
-    return browser.post(path, data=form, follow_redirects=False)
 
 
 def rows(page: str) -> dict[str, str]:

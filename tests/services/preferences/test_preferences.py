@@ -10,7 +10,7 @@ from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.utils.problems import Problem
 
-NAMESPACES = {"category", "author", "character", "rating", "album", "general"}
+from ...helpers import NAMESPACES, PASSWORD
 
 
 @pytest.fixture
@@ -21,7 +21,7 @@ def preferences(database: Database) -> PreferencesService:
 @pytest.fixture
 def user_ids(database: Database) -> list[int]:
     auth = AuthService(database)
-    return [auth.create_user(name, "correct horse battery", Role.USER).id for name in ("restricted_user", "teen")]
+    return [auth.create_user(name, PASSWORD, Role.USER).id for name in ("restricted_user", "teen")]
 
 
 def invalid(action: object) -> dict[str, str]:

@@ -1,17 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import pytest
 from fastapi.testclient import TestClient
 
 from photobook_db.services.auth import AuthService, Role
 
-PASSWORD = "correct horse battery"
-
-
-@pytest.fixture
-def auth(client: TestClient) -> AuthService:
-    return client.app.state.auth
+from ..helpers import PASSWORD
 
 
 def setup_form(setup_code: str, username: str = "admin_user", password: str = PASSWORD,

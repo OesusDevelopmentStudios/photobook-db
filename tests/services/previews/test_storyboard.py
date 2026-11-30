@@ -16,7 +16,8 @@ from PIL import Image
 
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.previews import PreviewsService, _service
-from photobook_db.utils.problems import Problem
+
+from ...helpers import raised_problem
 
 SHA256 = "ab" * 32
 VIDEO = Path("/videos/waves.mp4")  # the fake never reads it
@@ -58,12 +59,6 @@ class FakeProbe:
 
 def make_service(tmp_path: Path, probe: FakeProbe | VideoProbe) -> PreviewsService:
     return PreviewsService(tmp_path, probe)  # type: ignore[arg-type]
-
-
-def refused(action: Callable[[], object]) -> Problem:
-    with pytest.raises(Problem) as raised:
-        action()
-    return raised.value
 
 
 def frame_colours(service: PreviewsService, frame_count: int, columns: int = 10) -> list[tuple[int, int, int]]:
@@ -155,7 +150,7 @@ def test_a_missing_frame_shows_the_nearest_one(tmp_path: Path) -> None:
 def test_without_any_frame_there_is_no_storyboard(tmp_path: Path) -> None:
     service = make_service(tmp_path, FakeProbe(lambda _at_ms: None))
 
-    problem = refused(lambda: service.storyboard(VIDEO, SHA256, 4_500, 1920, 1080))
+    problem = raised_problem(lambda: service.storyboard(VIDEO, SHA256, 4_500, 1920, 1080))
 
     assert (problem.status, problem.code) == (503, "storyboard_unavailable")
     assert not service.sprite_path(SHA256).exists()
@@ -166,7 +161,9 @@ def test_stops_asking_for_frames_after_the_deadline(tmp_path: Path, monkeypatch:
     probe = FakeProbe()
     service = make_service(tmp_path, probe)
 
-    assert refused(lambda: service.storyboard(VIDEO, SHA256, 60_000, 1920, 1080)).code == "storyboard_unavailable"
+    problem = raised_problem(lambda: service.storyboard(VIDEO, SHA256, 60_000, 1920, 1080))
+
+    assert problem.code == "storyboard_unavailable"
     assert probe.frames_made == 0
 
 
@@ -175,7 +172,7 @@ def test_without_ffmpeg_there_is_no_storyboard(tmp_path: Path) -> None:
     probe.ffmpeg_found = False
     service = make_service(tmp_path, probe)
 
-    problem = refused(lambda: service.storyboard(VIDEO, SHA256, 4_500, 1920, 1080))
+    problem = raised_problem(lambda: service.storyboard(VIDEO, SHA256, 4_500, 1920, 1080))
 
     assert (problem.status, problem.code) == (503, "storyboard_unavailable")
     assert "FFmpeg" in problem.detail

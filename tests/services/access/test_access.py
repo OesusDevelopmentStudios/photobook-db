@@ -13,7 +13,7 @@ from photobook_db.services.auth import AuthService, Role, UserInfo
 from photobook_db.services.tags import TagName
 from photobook_db.utils.problems import Problem
 
-NAMESPACES = {"category", "author", "character", "rating", "album", "general"}
+from ...helpers import NAMESPACES, PASSWORD
 
 # name → (tags, taken_at)
 LIBRARY = {
@@ -39,8 +39,8 @@ def access(database: Database) -> AccessService:
 def users(database: Database) -> dict[str, UserInfo]:
     auth = AuthService(database)
     return {
-        "restricted_user": auth.create_user("restricted_user", "correct horse battery", Role.USER),
-        "admin": auth.create_user("admin_user", "correct horse battery", Role.ADMIN),
+        "restricted_user": auth.create_user("restricted_user", PASSWORD, Role.USER),
+        "admin": auth.create_user("admin_user", PASSWORD, Role.ADMIN),
     }
 
 

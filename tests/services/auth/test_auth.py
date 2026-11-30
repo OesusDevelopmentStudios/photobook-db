@@ -11,9 +11,8 @@ from sqlalchemy.exc import IntegrityError
 from photobook_db.db import Database
 from photobook_db.db.models import ApiToken, User
 from photobook_db.services.auth import AuthService, Role
-from photobook_db.utils.problems import Problem
 
-PASSWORD = "correct horse battery"
+from ...helpers import PASSWORD, raised_problem
 
 
 class TestClock:
@@ -39,12 +38,6 @@ def clock() -> TestClock:
 @pytest.fixture
 def auth(database: Database, clock: TestClock) -> AuthService:
     return AuthService(database, now=clock.now)
-
-
-def raised_problem(action: object) -> Problem:
-    with pytest.raises(Problem) as raised:
-        action()  # type: ignore[operator]
-    return raised.value
 
 
 def test_setup_is_required_until_an_admin_exists(auth: AuthService) -> None:

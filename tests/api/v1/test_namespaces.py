@@ -1,27 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import pytest
 from fastapi.testclient import TestClient
 
-from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.tags import TagName
-
-PASSWORD = "correct horse battery"
-
-
-def headers_for(client: TestClient, username: str, role: Role) -> dict[str, str]:
-    auth: AuthService = client.app.state.auth
-    auth.create_user(username, PASSWORD, role)
-    response = client.post(
-        "/api/v1/auth/tokens", json={"username": username, "password": PASSWORD, "device_name": "test"}
-    )
-    return {"Authorization": f"Bearer {response.json()['token']}"}
-
-
-@pytest.fixture
-def user_headers(client: TestClient) -> dict[str, str]:
-    return headers_for(client, "restricted_user", Role.USER)
 
 
 def test_listing_needs_a_login(client: TestClient) -> None:

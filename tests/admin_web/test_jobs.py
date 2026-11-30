@@ -3,7 +3,6 @@
 
 import dataclasses
 import re
-import time
 from pathlib import Path
 
 import pytest
@@ -14,9 +13,10 @@ from sqlalchemy import update
 
 from photobook_db.config import Config
 from photobook_db.db.models import Job
-from photobook_db.services.jobs import JobInfo, JobKind, JobStatus
+from photobook_db.services.jobs import JobKind, JobStatus
 from photobook_db.services.server_settings import SettingsChanges
 
+from ..helpers import wait_for_job
 from .conftest import csrf_token_in
 
 REFRESH = '<meta http-equiv="refresh" content="2">'
@@ -34,18 +34,6 @@ def config(config: Config, tmp_path: Path) -> Config:
 def start_import(browser: TestClient, **fields: str) -> Response:
     form = {"csrf_token": csrf_token_in(browser.get("/admin/import").text)} | fields
     return browser.post("/admin/import/new", data=form, follow_redirects=False)
-
-
-def finished(browser: TestClient, job_id: int) -> JobInfo:
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        job = browser.app.state.jobs.get_job(job_id)
-        if job.status in (JobStatus.DONE, JobStatus.FAILED):
-            return job
-
-        time.sleep(0.01)
-
-    raise AssertionError(f"Job {job_id} did not finish in time")
 
 
 def test_needs_a_login(client: TestClient) -> None:
@@ -82,7 +70,7 @@ def test_rescan_finds_new_folders_and_keeps_what_was_entered(admin_browser: Test
 def test_import_page_has_a_tag_field_per_namespace(admin_browser: TestClient) -> None:
     admin_browser.app.state.tags.create_namespace("weather", single_value=True)
     location = start_import(admin_browser, source_subdir="holiday", tag_category="photo").headers["location"]
-    finished(admin_browser, int(location.rsplit("/", 1)[1]))  # so that an image has category:photo
+    wait_for_job(admin_browser.app.state.jobs, int(location.rsplit("/", 1)[1]))  # so that an image has category:photo
 
     page = admin_browser.get("/admin/import/new").text
 
@@ -107,7 +95,7 @@ def test_imports_a_folder_and_shows_the_result(admin_browser: TestClient) -> Non
     )
 
     job_id = int(response.headers["location"].removeprefix("/admin/import/"))
-    job = finished(admin_browser, job_id)
+    job = wait_for_job(admin_browser.app.state.jobs, job_id)
     tags = ["author:sample_artist", "author:Other Artist", "rating:public", "general:summer"]
     assert job.params == {"source_subdir": "holiday", "remove_originals": False, "tags": tags}
     page = admin_browser.get(f"/admin/import/{job_id}").text
@@ -123,7 +111,7 @@ def test_shows_files_over_the_upload_limits(admin_browser: TestClient) -> None:
     admin_browser.app.state.settings.set("max_image_upload_bytes", 100)
     admin_browser.app.state.settings.set("max_video_upload_bytes", 100)
     job_id = int(start_import(admin_browser, source_subdir="holiday").headers["location"].rsplit("/", 1)[1])
-    finished(admin_browser, job_id)
+    wait_for_job(admin_browser.app.state.jobs, job_id)
 
     page = admin_browser.get(f"/admin/import/{job_id}").text
 
@@ -149,7 +137,7 @@ def test_older_import_results_show_no_files_too_large(admin_browser: TestClient)
 def test_import_ignores_a_meta_field(admin_browser: TestClient) -> None:
     response = start_import(admin_browser, source_subdir="holiday", tag_general="summer", tag_meta="video")
 
-    job = finished(admin_browser, int(response.headers["location"].rsplit("/", 1)[1]))
+    job = wait_for_job(admin_browser.app.state.jobs, int(response.headers["location"].rsplit("/", 1)[1]))
     assert job.params["tags"] == ["general:summer"]
 
 
@@ -205,7 +193,7 @@ def test_relayout_job_is_linked_from_the_settings(admin_browser: TestClient) -> 
     )
     assert job is not None
 
-    finished(admin_browser, job.id)
+    wait_for_job(admin_browser.app.state.jobs, job.id)
     page = admin_browser.get(f"/admin/import/{job.id}").text
 
     assert "Moving files to the path template" in page
@@ -219,7 +207,7 @@ def start_removal(browser: TestClient) -> Response:
 
 def test_removes_the_finished_jobs(admin_browser: TestClient) -> None:
     job_id = int(start_import(admin_browser, source_subdir="holiday").headers["location"].rsplit("/", 1)[1])
-    finished(admin_browser, job_id)
+    wait_for_job(admin_browser.app.state.jobs, job_id)
     assert "24 hours after they finish." in admin_browser.get("/admin/import").text
 
     response = start_removal(admin_browser)
@@ -255,7 +243,7 @@ def test_old_addresses_lead_to_the_import_pages(client: TestClient, old_url: str
 
 def test_shows_a_meta_tags_job(admin_browser: TestClient) -> None:
     job = admin_browser.app.state.jobs.submit(JobKind.META_TAGS, {}, None)
-    finished(admin_browser, job.id)
+    wait_for_job(admin_browser.app.state.jobs, job.id)
 
     page = admin_browser.get(f"/admin/import/{job.id}").text
 
@@ -265,7 +253,7 @@ def test_shows_a_meta_tags_job(admin_browser: TestClient) -> None:
 
 def test_shows_which_files_failed(admin_browser: TestClient) -> None:
     job = admin_browser.app.state.jobs.submit(JobKind.META_TAGS, {}, None)
-    finished(admin_browser, job.id)
+    wait_for_job(admin_browser.app.state.jobs, job.id)
     with admin_browser.app.state.database.session() as session:
         failed = {"tagged": 0, "failed": [{"media_id": 7, "code": "unreadable"}]}
         session.execute(update(Job).where(Job.id == job.id).values(result=failed))

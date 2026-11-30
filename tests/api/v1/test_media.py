@@ -19,25 +19,8 @@ from photobook_db.config import Config
 from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.access import Restrictions
 from photobook_db.utils.exif_orientation import read_orientation
-from photobook_db.services.auth import Role
 
-from ...tag_lists import user_tags
-
-PASSWORD = "correct horse battery"
-
-
-@pytest.fixture
-def headers(client: TestClient) -> dict[str, str]:
-    client.app.state.auth.create_user("restricted_user", PASSWORD, Role.USER)
-    login = {"username": "restricted_user", "password": PASSWORD, "device_name": "t"}
-    response = client.post("/api/v1/auth/tokens", json=login)
-    return {"Authorization": f"Bearer {response.json()['token']}"}
-
-
-def jpeg_bytes(size: tuple[int, int] = (40, 30), colour: str = "teal") -> bytes:
-    buffer = io.BytesIO()
-    Image.new("RGB", size, colour).save(buffer, format="JPEG")
-    return buffer.getvalue()
+from ...helpers import jpeg_bytes, user_tags
 
 
 def noise_jpeg_bytes(size: tuple[int, int]) -> bytes:
@@ -69,15 +52,15 @@ def incoming_files(config: Config) -> list[str]:
 
 
 @pytest.fixture
-def uploaded(client: TestClient, headers: dict[str, str]) -> dict:
+def uploaded(client: TestClient, user_headers: dict[str, str]) -> dict:
     content = jpeg_bytes()
     metadata = {"original_filename": "beach.jpg", "tags": ["category:photo", "summer"]}
-    response = upload(client, headers, content, metadata)
+    response = upload(client, user_headers, content, metadata)
     assert response.status_code == 201
     return response.json() | {"content": content}
 
 
-def test_upload_returns_the_media_object(client: TestClient, headers: dict[str, str]) -> None:
+def test_upload_returns_the_media_object(client: TestClient, user_headers: dict[str, str]) -> None:
     content = jpeg_bytes()
     metadata = {
         "original_filename": "beach.jpg",
@@ -86,7 +69,7 @@ def test_upload_returns_the_media_object(client: TestClient, headers: dict[str, 
         "tags": ["category:photo", "summer"],
     }
 
-    response = upload(client, headers, content, metadata)
+    response = upload(client, user_headers, content, metadata)
 
     assert response.status_code == 201
     image = response.json()
@@ -103,18 +86,18 @@ def test_upload_returns_the_media_object(client: TestClient, headers: dict[str, 
     }
 
 
-def test_upload_gets_its_meta_tags_from_the_server(client: TestClient, headers: dict[str, str]) -> None:
-    response = upload(client, headers, jpeg_bytes(size=(1600, 1200)))
+def test_upload_gets_its_meta_tags_from_the_server(client: TestClient, user_headers: dict[str, str]) -> None:
+    response = upload(client, user_headers, jpeg_bytes(size=(1600, 1200)))
 
     assert [tag for tag in response.json()["tags"] if tag.startswith("meta:")] == [
         "meta:hi_res", "meta:jpeg", "meta:still_image"
     ]
 
 
-def test_upload_with_a_meta_tag_is_refused(client: TestClient, headers: dict[str, str], config: Config) -> None:
+def test_upload_with_a_meta_tag_is_refused(client: TestClient, user_headers: dict[str, str], config: Config) -> None:
     metadata = {"original_filename": "beach.jpg", "tags": ["meta:video"]}
 
-    response = upload(client, headers, jpeg_bytes(), metadata)
+    response = upload(client, user_headers, jpeg_bytes(), metadata)
 
     assert (response.status_code, response.json()["code"], response.json()["tags"]) == (
         422, "tag_read_only", ["meta:video"]
@@ -127,9 +110,9 @@ def test_upload_needs_a_login(client: TestClient) -> None:
 
 
 def test_duplicate_upload_names_the_existing_item(
-    client: TestClient, headers: dict[str, str], uploaded: dict
+    client: TestClient, user_headers: dict[str, str], uploaded: dict
 ) -> None:
-    response = upload(client, headers, uploaded["content"])
+    response = upload(client, user_headers, uploaded["content"])
 
     assert response.status_code == 409
     assert response.json()["existing_media_id"] == uploaded["id"]
@@ -145,14 +128,14 @@ def test_duplicate_upload_names_the_existing_item(
 )
 def test_refused_uploads_leave_nothing_behind(
     client: TestClient,
-    headers: dict[str, str],
+    user_headers: dict[str, str],
     config: Config,
     content: bytes | None,
     metadata: dict,
     status: int,
     code: str,
 ) -> None:
-    response = upload(client, headers, content or jpeg_bytes(), metadata)
+    response = upload(client, user_headers, content or jpeg_bytes(), metadata)
 
     assert (response.status_code, response.json()["code"]) == (status, code)
     assert incoming_files(config) == []
@@ -167,19 +150,19 @@ def test_refused_uploads_leave_nothing_behind(
     ],
 )
 def test_invalid_metadata_names_the_field(
-    client: TestClient, headers: dict[str, str], config: Config, metadata: dict | str, field: str
+    client: TestClient, user_headers: dict[str, str], config: Config, metadata: dict | str, field: str
 ) -> None:
-    response = upload(client, headers, jpeg_bytes(), metadata)
+    response = upload(client, user_headers, jpeg_bytes(), metadata)
 
     assert response.status_code == 422
     assert response.json()["errors"][0]["field"].startswith(field)
     assert incoming_files(config) == []
 
 
-def test_missing_part_is_named(client: TestClient, headers: dict[str, str]) -> None:
+def test_missing_part_is_named(client: TestClient, user_headers: dict[str, str]) -> None:
     response = client.post(
         "/api/v1/media",
-        headers=headers,
+        headers=user_headers,
         data={"metadata": '{"original_filename": "a.jpg"}'},
         files={"other": ("x", b"x")},
     )
@@ -188,8 +171,8 @@ def test_missing_part_is_named(client: TestClient, headers: dict[str, str]) -> N
     assert response.json()["errors"][0] == {"field": "file", "message": "This part is missing."}
 
 
-def test_body_must_be_multipart(client: TestClient, headers: dict[str, str]) -> None:
-    response = client.post("/api/v1/media", headers=headers, json={"original_filename": "a.jpg"})
+def test_body_must_be_multipart(client: TestClient, user_headers: dict[str, str]) -> None:
+    response = client.post("/api/v1/media", headers=user_headers, json={"original_filename": "a.jpg"})
 
     assert response.status_code == 422
     assert response.json()["errors"][0]["field"] == "body"
@@ -202,7 +185,7 @@ def test_body_must_be_multipart(client: TestClient, headers: dict[str, str]) -> 
 )
 def test_too_large_upload_is_refused(
     client: TestClient,
-    headers: dict[str, str],
+    user_headers: dict[str, str],
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
     image_size: tuple[int, int],
@@ -217,7 +200,7 @@ def test_too_large_upload_is_refused(
         _upload_receiver, "MultipartParser", lambda *arguments: parsers_created.append(1) or real_parser(*arguments)
     )
 
-    response = upload(client, headers, content)
+    response = upload(client, user_headers, content)
 
     assert response.status_code == 413
     assert (response.json()["code"], response.json()["limit_bytes"]) == ("file_too_large", 1000)
@@ -226,31 +209,31 @@ def test_too_large_upload_is_refused(
 
 
 def test_image_over_the_image_limit_is_refused_when_videos_may_be_larger(
-    client: TestClient, headers: dict[str, str], config: Config
+    client: TestClient, user_headers: dict[str, str], config: Config
 ) -> None:
     client.app.state.settings.set("max_image_upload_bytes", 1000)
 
-    response = upload(client, headers, noise_jpeg_bytes((300, 200)))
+    response = upload(client, user_headers, noise_jpeg_bytes((300, 200)))
 
     assert response.status_code == 413
     assert (response.json()["code"], response.json()["limit_bytes"]) == ("file_too_large", 1000)
     assert incoming_files(config) == []
 
 
-def test_get_media_returns_the_same_object(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    response = client.get(f"/api/v1/media/{uploaded['id']}", headers=headers)
+def test_get_media_returns_the_same_object(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    response = client.get(f"/api/v1/media/{uploaded['id']}", headers=user_headers)
 
     assert response.status_code == 200
     assert response.json() == {key: value for key, value in uploaded.items() if key != "content"}
 
 
-def test_unknown_item_is_not_found(client: TestClient, headers: dict[str, str]) -> None:
+def test_unknown_item_is_not_found(client: TestClient, user_headers: dict[str, str]) -> None:
     for path in ("/api/v1/media/999", "/api/v1/media/999/file", "/api/v1/media/999/thumbnail"):
-        assert client.get(path, headers=headers).status_code == 404
+        assert client.get(path, headers=user_headers).status_code == 404
 
 
-def test_file_is_the_original(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    response = client.get(f"/api/v1/media/{uploaded['id']}/file", headers=headers)
+def test_file_is_the_original(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    response = client.get(f"/api/v1/media/{uploaded['id']}/file", headers=user_headers)
 
     assert response.status_code == 200
     assert response.content == uploaded["content"]
@@ -260,26 +243,28 @@ def test_file_is_the_original(client: TestClient, headers: dict[str, str], uploa
 
 
 def test_file_unchanged_since_last_time_is_304(
-    client: TestClient, headers: dict[str, str], uploaded: dict
+    client: TestClient, user_headers: dict[str, str], uploaded: dict
 ) -> None:
     response = client.get(
-        f"/api/v1/media/{uploaded['id']}/file", headers=headers | {"If-None-Match": f'"{uploaded["sha256"]}-0"'}
+        f"/api/v1/media/{uploaded['id']}/file", headers=user_headers | {"If-None-Match": f'"{uploaded["sha256"]}-0"'}
     )
 
     assert response.status_code == 304
     assert response.content == b""
 
 
-def test_file_supports_ranges(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    response = client.get(f"/api/v1/media/{uploaded['id']}/file", headers=headers | {"Range": "bytes=0-9"})
+def test_file_supports_ranges(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    response = client.get(f"/api/v1/media/{uploaded['id']}/file", headers=user_headers | {"Range": "bytes=0-9"})
 
     assert response.status_code == 206
     assert response.content == uploaded["content"][:10]
 
 
 @pytest.mark.parametrize("size", [256, 1024])
-def test_thumbnail_is_cacheable_webp(client: TestClient, headers: dict[str, str], uploaded: dict, size: int) -> None:
-    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", params={"size": size}, headers=headers)
+def test_thumbnail_is_cacheable_webp(
+    client: TestClient, user_headers: dict[str, str], uploaded: dict, size: int
+) -> None:
+    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", params={"size": size}, headers=user_headers)
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/webp"
@@ -288,26 +273,26 @@ def test_thumbnail_is_cacheable_webp(client: TestClient, headers: dict[str, str]
     assert Image.open(io.BytesIO(response.content)).format == "WEBP"
 
 
-def test_thumbnail_size_must_be_256_or_1024(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", params={"size": 512}, headers=headers)
+def test_thumbnail_size_must_be_256_or_1024(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", params={"size": 512}, headers=user_headers)
 
     assert response.status_code == 422
 
 
 def test_thumbnail_unchanged_since_last_time_is_304(
-    client: TestClient, headers: dict[str, str], uploaded: dict
+    client: TestClient, user_headers: dict[str, str], uploaded: dict
 ) -> None:
     etag = f'"{uploaded["sha256"]}-0-256"'
 
-    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", headers=headers | {"If-None-Match": etag})
+    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", headers=user_headers | {"If-None-Match": etag})
 
     assert response.status_code == 304
 
 
-def test_missing_thumbnail_is_made_again(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
+def test_missing_thumbnail_is_made_again(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
     client.app.state.previews.delete_thumbnails(uploaded["sha256"])
 
-    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", headers=headers)
+    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", headers=user_headers)
 
     assert response.status_code == 200
     assert client.app.state.previews.thumbnail_path(uploaded["sha256"], 256).exists()
@@ -315,16 +300,16 @@ def test_missing_thumbnail_is_made_again(client: TestClient, headers: dict[str, 
 
 # A new revision: the file changed, e.g. by a saved rotation.
 def test_a_new_revision_has_new_etags_and_thumbnails(
-    client: TestClient, headers: dict[str, str], uploaded: dict
+    client: TestClient, user_headers: dict[str, str], uploaded: dict
 ) -> None:
     assert uploaded["revision"] == 0
     with client.app.state.database.session() as session:
         session.execute(update(MediaModel).where(MediaModel.id == uploaded["id"]).values(revision=1))
         session.commit()
 
-    image = client.get(f"/api/v1/media/{uploaded['id']}", headers=headers).json()
-    file = client.get(image["links"]["file"], headers=headers)
-    thumbnail = client.get(image["links"]["thumbnail"], headers=headers)
+    image = client.get(f"/api/v1/media/{uploaded['id']}", headers=user_headers).json()
+    file = client.get(image["links"]["file"], headers=user_headers)
+    thumbnail = client.get(image["links"]["thumbnail"], headers=user_headers)
 
     assert image["revision"] == 1
     assert image["links"]["file"] == f"/api/v1/media/{uploaded['id']}/file?rev=1"
@@ -347,8 +332,8 @@ def jpeg_image_data(content: bytes) -> bytes:
     return content[content.index(b"\xff\xda"):]
 
 
-def test_turns_a_jpeg_in_its_exif_orientation(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    response = rotate(client, headers, uploaded["id"], 90)
+def test_turns_a_jpeg_in_its_exif_orientation(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    response = rotate(client, user_headers, uploaded["id"], 90)
 
     assert response.status_code == 200
     image = response.json()
@@ -356,18 +341,18 @@ def test_turns_a_jpeg_in_its_exif_orientation(client: TestClient, headers: dict[
     assert image["revision"] == 1
     assert image["sha256"] == uploaded["sha256"]  # still a duplicate of the uploaded file
     assert image["storage_path"] == uploaded["storage_path"]
-    content = image_file(client, headers, uploaded["id"])
+    content = image_file(client, user_headers, uploaded["id"])
     assert read_orientation(content) == 6
     assert jpeg_image_data(content) == jpeg_image_data(uploaded["content"])
     assert image["file_size"] == len(content)
 
 
-def test_makes_new_thumbnails_after_a_turn(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
+def test_makes_new_thumbnails_after_a_turn(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
     thumbnails = client.app.state.previews
 
-    rotate(client, headers, uploaded["id"], 90)
+    rotate(client, user_headers, uploaded["id"], 90)
 
-    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", params={"rev": 1}, headers=headers)
+    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", params={"rev": 1}, headers=user_headers)
     assert Image.open(io.BytesIO(response.content)).size == (30, 40)
     assert thumbnails.thumbnail_path(uploaded["sha256"], 256, revision=1).exists()
     assert not thumbnails.thumbnail_path(uploaded["sha256"], 256).exists()
@@ -396,58 +381,58 @@ def test_a_turn_waits_while_files_change(client: TestClient, uploaded: dict) -> 
     assert read_orientation(storage.absolute_path(moved_to).read_bytes()) == 6
 
 
-def test_turns_add_up(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    rotate(client, headers, uploaded["id"], 90)
+def test_turns_add_up(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    rotate(client, user_headers, uploaded["id"], 90)
 
-    image = rotate(client, headers, uploaded["id"], 90).json()
+    image = rotate(client, user_headers, uploaded["id"], 90).json()
 
     assert (image["width"], image["height"]) == (40, 30)
     assert image["revision"] == 2
-    assert read_orientation(image_file(client, headers, uploaded["id"])) == 3
+    assert read_orientation(image_file(client, user_headers, uploaded["id"])) == 3
 
 
-def test_turns_the_pixels_of_a_png(client: TestClient, headers: dict[str, str]) -> None:
+def test_turns_the_pixels_of_a_png(client: TestClient, user_headers: dict[str, str]) -> None:
     original = Image.new("RGB", (40, 30), "red")
     original.paste("blue", (20, 0, 40, 30))
     buffer = io.BytesIO()
     original.save(buffer, format="PNG")
-    uploaded = upload(client, headers, buffer.getvalue(), {"original_filename": "flag.png"}).json()
+    uploaded = upload(client, user_headers, buffer.getvalue(), {"original_filename": "flag.png"}).json()
 
-    image = rotate(client, headers, uploaded["id"], 270).json()
+    image = rotate(client, user_headers, uploaded["id"], 270).json()
 
     assert (image["width"], image["height"]) == (30, 40)
-    turned = Image.open(io.BytesIO(image_file(client, headers, uploaded["id"])))
+    turned = Image.open(io.BytesIO(image_file(client, user_headers, uploaded["id"])))
     assert turned.format == "PNG"
     assert turned.tobytes() == original.transpose(Image.Transpose.ROTATE_90).tobytes()  # lossless
 
 
-def test_refuses_to_turn_a_webp(client: TestClient, headers: dict[str, str]) -> None:
+def test_refuses_to_turn_a_webp(client: TestClient, user_headers: dict[str, str]) -> None:
     buffer = io.BytesIO()
     Image.new("RGB", (40, 30), "teal").save(buffer, format="WEBP")
-    uploaded = upload(client, headers, buffer.getvalue(), {"original_filename": "sea.webp"}).json()
+    uploaded = upload(client, user_headers, buffer.getvalue(), {"original_filename": "sea.webp"}).json()
 
-    response = rotate(client, headers, uploaded["id"], 90)
+    response = rotate(client, user_headers, uploaded["id"], 90)
 
     assert response.status_code == 422
     assert response.json()["code"] == "rotation_not_supported"
-    assert image_file(client, headers, uploaded["id"]) == buffer.getvalue()
-    assert client.get(f"/api/v1/media/{uploaded['id']}", headers=headers).json()["revision"] == 0
+    assert image_file(client, user_headers, uploaded["id"]) == buffer.getvalue()
+    assert client.get(f"/api/v1/media/{uploaded['id']}", headers=user_headers).json()["revision"] == 0
 
 
-def test_turns_only_by_quarters(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    assert rotate(client, headers, uploaded["id"], 45).status_code == 422
+def test_turns_only_by_quarters(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    assert rotate(client, user_headers, uploaded["id"], 45).status_code == 422
 
 
-def test_cannot_turn_an_unknown_image(client: TestClient, headers: dict[str, str]) -> None:
-    assert rotate(client, headers, 999, 90).status_code == 404
+def test_cannot_turn_an_unknown_image(client: TestClient, user_headers: dict[str, str]) -> None:
+    assert rotate(client, user_headers, 999, 90).status_code == 404
 
 
 def test_search_needs_a_login(client: TestClient) -> None:
     assert client.get("/api/v1/media").status_code == 401
 
 
-def test_search_returns_media_objects(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    response = client.get("/api/v1/media", params={"q": "category:photo summer"}, headers=headers)
+def test_search_returns_media_objects(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    response = client.get("/api/v1/media", params={"q": "category:photo summer"}, headers=user_headers)
 
     assert response.status_code == 200
     body = response.json()
@@ -457,54 +442,58 @@ def test_search_returns_media_objects(client: TestClient, headers: dict[str, str
     assert body["effective_query"] == "category:photo summer"
 
 
-def test_search_pages_with_the_cursor(client: TestClient, headers: dict[str, str]) -> None:
+def test_search_pages_with_the_cursor(client: TestClient, user_headers: dict[str, str]) -> None:
     for colour in ("red", "green", "blue"):
-        upload(client, headers, jpeg_bytes(colour=colour))
+        upload(client, user_headers, jpeg_bytes(colour=colour))
 
-    first = client.get("/api/v1/media", params={"limit": 2}, headers=headers).json()
-    second = client.get("/api/v1/media", params={"limit": 2, "cursor": first["next_cursor"]}, headers=headers).json()
+    first = client.get("/api/v1/media", params={"limit": 2}, headers=user_headers).json()
+    second = client.get(
+        "/api/v1/media", params={"limit": 2, "cursor": first["next_cursor"]}, headers=user_headers
+    ).json()
 
     assert len(first["items"]) == 2 and len(second["items"]) == 1
     assert second["next_cursor"] is None
 
 
 def test_the_first_page_says_how_many_a_search_finds(
-    client: TestClient, headers: dict[str, str], uploaded: dict
+    client: TestClient, user_headers: dict[str, str], uploaded: dict
 ) -> None:
     for colour in ("red", "green"):
-        upload(client, headers, jpeg_bytes(colour=colour))
+        upload(client, user_headers, jpeg_bytes(colour=colour))
 
-    first = client.get("/api/v1/media", params={"limit": 2}, headers=headers).json()
-    second = client.get("/api/v1/media", params={"limit": 2, "cursor": first["next_cursor"]}, headers=headers).json()
-    photos = client.get("/api/v1/media", params={"q": "category:photo summer"}, headers=headers).json()
+    first = client.get("/api/v1/media", params={"limit": 2}, headers=user_headers).json()
+    second = client.get(
+        "/api/v1/media", params={"limit": 2, "cursor": first["next_cursor"]}, headers=user_headers
+    ).json()
+    photos = client.get("/api/v1/media", params={"q": "category:photo summer"}, headers=user_headers).json()
 
     assert (first["total"], second["total"], photos["total"]) == (3, None, 1)
 
 
-def test_invalid_query_says_where(client: TestClient, headers: dict[str, str]) -> None:
-    response = client.get("/api/v1/media", params={"q": "summer beach,,sand"}, headers=headers)
+def test_invalid_query_says_where(client: TestClient, user_headers: dict[str, str]) -> None:
+    response = client.get("/api/v1/media", params={"q": "summer beach,,sand"}, headers=user_headers)
 
     assert response.status_code == 400
     assert (response.json()["code"], response.json()["position"]) == ("invalid_query", 13)
 
 
 @pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 501}, {"sort": "size"}, {"sort": "random"}])
-def test_invalid_search_parameters(client: TestClient, headers: dict[str, str], params: dict) -> None:
-    assert client.get("/api/v1/media", params=params, headers=headers).status_code == 422
+def test_invalid_search_parameters(client: TestClient, user_headers: dict[str, str], params: dict) -> None:
+    assert client.get("/api/v1/media", params=params, headers=user_headers).status_code == 422
 
 
-def test_counts_the_media_of_each_of_its_tags(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    upload(client, headers, jpeg_bytes(colour="red"), {"original_filename": "dusk.jpg", "tags": ["summer"]})
+def test_counts_the_media_of_each_of_its_tags(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    upload(client, user_headers, jpeg_bytes(colour="red"), {"original_filename": "dusk.jpg", "tags": ["summer"]})
 
-    response = client.get(f"/api/v1/media/{uploaded['id']}/tag-counts", headers=headers)
+    response = client.get(f"/api/v1/media/{uploaded['id']}/tag-counts", headers=user_headers)
 
     counts = {item["tag"]: item["media_count"] for item in response.json()["items"]}
     assert [item["tag"] for item in response.json()["items"]] == uploaded["tags"]
     assert (counts["general:summer"], counts["category:photo"], counts["meta:jpeg"]) == (2, 1, 2)
 
 
-def test_tag_counts_of_an_unknown_item_are_not_found(client: TestClient, headers: dict[str, str]) -> None:
-    assert client.get("/api/v1/media/999/tag-counts", headers=headers).status_code == 404
+def test_tag_counts_of_an_unknown_item_are_not_found(client: TestClient, user_headers: dict[str, str]) -> None:
+    assert client.get("/api/v1/media/999/tag-counts", headers=user_headers).status_code == 404
 
 
 def test_changing_tags_needs_a_login(client: TestClient) -> None:
@@ -512,24 +501,23 @@ def test_changing_tags_needs_a_login(client: TestClient) -> None:
     assert client.post("/api/v1/media/bulk-tags", json={"media_ids": [1], "add_tags": ["x"]}).status_code == 401
 
 
-def test_patch_adds_and_removes_tags(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
-    response = client.patch(
-        f"/api/v1/media/{uploaded['id']}", json={"add_tags": ["Sunset"], "remove_tags": ["summer"]}, headers=headers
-    )
+def test_patch_adds_and_removes_tags(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    body = {"add_tags": ["Sunset"], "remove_tags": ["summer"]}
+    response = client.patch(f"/api/v1/media/{uploaded['id']}", json=body, headers=user_headers)
 
     assert response.status_code == 200
     assert user_tags(response.json()["tags"]) == ["category:photo", "general:sunset"]
 
 
 def test_patch_moves_the_file_with_a_folder_forming_tag(
-    client: TestClient, headers: dict[str, str], uploaded: dict
+    client: TestClient, user_headers: dict[str, str], uploaded: dict
 ) -> None:
     response = client.patch(
-        f"/api/v1/media/{uploaded['id']}", json={"add_tags": ["category:artwork"]}, headers=headers
+        f"/api/v1/media/{uploaded['id']}", json={"add_tags": ["category:artwork"]}, headers=user_headers
     )
 
     assert response.json()["storage_path"].startswith("artwork/")
-    file_response = client.get(f"/api/v1/media/{uploaded['id']}/file", headers=headers)
+    file_response = client.get(f"/api/v1/media/{uploaded['id']}/file", headers=user_headers)
     assert file_response.content == uploaded["content"]
 
 
@@ -543,48 +531,56 @@ def test_patch_moves_the_file_with_a_folder_forming_tag(
     ],
 )
 def test_patch_refusals(
-    client: TestClient, headers: dict[str, str], uploaded: dict, path_id: int | None, body: dict, status: int, code: str
+    client: TestClient,
+    user_headers: dict[str, str],
+    uploaded: dict,
+    path_id: int | None,
+    body: dict,
+    status: int,
+    code: str,
 ) -> None:
-    response = client.patch(f"/api/v1/media/{path_id or uploaded['id']}", json=body, headers=headers)
+    response = client.patch(f"/api/v1/media/{path_id or uploaded['id']}", json=body, headers=user_headers)
 
     assert (response.status_code, response.json()["code"]) == (status, code)
 
 
-def test_bulk_changes_every_item(client: TestClient, headers: dict[str, str]) -> None:
-    ids = [upload(client, headers, jpeg_bytes(colour=colour)).json()["id"] for colour in ("red", "green")]
+def test_bulk_changes_every_item(client: TestClient, user_headers: dict[str, str]) -> None:
+    ids = [upload(client, user_headers, jpeg_bytes(colour=colour)).json()["id"] for colour in ("red", "green")]
 
     body = {"media_ids": ids, "add_tags": ["album:trip"]}
 
-    response = client.post("/api/v1/media/bulk-tags", json=body, headers=headers)
+    response = client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
 
     assert [item["id"] for item in response.json()["items"]] == ids
     assert [user_tags(item["tags"]) for item in response.json()["items"]] == [["album:trip"], ["album:trip"]]
     for media_id in ids:
-        assert user_tags(client.get(f"/api/v1/media/{media_id}", headers=headers).json()["tags"]) == ["album:trip"]
+        assert user_tags(client.get(f"/api/v1/media/{media_id}", headers=user_headers).json()["tags"]) == ["album:trip"]
 
 
-def test_bulk_refuses_meta_tags(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
+def test_bulk_refuses_meta_tags(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
     body = {"media_ids": [uploaded["id"]], "add_tags": ["meta:video"]}
 
-    response = client.post("/api/v1/media/bulk-tags", json=body, headers=headers)
+    response = client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
 
     assert (response.status_code, response.json()["code"]) == (422, "tag_read_only")
 
 
-def test_bulk_with_an_unknown_id_changes_nothing(client: TestClient, headers: dict[str, str], uploaded: dict) -> None:
+def test_bulk_with_an_unknown_id_changes_nothing(
+    client: TestClient, user_headers: dict[str, str], uploaded: dict
+) -> None:
     body = {"media_ids": [uploaded["id"], 999], "add_tags": ["album:trip"]}
 
-    response = client.post("/api/v1/media/bulk-tags", json=body, headers=headers)
+    response = client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
 
     assert response.status_code == 404
-    assert "album:trip" not in client.get(f"/api/v1/media/{uploaded['id']}", headers=headers).json()["tags"]
+    assert "album:trip" not in client.get(f"/api/v1/media/{uploaded['id']}", headers=user_headers).json()["tags"]
 
 
 @pytest.mark.parametrize("media_ids", [[], list(range(1, 1002))], ids=["none", "over 1000"])
-def test_bulk_takes_1_to_1000_items(client: TestClient, headers: dict[str, str], media_ids: list[int]) -> None:
+def test_bulk_takes_1_to_1000_items(client: TestClient, user_headers: dict[str, str], media_ids: list[int]) -> None:
     body = {"media_ids": media_ids, "add_tags": ["x"]}
 
-    response = client.post("/api/v1/media/bulk-tags", json=body, headers=headers)
+    response = client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
 
     assert response.status_code == 422
     assert response.json()["errors"][0]["field"] == "body.media_ids"

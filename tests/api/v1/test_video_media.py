@@ -19,28 +19,18 @@ from PIL import Image
 from sqlalchemy import update
 
 from photobook_db.db.models import Media as MediaModel
-from photobook_db.services.auth import Role
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.utils.time import utc_now
 
-PASSWORD = "correct horse battery"
-
-
-@pytest.fixture
-def headers(client: TestClient) -> dict[str, str]:
-    client.app.state.auth.create_user("restricted_user", PASSWORD, Role.USER)
-    login = {"username": "restricted_user", "password": PASSWORD, "device_name": "t"}
-    return {"Authorization": f"Bearer {client.post('/api/v1/auth/tokens', json=login).json()['token']}"}
+from ...helpers import jpeg_bytes
 
 
 def upload(client: TestClient, headers: dict[str, str], file_name: str, colour: str) -> int:
-    buffer = io.BytesIO()
-    Image.new("RGB", (40, 30), colour).save(buffer, format="JPEG")
     metadata = {"original_filename": file_name, "tags": ["general:coast"]}
     response = client.post(
         "/api/v1/media",
         headers=headers,
-        files={"file": (file_name, buffer.getvalue(), "image/jpeg")},
+        files={"file": (file_name, jpeg_bytes(colour), "image/jpeg")},
         data={"metadata": json.dumps(metadata)},
     )
     assert response.status_code == 201, response.text
@@ -48,10 +38,10 @@ def upload(client: TestClient, headers: dict[str, str], file_name: str, colour: 
 
 
 @pytest.fixture
-def coast(client: TestClient, headers: dict[str, str]) -> dict[str, int]:
+def coast(client: TestClient, user_headers: dict[str, str]) -> dict[str, int]:
     """A photo and a video of the coast."""
-    photo = upload(client, headers, "photo.jpg", "teal")
-    video = upload(client, headers, "waves.jpg", "navy")
+    photo = upload(client, user_headers, "photo.jpg", "teal")
+    video = upload(client, user_headers, "waves.jpg", "navy")
     with client.app.state.database.session() as session:
         session.execute(
             update(MediaModel)
@@ -84,28 +74,28 @@ def counted(client: TestClient, headers: dict[str, str], **params: object) -> in
 
 
 def test_finds_photos_and_videos_unless_asked(
-    client: TestClient, headers: dict[str, str], coast: dict[str, int]
+    client: TestClient, user_headers: dict[str, str], coast: dict[str, int]
 ) -> None:
-    assert found(client, headers) == sorted(coast.values())
-    assert counted(client, headers) == 2
+    assert found(client, user_headers) == sorted(coast.values())
+    assert counted(client, user_headers) == 2
 
 
-def test_finds_one_kind_when_asked(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    assert found(client, headers, media_kind="image") == [coast["photo"]]
-    assert found(client, headers, media_kind="video") == [coast["video"]]
-    assert counted(client, headers, media_kind="image") == 1
-    assert counted(client, headers, media_kind="video") == 1
+def test_finds_one_kind_when_asked(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
+    assert found(client, user_headers, media_kind="image") == [coast["photo"]]
+    assert found(client, user_headers, media_kind="video") == [coast["video"]]
+    assert counted(client, user_headers, media_kind="image") == 1
+    assert counted(client, user_headers, media_kind="video") == 1
 
 
-def test_refuses_an_unknown_kind(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    response = client.get("/api/v1/media", headers=headers, params={"media_kind": "sound"})
+def test_refuses_an_unknown_kind(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
+    response = client.get("/api/v1/media", headers=user_headers, params={"media_kind": "sound"})
 
     assert response.status_code == 422
     assert response.json()["code"] == "validation_error"
 
 
-def test_a_video_has_its_details(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    video = client.get(f"/api/v1/media/{coast['video']}", headers=headers).json()
+def test_a_video_has_its_details(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
+    video = client.get(f"/api/v1/media/{coast['video']}", headers=user_headers).json()
 
     assert video["media_kind"] == "video"
     assert video["taken_at_source"] == "container"
@@ -116,10 +106,10 @@ def test_a_video_has_its_details(client: TestClient, headers: dict[str, str], co
 
 # An image's object only gains its kind, so a client that knows no videos sees nothing else new.
 def test_only_a_video_links_to_a_storyboard(
-    client: TestClient, headers: dict[str, str], coast: dict[str, int]
+    client: TestClient, user_headers: dict[str, str], coast: dict[str, int]
 ) -> None:
-    video = client.get(f"/api/v1/media/{coast['video']}", headers=headers).json()
-    photo = client.get(f"/api/v1/media/{coast['photo']}", headers=headers).json()
+    video = client.get(f"/api/v1/media/{coast['video']}", headers=user_headers).json()
+    photo = client.get(f"/api/v1/media/{coast['photo']}", headers=user_headers).json()
 
     assert video["links"]["storyboard"] == f"/api/v1/media/{coast['video']}/storyboard"
     assert "storyboard" not in photo["links"]
@@ -127,20 +117,20 @@ def test_only_a_video_links_to_a_storyboard(
 
 @pytest.mark.parametrize("path", ["storyboard", "storyboard/sprite"])
 def test_an_image_has_no_storyboard(
-    client: TestClient, headers: dict[str, str], coast: dict[str, int], path: str
+    client: TestClient, user_headers: dict[str, str], coast: dict[str, int], path: str
 ) -> None:
-    response = client.get(f"/api/v1/media/{coast['photo']}/{path}", headers=headers)
+    response = client.get(f"/api/v1/media/{coast['photo']}/{path}", headers=user_headers)
 
     assert (response.status_code, response.json()["code"]) == (404, "not_found")
 
 
 @pytest.mark.parametrize("path", ["storyboard", "storyboard/sprite"])
 def test_a_server_without_ffmpeg_has_no_storyboards(
-    client: TestClient, headers: dict[str, str], coast: dict[str, int], path: str
+    client: TestClient, user_headers: dict[str, str], coast: dict[str, int], path: str
 ) -> None:
     client.app.state.previews._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 
-    response = client.get(f"/api/v1/media/{coast['video']}/{path}", headers=headers)
+    response = client.get(f"/api/v1/media/{coast['video']}/{path}", headers=user_headers)
 
     assert (response.status_code, response.json()["code"]) == (503, "storyboard_unavailable")
 
@@ -151,8 +141,8 @@ def stream_url(client: TestClient, headers: dict[str, str], media_id: int) -> st
     return response.json()["url"]
 
 
-def test_a_stream_url_needs_no_token(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    response = client.post(f"/api/v1/media/{coast['video']}/stream", headers=headers)
+def test_a_stream_url_needs_no_token(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
+    response = client.post(f"/api/v1/media/{coast['video']}/stream", headers=user_headers)
 
     expires_in = datetime.fromisoformat(response.json()["expires_at"]) - datetime.now(UTC)
     assert timedelta(hours=11, minutes=59) < expires_in <= timedelta(hours=12)
@@ -160,21 +150,21 @@ def test_a_stream_url_needs_no_token(client: TestClient, headers: dict[str, str]
     assert url.startswith(f"/api/v1/media/{coast['video']}/file?t=")
     streamed = client.get(url)
     assert streamed.status_code == 200
-    assert streamed.content == client.get(f"/api/v1/media/{coast['video']}/file", headers=headers).content
+    assert streamed.content == client.get(f"/api/v1/media/{coast['video']}/file", headers=user_headers).content
     seeked = client.get(url, headers={"Range": "bytes=0-9"})
     assert (seeked.status_code, len(seeked.content)) == (206, 10)
 
 
-def test_only_videos_get_stream_urls(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    response = client.post(f"/api/v1/media/{coast['photo']}/stream", headers=headers)
+def test_only_videos_get_stream_urls(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
+    response = client.post(f"/api/v1/media/{coast['photo']}/stream", headers=user_headers)
 
     assert (response.status_code, response.json()["code"]) == (404, "not_found")
 
 
 def test_a_stream_url_is_for_its_own_video_only(
-    client: TestClient, headers: dict[str, str], coast: dict[str, int]
+    client: TestClient, user_headers: dict[str, str], coast: dict[str, int]
 ) -> None:
-    url = stream_url(client, headers, coast["video"])
+    url = stream_url(client, user_headers, coast["video"])
 
     response = client.get(url.replace(f"/media/{coast['video']}/", f"/media/{coast['photo']}/"))
 
@@ -183,28 +173,30 @@ def test_a_stream_url_is_for_its_own_video_only(
 
 @pytest.mark.parametrize("damage", ["changed", "missing"])
 def test_a_damaged_stream_url_is_refused(
-    client: TestClient, headers: dict[str, str], coast: dict[str, int], damage: str
+    client: TestClient, user_headers: dict[str, str], coast: dict[str, int], damage: str
 ) -> None:
-    url = stream_url(client, headers, coast["video"])
+    url = stream_url(client, user_headers, coast["video"])
     base, signature = url.split("&sig=")
     damaged = f"{base}&sig={signature[::-1]}" if damage == "changed" else base
 
     assert client.get(damaged).status_code == 401
 
 
-def test_a_stream_url_ends_with_its_login(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    url = stream_url(client, headers, coast["video"])
+def test_a_stream_url_ends_with_its_login(
+    client: TestClient, user_headers: dict[str, str], coast: dict[str, int]
+) -> None:
+    url = stream_url(client, user_headers, coast["video"])
     token_id = parse_qs(urlsplit(url).query)["t"][0]
 
-    assert client.delete(f"/api/v1/auth/tokens/{token_id}", headers=headers).status_code == 204
+    assert client.delete(f"/api/v1/auth/tokens/{token_id}", headers=user_headers).status_code == 204
 
     assert client.get(url).status_code == 401
 
 
 def test_a_stream_url_ends_when_the_video_becomes_restricted(
-    client: TestClient, headers: dict[str, str], coast: dict[str, int]
+    client: TestClient, user_headers: dict[str, str], coast: dict[str, int]
 ) -> None:
-    url = stream_url(client, headers, coast["video"])
+    url = stream_url(client, user_headers, coast["video"])
     [user] = [user for user in client.app.state.auth.list_users() if user.username == "restricted_user"]
 
     client.app.state.access.set_restricted_terms(user.id, ["general:coast"])
@@ -212,16 +204,16 @@ def test_a_stream_url_ends_when_the_video_becomes_restricted(
     assert client.get(url).status_code == 404
 
 
-def test_a_stream_url_expires(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    url = stream_url(client, headers, coast["video"])
+def test_a_stream_url_expires(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
+    url = stream_url(client, user_headers, coast["video"])
 
     client.app.state.streams._now = lambda: utc_now() + timedelta(hours=12, seconds=1)
 
     assert client.get(url).status_code == 401
 
 
-def test_an_image_has_no_video_fields(client: TestClient, headers: dict[str, str], coast: dict[str, int]) -> None:
-    photo = client.get(f"/api/v1/media/{coast['photo']}", headers=headers).json()
+def test_an_image_has_no_video_fields(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
+    photo = client.get(f"/api/v1/media/{coast['photo']}", headers=user_headers).json()
 
     assert photo["media_kind"] == "image"
     assert "video" not in photo
@@ -250,34 +242,34 @@ def upload_video(client: TestClient, headers: dict[str, str], content: bytes) ->
 
 
 @needs_ffmpeg
-def test_uploads_a_video(client: TestClient, headers: dict[str, str], tmp_path: Path) -> None:
-    response = upload_video(client, headers, video_bytes(tmp_path))
+def test_uploads_a_video(client: TestClient, user_headers: dict[str, str], tmp_path: Path) -> None:
+    response = upload_video(client, user_headers, video_bytes(tmp_path))
 
     assert response.status_code == 201, response.text
     video = response.json()
     assert (video["media_kind"], video["mime_type"]) == ("video", "video/mp4")
     assert video["video"]["video_codec"] == "mpeg4"
     assert "meta:video" in video["tags"]
-    assert found(client, headers, media_kind="video") == [video["id"]]
+    assert found(client, user_headers, media_kind="video") == [video["id"]]
 
 
 # A cleared thumbnail folder: the poster frame is made again on request.
 @needs_ffmpeg
-def test_makes_a_videos_thumbnail_again(client: TestClient, headers: dict[str, str], tmp_path: Path) -> None:
-    video = upload_video(client, headers, video_bytes(tmp_path)).json()
+def test_makes_a_videos_thumbnail_again(client: TestClient, user_headers: dict[str, str], tmp_path: Path) -> None:
+    video = upload_video(client, user_headers, video_bytes(tmp_path)).json()
     client.app.state.previews.delete_thumbnails(video["sha256"])
 
-    response = client.get(f"/api/v1/media/{video['id']}/thumbnail", headers=headers)
+    response = client.get(f"/api/v1/media/{video['id']}/thumbnail", headers=user_headers)
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/webp"
 
 
 @needs_ffmpeg
-def test_a_videos_storyboard(client: TestClient, headers: dict[str, str], tmp_path: Path) -> None:
-    video = upload_video(client, headers, video_bytes(tmp_path)).json()  # 1 s, 160x120
+def test_a_videos_storyboard(client: TestClient, user_headers: dict[str, str], tmp_path: Path) -> None:
+    video = upload_video(client, user_headers, video_bytes(tmp_path)).json()  # 1 s, 160x120
 
-    response = client.get(video["links"]["storyboard"], headers=headers)
+    response = client.get(video["links"]["storyboard"], headers=user_headers)
 
     assert response.status_code == 200
     sprite_url = f"/api/v1/media/{video['id']}/storyboard/sprite"
@@ -285,53 +277,55 @@ def test_a_videos_storyboard(client: TestClient, headers: dict[str, str], tmp_pa
         "interval_ms": 1000, "frame_count": 1, "frame_width": 160, "frame_height": 120, "columns": 1,
         "sprite": sprite_url,
     }
-    sprite = client.get(sprite_url, headers=headers)
+    sprite = client.get(sprite_url, headers=user_headers)
     assert (sprite.status_code, sprite.headers["content-type"]) == (200, "image/webp")
     assert sprite.headers["cache-control"] == "private, max-age=31536000, immutable"
     with Image.open(io.BytesIO(sprite.content)) as picture:
         assert picture.size == (160, 120)
-    again = client.get(sprite_url, headers=headers | {"If-None-Match": sprite.headers["etag"]})
+    again = client.get(sprite_url, headers=user_headers | {"If-None-Match": sprite.headers["etag"]})
     assert again.status_code == 304
 
 
 @needs_ffmpeg
-def test_asking_for_the_sprite_first_makes_it(client: TestClient, headers: dict[str, str], tmp_path: Path) -> None:
-    video = upload_video(client, headers, video_bytes(tmp_path)).json()
+def test_asking_for_the_sprite_first_makes_it(client: TestClient, user_headers: dict[str, str], tmp_path: Path) -> None:
+    video = upload_video(client, user_headers, video_bytes(tmp_path)).json()
 
-    sprite = client.get(f"/api/v1/media/{video['id']}/storyboard/sprite", headers=headers)
+    sprite = client.get(f"/api/v1/media/{video['id']}/storyboard/sprite", headers=user_headers)
 
     assert (sprite.status_code, sprite.headers["content-type"]) == (200, "image/webp")
 
 
 @needs_ffmpeg
 def test_a_video_may_be_larger_than_the_image_limit(
-    client: TestClient, headers: dict[str, str], tmp_path: Path
+    client: TestClient, user_headers: dict[str, str], tmp_path: Path
 ) -> None:
     content = video_bytes(tmp_path)
     client.app.state.settings.set("max_image_upload_bytes", len(content) // 2)
 
-    response = upload_video(client, headers, content)
+    response = upload_video(client, user_headers, content)
 
     assert response.status_code == 201, response.text
 
 
 @needs_ffmpeg
-def test_a_video_over_the_video_limit_is_refused(client: TestClient, headers: dict[str, str], tmp_path: Path) -> None:
+def test_a_video_over_the_video_limit_is_refused(
+    client: TestClient, user_headers: dict[str, str], tmp_path: Path
+) -> None:
     content = video_bytes(tmp_path)
     client.app.state.settings.set("max_video_upload_bytes", len(content) - 1)  # images keep a larger limit
 
-    response = upload_video(client, headers, content)
+    response = upload_video(client, user_headers, content)
 
     assert response.status_code == 413
     assert (response.json()["code"], response.json()["limit_bytes"]) == ("file_too_large", len(content) - 1)
-    assert found(client, headers) == []
+    assert found(client, user_headers) == []
 
 
 @needs_ffmpeg
-def test_a_server_without_ffmpeg_says_why(client: TestClient, headers: dict[str, str], tmp_path: Path) -> None:
+def test_a_server_without_ffmpeg_says_why(client: TestClient, user_headers: dict[str, str], tmp_path: Path) -> None:
     client.app.state.importer._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 
-    response = upload_video(client, headers, video_bytes(tmp_path))
+    response = upload_video(client, user_headers, video_bytes(tmp_path))
 
     assert response.status_code == 415
     assert response.json()["detected_type"] == "video/mp4"

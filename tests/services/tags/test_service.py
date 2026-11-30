@@ -6,7 +6,8 @@ import pytest
 from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag
 from photobook_db.services.tags import TagName, TagsService
-from photobook_db.utils.problems import Problem
+
+from ...helpers import raised_problem
 
 PATH_TEMPLATE_NAMESPACES = frozenset({"category", "author"})
 
@@ -14,12 +15,6 @@ PATH_TEMPLATE_NAMESPACES = frozenset({"category", "author"})
 @pytest.fixture
 def tags(database: Database) -> TagsService:
     return TagsService(database, lambda: PATH_TEMPLATE_NAMESPACES)
-
-
-def raised_problem(action: object) -> Problem:
-    with pytest.raises(Problem) as raised:
-        action()  # type: ignore[operator]
-    return raised.value
 
 
 def add_tag(database: Database, namespace_name: str, tag_name: str) -> None:

@@ -7,10 +7,12 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 
-from photobook_db.services.auth import Role
+from photobook_db.services.auth import AuthService, Role
+from photobook_db.services.tags import TagsService
 
-PASSWORD = "correct horse battery"
+from ..helpers import PASSWORD
 
 
 def csrf_token_in(html: str) -> str:
@@ -25,3 +27,19 @@ def admin_browser(client: TestClient) -> TestClient:
     response = client.post("/admin/login", data={"username": "admin_user", "password": PASSWORD})
     assert response.status_code == 200  # followed the redirect to the overview
     return client
+
+
+@pytest.fixture
+def auth(client: TestClient) -> AuthService:
+    return client.app.state.auth
+
+
+@pytest.fixture
+def tags(admin_browser: TestClient) -> TagsService:
+    return admin_browser.app.state.tags
+
+
+def post(browser: TestClient, path: str, **fields: str) -> Response:
+    """Sends a form with the CSRF token of the logged-in session."""
+    form = {"csrf_token": csrf_token_in(browser.get("/admin/namespaces").text)} | fields
+    return browser.post(path, data=form, follow_redirects=False)

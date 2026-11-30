@@ -3,7 +3,6 @@
 
 """Folder import jobs with the real services and worker, on temporary import and library folders."""
 
-import io
 import shutil
 import subprocess
 import time
@@ -11,7 +10,6 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 from photobook_db.db import Database
 from photobook_db.services.auth import AuthService, Role
@@ -23,9 +21,8 @@ from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
 from photobook_db.services.previews import PreviewsService
-from photobook_db.utils.problems import Problem
 
-from ...tag_lists import user_tags
+from ...helpers import PASSWORD, jpeg_bytes, raised_problem, user_tags, wait_for_job
 
 
 class Server:
@@ -41,22 +38,14 @@ class Server:
         self.jobs = JobsService(database)
         self.folder_import = FolderImport(self.jobs, importer, tags, import_dir)
         self.jobs.register(JobKind.FOLDER_IMPORT, self.folder_import.run)
-        self.admin = AuthService(database).create_user("admin_user", "correct horse battery", Role.ADMIN)
+        self.admin = AuthService(database).create_user("admin_user", PASSWORD, Role.ADMIN)
 
     def import_folder(
         self, source_subdir: str, remove_originals: bool = False, tags: list[str] | None = None
     ) -> JobInfo:
         """Starts the import and waits for it to finish."""
         job = self.folder_import.start(source_subdir, remove_originals, tags or [], self.admin.id)
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            job = self.jobs.get_job(job.id)
-            if job.status in (JobStatus.DONE, JobStatus.FAILED):
-                return job
-
-            time.sleep(0.01)
-
-        raise AssertionError("The import did not finish in time")
+        return wait_for_job(self.jobs, job.id)
 
     def library_count(self) -> int:
         return len([path for path in self.library_dir.rglob("*.*") if ".incoming" not in path.parts])
@@ -79,16 +68,8 @@ def server(database: Database, tmp_path: Path, import_dir: Path) -> Iterator[Ser
 
 def write_jpeg(path: Path, colour: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    buffer = io.BytesIO()
-    Image.new("RGB", (8, 8), colour).save(buffer, format="JPEG")
-    path.write_bytes(buffer.getvalue())
+    path.write_bytes(jpeg_bytes(colour, (8, 8)))
     return path
-
-
-def problem_of(action: object) -> Problem:
-    with pytest.raises(Problem) as raised:
-        action()  # type: ignore[operator]
-    return raised.value
 
 
 @pytest.fixture
@@ -201,7 +182,7 @@ def test_original_that_cannot_be_removed_is_reported(
 def test_read_only_folder_cannot_have_its_originals_removed(server: Server, trip: Path) -> None:
     trip.chmod(0o555)
     try:
-        problem = problem_of(lambda: server.folder_import.start("trip", True, [], server.admin.id))
+        problem = raised_problem(lambda: server.folder_import.start("trip", True, [], server.admin.id))
     finally:
         trip.chmod(0o755)
 
@@ -214,7 +195,7 @@ def test_folders_outside_the_import_folder_are_refused(
 ) -> None:
     (trip.parent / "outside").symlink_to(tmp_path)
 
-    problem = problem_of(lambda: server.folder_import.start(source_subdir, False, [], server.admin.id))
+    problem = raised_problem(lambda: server.folder_import.start(source_subdir, False, [], server.admin.id))
 
     assert (problem.status, problem.title) == (422, "Invalid folder")
     assert server.jobs.list_jobs() == []
@@ -222,13 +203,13 @@ def test_folders_outside_the_import_folder_are_refused(
 
 @pytest.mark.parametrize("source_subdir", ["holiday", "trip/beach.jpg"])
 def test_missing_folder_is_refused(server: Server, trip: Path, source_subdir: str) -> None:
-    problem = problem_of(lambda: server.folder_import.start(source_subdir, False, [], server.admin.id))
+    problem = raised_problem(lambda: server.folder_import.start(source_subdir, False, [], server.admin.id))
 
     assert (problem.status, problem.title) == (422, "Folder not found")
 
 
 def test_invalid_tag_is_refused(server: Server, trip: Path) -> None:
-    problem = problem_of(lambda: server.folder_import.start("trip", False, ["a|b"], server.admin.id))
+    problem = raised_problem(lambda: server.folder_import.start("trip", False, ["a|b"], server.admin.id))
 
     assert problem.code == "invalid_tag"
 
@@ -236,7 +217,7 @@ def test_invalid_tag_is_refused(server: Server, trip: Path) -> None:
 def test_without_an_import_folder_imports_are_off(database: Database, tmp_path: Path) -> None:
     server = Server(database, tmp_path, import_dir=None)
 
-    problem = problem_of(lambda: server.folder_import.start("", False, [], server.admin.id))
+    problem = raised_problem(lambda: server.folder_import.start("", False, [], server.admin.id))
 
     assert (problem.status, problem.code) == (409, "import_dir_not_set")
 

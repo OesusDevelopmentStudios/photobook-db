@@ -3,7 +3,6 @@
 
 """Moving the library's files after a path template change, with real files and the real worker."""
 
-import time
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
@@ -22,6 +21,8 @@ from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
 from photobook_db.services.previews import PreviewsService
 
+from ...helpers import PASSWORD, wait_for_job
+
 
 class Library:
     def __init__(self, database: Database, tmp_path: Path) -> None:
@@ -35,7 +36,7 @@ class Library:
         self.jobs = JobsService(database)
         self.relayout = Relayout(self.jobs, self.media)
         self.jobs.register(JobKind.RELAYOUT, self.relayout.run)
-        self.admin = AuthService(database).create_user("admin_user", "correct horse battery", Role.ADMIN)
+        self.admin = AuthService(database).create_user("admin_user", PASSWORD, Role.ADMIN)
 
     def add_media(self, colour: str, tags: tuple[str, ...]) -> MediaRecord:
         """Taken in 2024."""
@@ -46,18 +47,7 @@ class Library:
         return self.importer.import_media(incoming, UploadMetadata(f"{colour}.jpg", tags=tags), None, Restrictions([]))
 
     def run_relayout(self) -> JobInfo:
-        return self.wait_for(self.relayout.start(self.admin.id))
-
-    def wait_for(self, job: JobInfo) -> JobInfo:
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            job = self.jobs.get_job(job.id)
-            if job.status in (JobStatus.DONE, JobStatus.FAILED):
-                return job
-
-            time.sleep(0.01)
-
-        raise AssertionError("The relayout did not finish in time")
+        return wait_for_job(self.jobs, self.relayout.start(self.admin.id).id)
 
     def folders(self) -> list[str]:
         return sorted(str(PurePosixPath(record.storage_path).parent) for record in self.all_media())

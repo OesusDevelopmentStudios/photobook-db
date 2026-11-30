@@ -12,7 +12,7 @@ from photobook_db.services.tags import (
 )
 from photobook_db.utils.problems import Problem
 
-NAMESPACES = {"category", "author", "character", "rating", "album", "general"}
+from ...helpers import NAMESPACES
 
 
 def invalid_tag_problem(name: str) -> Problem:

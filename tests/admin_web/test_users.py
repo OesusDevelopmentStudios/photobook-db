@@ -7,7 +7,8 @@ from httpx2 import Response
 
 from photobook_db.services.auth import AuthService, Role, UserInfo
 
-from .conftest import PASSWORD, csrf_token_in
+from ..helpers import PASSWORD
+from .conftest import csrf_token_in
 
 NEW_PASSWORD = "a brand new password"
 BACK_BUTTON = '<a class="button back" href="/admin/users" aria-label="Back to all users">'

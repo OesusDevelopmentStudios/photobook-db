@@ -17,7 +17,8 @@ from photobook_db.services.media import RotationService
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.utils.problems import Problem
 
-from .test_importer import IMPORT_TIME, NO_RESTRICTIONS, Library, refused
+from ...helpers import raised_problem
+from .test_importer import IMPORT_TIME, NO_RESTRICTIONS, Library
 
 pytestmark = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="FFmpeg is not installed"
@@ -118,7 +119,7 @@ def test_refuses_a_video_over_the_video_limit(library: Library) -> None:
     limit = incoming.stat().st_size - 1
     library.settings.set("max_video_upload_bytes", limit)  # images keep their larger limit
 
-    problem = refused(lambda: library.import_media(incoming, UploadMetadata("waves.mp4"), None))
+    problem = raised_problem(lambda: library.import_media(incoming, UploadMetadata("waves.mp4"), None))
 
     assert (problem.status, problem.code, problem.extra["limit_bytes"]) == (413, "file_too_large", limit)
     assert "videos" in problem.detail
@@ -139,7 +140,7 @@ def test_refuses_a_video_without_a_decodable_picture(library: Library, monkeypat
     incoming = incoming_video(library, *picture(), "-c:v", "mpeg4")
     monkeypatch.setattr(library.video_probe, "frame", lambda *_arguments: None)
 
-    problem = refused(lambda: library.import_media(incoming, UploadMetadata("broken.mp4"), None))
+    problem = raised_problem(lambda: library.import_media(incoming, UploadMetadata("broken.mp4"), None))
 
     assert (problem.status, problem.code) == (415, "unsupported_media_type")
     assert problem.title == "The video cannot be decoded"  # not "Not a supported image": the file is a video
@@ -151,7 +152,7 @@ def test_without_ffmpeg_says_videos_are_not_supported(library: Library) -> None:
     incoming = incoming_video(library, *picture(), "-c:v", "mpeg4")
     library.importer._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 
-    problem = refused(lambda: library.import_media(incoming, UploadMetadata("waves.mp4"), None))
+    problem = raised_problem(lambda: library.import_media(incoming, UploadMetadata("waves.mp4"), None))
 
     assert (problem.status, problem.code) == (415, "unsupported_media_type")
     assert problem.title == "Videos are not supported here"
@@ -163,7 +164,7 @@ def test_still_refuses_files_that_are_neither(library: Library) -> None:
     incoming = library.importer.new_incoming_path()
     incoming.write_text("not a picture, not a video")
 
-    problem = refused(lambda: library.import_media(incoming, UploadMetadata("notes.txt"), None))
+    problem = raised_problem(lambda: library.import_media(incoming, UploadMetadata("notes.txt"), None))
 
     assert problem.code == "unsupported_media_type"
     assert "detected_type" not in problem.extra

@@ -10,7 +10,7 @@ from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import DEFAULT_PATH_TEMPLATE, StorageService
 from photobook_db.utils.problems import Problem
 
-NAMESPACES = {"category", "author", "character", "rating", "album", "general"}
+from ...helpers import NAMESPACES
 
 
 @pytest.fixture

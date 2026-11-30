@@ -3,7 +3,6 @@
 
 """Renaming, merging and deleting tags, with real files and the real worker."""
 
-import time
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
@@ -16,16 +15,15 @@ from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import ImporterService, UploadMetadata
 from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.jobs import JobInfo, JobKind, JobsService, JobStatus, Relayout
+from photobook_db.services.jobs import JobInfo, JobKind, JobsService, Relayout
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.services.previews import PreviewsService
-from photobook_db.utils.problems import Problem
 
-from ...tag_lists import user_tags
+from ...helpers import PASSWORD, raised_problem, user_tags, wait_for_job
 
 
 class Library:
@@ -44,8 +42,8 @@ class Library:
         self.jobs.register(JobKind.RELAYOUT, relayout.run)
         self.tag_admin = TagAdmin(self.tags, self.images, self.access, self.preferences, self.storage, relayout)
         auth = AuthService(database)
-        self.admin = auth.create_user("admin_user", "correct horse battery", Role.ADMIN)
-        self.restricted_user = auth.create_user("restricted_user", "correct horse battery", Role.USER)
+        self.admin = auth.create_user("admin_user", PASSWORD, Role.ADMIN)
+        self.restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
 
     def add_media(self, colour: str, tags: tuple[str, ...]) -> MediaRecord:
         """Taken in 2024, so its folder is <category>/<author>/2024."""
@@ -72,15 +70,7 @@ class Library:
 
     def wait_for(self, job: JobInfo | None) -> JobInfo:
         assert job is not None
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            job = self.jobs.get_job(job.id)
-            if job.status in (JobStatus.DONE, JobStatus.FAILED):
-                return job
-
-            time.sleep(0.01)
-
-        raise AssertionError("The job did not finish in time")
+        return wait_for_job(self.jobs, job.id)
 
 
 @pytest.fixture
@@ -89,12 +79,6 @@ def library(database: Database, tmp_path: Path) -> Iterator[Library]:
     started.jobs.start()
     yield started
     started.jobs.stop()
-
-
-def problem_of(action: object) -> Problem:
-    with pytest.raises(Problem) as raised:
-        action()  # type: ignore[operator]
-    return raised.value
 
 
 def test_renames_a_tag_on_every_item(library: Library) -> None:
@@ -154,13 +138,13 @@ def test_renaming_to_the_same_tag_changes_nothing(library: Library) -> None:
 
 @pytest.mark.parametrize("new_tag", ["sunset", "dusk"])
 def test_unknown_tag_is_not_found(library: Library, new_tag: str) -> None:
-    assert problem_of(lambda: library.rename("general:sunset", new_tag)).status == 404
+    assert raised_problem(lambda: library.rename("general:sunset", new_tag)).status == 404
 
 
 def test_invalid_new_tag_changes_nothing(library: Library) -> None:
     image = library.add_media("red", ("rating:public",))
 
-    problem = problem_of(lambda: library.rename("rating:public", "rating:a|b"))
+    problem = raised_problem(lambda: library.rename("rating:public", "rating:a|b"))
 
     assert problem.code == "invalid_tag"
     assert library.tags_of(image) == ["rating:public"]
@@ -173,7 +157,7 @@ def test_the_servers_own_tags_are_not_renamed(library: Library, old_tag: str, ne
     image = library.add_media("red", ("sunset",))
     before = [str(tag) for tag in library.images.get_media(image.id).tags]
 
-    problem = problem_of(lambda: library.rename(old_tag, new_tag))
+    problem = raised_problem(lambda: library.rename(old_tag, new_tag))
 
     assert (problem.status, problem.code) == (422, "namespace_read_only")
     assert [str(tag) for tag in library.images.get_media(image.id).tags] == before
@@ -182,7 +166,7 @@ def test_the_servers_own_tags_are_not_renamed(library: Library, old_tag: str, ne
 def test_the_servers_own_tags_are_not_deleted(library: Library) -> None:
     image = library.add_media("red", ("sunset",))
 
-    problem = problem_of(lambda: library.delete("meta:jpeg"))
+    problem = raised_problem(lambda: library.delete("meta:jpeg"))
 
     assert (problem.status, problem.code) == (422, "namespace_read_only")
     assert "meta:jpeg" in [str(tag) for tag in library.images.get_media(image.id).tags]
@@ -205,7 +189,7 @@ def test_deleting_a_folder_tag_moves_the_files(library: Library) -> None:
 
 
 def test_deleting_an_unknown_tag_is_not_found(library: Library) -> None:
-    assert problem_of(lambda: library.delete("general:sunset")).status == 404
+    assert raised_problem(lambda: library.delete("general:sunset")).status == 404
 
 
 def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> None:
@@ -240,7 +224,7 @@ def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -
 def test_namespaces_that_cannot_go_change_nothing(library: Library, name: str) -> None:
     library.access.set_restricted_terms(library.restricted_user.id, [f"{name}:*"])
 
-    problem = problem_of(lambda: library.tag_admin.delete_namespace(name))
+    problem = raised_problem(lambda: library.tag_admin.delete_namespace(name))
 
     assert (problem.status, problem.code) == (409, "namespace_in_use")
     assert library.access.restricted_terms(library.restricted_user.id) == [f"{name}:*"]
@@ -263,6 +247,6 @@ def test_restrictions_and_hidden_filters_lose_a_deleted_tag(library: Library) ->
 def test_unknown_tag_leaves_the_lists_alone(library: Library) -> None:
     library.access.set_restricted_terms(library.restricted_user.id, ["general:nobody_has_it"])
 
-    problem_of(lambda: library.delete("general:nobody_has_it"))
+    raised_problem(lambda: library.delete("general:nobody_has_it"))
 
     assert library.access.restricted_terms(library.restricted_user.id) == ["general:nobody_has_it"]

@@ -4,7 +4,6 @@
 """What a user with restricted tags can see and do. An admin uploads a public and a private image; the user
 "restricted_user" is restricted from rating:private."""
 
-import io
 import json
 import os
 from collections.abc import Callable
@@ -13,14 +12,13 @@ from dataclasses import dataclass
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from PIL import Image
 from sqlalchemy import update
 
 from photobook_db.config import Config
 from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.auth import Role
 
-PASSWORD = "correct horse battery"
+from ...helpers import PASSWORD, jpeg_bytes
 
 
 @dataclass
@@ -31,12 +29,6 @@ class Setup:
     safe_id: int
     private_id: int
     private_bytes: bytes
-
-
-def jpeg(colour: str) -> bytes:
-    buffer = io.BytesIO()
-    Image.new("RGB", (8, 8), colour).save(buffer, format="JPEG")
-    return buffer.getvalue()
 
 
 def upload(client: TestClient, headers: dict[str, str], content: bytes, tags: list[str]) -> Response:
@@ -57,8 +49,8 @@ def setup(client: TestClient) -> Setup:
     admin, _admin_id = log_in(client, "admin_user", Role.ADMIN)
     restricted_user, restricted_user_id = log_in(client, "restricted_user", Role.USER)
     client.app.state.access.set_restricted_terms(restricted_user_id, ["rating:private"])
-    private_bytes = jpeg("red")
-    safe_id = upload(client, admin, jpeg("green"), ["rating:public", "summer"]).json()["id"]
+    private_bytes = jpeg_bytes("red", (8, 8))
+    safe_id = upload(client, admin, jpeg_bytes("green", (8, 8)), ["rating:public", "summer"]).json()["id"]
     private_id = upload(client, admin, private_bytes, ["rating:private", "summer"]).json()["id"]
     return Setup(admin, restricted_user, restricted_user_id, safe_id, private_id, private_bytes)
 
@@ -111,7 +103,7 @@ def test_lifting_a_restriction_applies_at_once(client: TestClient, setup: Setup)
 
 
 def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setup, config: Config) -> None:
-    response = upload(client, setup.restricted_user, jpeg("blue"), ["rating:private"])
+    response = upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), ["rating:private"])
 
     assert response.status_code == 403
     assert (response.json()["code"], response.json()["tags"]) == ("tag_restricted", ["rating:private"])
@@ -173,7 +165,7 @@ def check_search_excludes(client: TestClient, setup: Setup) -> None:
 
 
 def check_upload_refuses(client: TestClient, setup: Setup) -> None:
-    assert upload(client, setup.restricted_user, jpeg("blue"), ["rating:private"]).status_code == 403
+    assert upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), ["rating:private"]).status_code == 403
     duplicate = upload(client, setup.restricted_user, setup.private_bytes, [])
     assert duplicate.status_code == 409 and "existing_media_id" not in duplicate.json()
 

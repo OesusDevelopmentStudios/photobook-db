@@ -21,10 +21,9 @@ from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.services.previews import PreviewsService
-from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
-from ...tag_lists import user_tags
+from ...helpers import raised_problem, user_tags
 
 NO_RESTRICTIONS = Restrictions([])
 
@@ -98,12 +97,6 @@ def tag_texts(record: MediaRecord) -> list[str]:
     return user_tags(record.tags)
 
 
-def problem_of(action: object) -> Problem:
-    with pytest.raises(Problem) as raised:
-        action()  # type: ignore[operator]
-    return raised.value
-
-
 def test_adds_and_removes_tags(library: Library) -> None:
     image = library.add_media("red", ("category:photo", "summer", "beach"))
 
@@ -120,7 +113,7 @@ def test_meta_tags_are_neither_added_nor_removed(library: Library, change: dict[
     image = library.add_media("red", ("summer",))
     before = [str(tag) for tag in library.images.get_media(image.id).tags]
 
-    problem = problem_of(lambda: library.change_tags(image.id, **({"add_tags": [], "remove_tags": []} | change)))
+    problem = raised_problem(lambda: library.change_tags(image.id, **({"add_tags": [], "remove_tags": []} | change)))
 
     assert (problem.status, problem.code) == (422, "tag_read_only")
     assert [str(tag) for tag in library.images.get_media(image.id).tags] == before
@@ -187,14 +180,14 @@ def test_file_name_taken_in_the_new_folder_gets_a_number(library: Library) -> No
 def test_invalid_tag_changes_nothing(library: Library) -> None:
     image = library.add_media("red", ("summer",))
 
-    problem = problem_of(lambda: library.change_tags(image.id, add_tags=["ok", "a|b"], remove_tags=[]))
+    problem = raised_problem(lambda: library.change_tags(image.id, add_tags=["ok", "a|b"], remove_tags=[]))
 
     assert (problem.status, problem.code) == (422, "invalid_tag")
     assert library.images.get_media(image.id) == image
 
 
 def test_unknown_item_is_not_found(library: Library) -> None:
-    assert problem_of(lambda: library.change_tags(999, add_tags=["summer"], remove_tags=[])).status == 404
+    assert raised_problem(lambda: library.change_tags(999, add_tags=["summer"], remove_tags=[])).status == 404
 
 
 def test_failed_move_keeps_the_tags_and_the_file_where_recorded(
@@ -232,7 +225,7 @@ def test_changes_many_items_and_moves_their_files(library: Library) -> None:
 def test_unknown_id_changes_none_of_the_items(library: Library) -> None:
     image = library.add_media("red", ("summer",))
 
-    problem = problem_of(
+    problem = raised_problem(
         lambda: library.change_tags_of_many([image.id, 999], add_tags=["album:trip"], remove_tags=[])
     )
 

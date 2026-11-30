@@ -17,6 +17,8 @@ from photobook_db.db import DATABASE_FILE_NAME, open_database
 from photobook_db.db.models import FileMove, Media, Namespace
 from photobook_db.services.auth import Role
 
+from .helpers import PASSWORD
+
 
 def test_creating_the_app_touches_no_files(config: Config) -> None:
     create_app(config)
@@ -51,7 +53,7 @@ def test_logs_the_setup_code_while_no_admin_exists(config: Config, caplog: pytes
 
 def test_does_not_log_a_setup_code_once_an_admin_exists(config: Config, caplog: pytest.LogCaptureFixture) -> None:
     with TestClient(create_app(config)) as client:
-        client.app.state.auth.create_user("admin_user", "correct horse battery", Role.ADMIN)
+        client.app.state.auth.create_user("admin_user", PASSWORD, Role.ADMIN)
     caplog.clear()  # the first start had no admin yet and rightly logged a code
 
     with caplog.at_level(logging.WARNING), TestClient(create_app(config)):

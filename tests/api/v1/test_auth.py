@@ -6,12 +6,7 @@ from fastapi.testclient import TestClient
 
 from photobook_db.services.auth import AuthService, Role
 
-PASSWORD = "correct horse battery"
-
-
-@pytest.fixture
-def auth(client: TestClient) -> AuthService:
-    return client.app.state.auth
+from ...helpers import PASSWORD
 
 
 def log_in(client: TestClient, username: str, device_name: str = "laptop") -> str:

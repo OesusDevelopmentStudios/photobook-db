@@ -16,7 +16,8 @@ from photobook_db.services.storage import (
 )
 from photobook_db.utils.problems import Problem
 
-NAMESPACES = {"category", "author", "character", "rating", "album", "general"}
+from ...helpers import NAMESPACES
+
 TAKEN_AT = datetime(2025, 7, 14, 18, 30)
 SHA256 = "3fa2b1c9" + "0" * 56
 

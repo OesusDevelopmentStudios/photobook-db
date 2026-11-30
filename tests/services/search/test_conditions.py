@@ -20,7 +20,7 @@ from photobook_db.services.search import (
 )
 from photobook_db.services.tags import TagName
 
-NAMESPACES = {"category", "author", "character", "rating", "album", "general"}
+from ...helpers import NAMESPACES
 
 # name → (tags, taken_at)
 LIBRARY = {

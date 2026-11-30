@@ -5,24 +5,13 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx2 import Response
 from sqlalchemy import select
 
 from photobook_db.db.models import Namespace, Tag
 from photobook_db.services.server_settings import SettingsChanges
 from photobook_db.services.tags import NamespaceInfo, TagName, TagsService
 
-from .conftest import csrf_token_in
-
-
-@pytest.fixture
-def tags(admin_browser: TestClient) -> TagsService:
-    return admin_browser.app.state.tags
-
-
-def post(browser: TestClient, path: str, **fields: str) -> Response:
-    form = {"csrf_token": csrf_token_in(browser.get("/admin/namespaces").text)} | fields
-    return browser.post(path, data=form, follow_redirects=False)
+from .conftest import post
 
 
 def namespace(tags: TagsService, name: str) -> NamespaceInfo | None:

@@ -16,16 +16,18 @@ from sqlalchemy import update
 from photobook_db.db import Database
 from photobook_db.db.models import Job
 from photobook_db.services.auth import AuthService, Role, UserInfo
-from photobook_db.services.jobs import JobContext, JobInfo, JobKind, JobsService, JobStatus
+from photobook_db.services.jobs import JobContext, JobKind, JobsService, JobStatus
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
+
+from ...helpers import PASSWORD, wait_for_job
 
 TEST_KIND = JobKind.RELAYOUT  # any kind will do; the tests register their own handlers
 
 
 @pytest.fixture
 def admin(database: Database) -> UserInfo:
-    return AuthService(database).create_user("admin_user", "correct horse battery", Role.ADMIN)
+    return AuthService(database).create_user("admin_user", PASSWORD, Role.ADMIN)
 
 
 @pytest.fixture
@@ -43,24 +45,12 @@ def count_items(context: JobContext) -> dict[str, Any]:
     return {"counted": total}
 
 
-def wait_until_finished(jobs: JobsService, job_id: int, timeout_seconds: float = 5.0) -> JobInfo:
-    deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
-        job = jobs.get_job(job_id)
-        if job.status in (JobStatus.DONE, JobStatus.FAILED):
-            return job
-
-        time.sleep(0.01)
-
-    raise AssertionError(f"Job {job_id} did not finish in time")
-
-
 def test_runs_a_job_and_keeps_its_result(jobs: JobsService, admin: UserInfo) -> None:
     jobs.register(TEST_KIND, count_items)
     jobs.start()
 
     submitted = jobs.submit(TEST_KIND, {"items": 3}, admin.id)
-    finished = wait_until_finished(jobs, submitted.id)
+    finished = wait_for_job(jobs, submitted.id)
 
     assert submitted.status == JobStatus.QUEUED
     assert (finished.status, finished.result, finished.error) == (JobStatus.DONE, {"counted": 3}, None)
@@ -75,7 +65,7 @@ def test_expected_error_is_kept_as_text(jobs: JobsService) -> None:
     jobs.register(TEST_KIND, refuse)
     jobs.start()
 
-    finished = wait_until_finished(jobs, jobs.submit(TEST_KIND, {}, None).id)
+    finished = wait_for_job(jobs, jobs.submit(TEST_KIND, {}, None).id)
 
     assert (finished.status, finished.error) == (JobStatus.FAILED, "Folder not found. The import folder has no 'trip'.")
 
@@ -90,7 +80,7 @@ def test_unexpected_error_gives_a_trace_id_in_the_log(
     jobs.start()
 
     with caplog.at_level(logging.ERROR):
-        finished = wait_until_finished(jobs, jobs.submit(TEST_KIND, {}, None).id)
+        finished = wait_for_job(jobs, jobs.submit(TEST_KIND, {}, None).id)
 
     trace_id = finished.error.split("trace id ")[1].split(" ")[0]
     assert finished.status == JobStatus.FAILED
@@ -100,7 +90,7 @@ def test_unexpected_error_gives_a_trace_id_in_the_log(
 def test_job_without_handler_fails(jobs: JobsService) -> None:
     jobs.start()
 
-    finished = wait_until_finished(jobs, jobs.submit(JobKind.FOLDER_IMPORT, {}, None).id)
+    finished = wait_for_job(jobs, jobs.submit(JobKind.FOLDER_IMPORT, {}, None).id)
 
     assert finished.status == JobStatus.FAILED
     assert "No handler" in finished.error
@@ -122,7 +112,7 @@ def test_runs_one_job_at_a_time_oldest_first(jobs: JobsService) -> None:
     jobs.start()
 
     for job in submitted:
-        assert wait_until_finished(jobs, job.id).status == JobStatus.DONE
+        assert wait_for_job(jobs, job.id).status == JobStatus.DONE
 
     assert order == [0, 1, 2, 3]
 
@@ -148,7 +138,7 @@ def test_stopping_queues_the_running_job_again(database: Database) -> None:
     second_run = JobsService(database)
     second_run.register(TEST_KIND, count_items)
     second_run.start()
-    assert wait_until_finished(second_run, job.id).status == JobStatus.DONE
+    assert wait_for_job(second_run, job.id).status == JobStatus.DONE
     second_run.stop()
 
 
@@ -163,7 +153,7 @@ def test_job_left_running_by_a_crash_runs_again(
     jobs.register(TEST_KIND, count_items)
     jobs.start()
 
-    assert wait_until_finished(jobs, job.id).status == JobStatus.DONE
+    assert wait_for_job(jobs, job.id).status == JobStatus.DONE
 
 
 def job_in_state(database: Database, jobs: JobsService, status: JobStatus, finished_hours_ago: float | None) -> int:

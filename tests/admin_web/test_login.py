@@ -12,7 +12,8 @@ from photobook_db.db.models import ApiToken, User
 from photobook_db.services.auth import Role
 from photobook_db.utils.time import utc_now
 
-from .conftest import PASSWORD, csrf_token_in
+from ..helpers import PASSWORD
+from .conftest import csrf_token_in
 
 
 def log_in(client: TestClient, username: str, password: str = PASSWORD, next: str | None = None) -> Response:

@@ -12,7 +12,8 @@ from photobook_db.db.models import Media, Namespace, Tag, media_tag
 from photobook_db.services.search import Order, SearchCount, SearchPage, SearchRequest, SearchService, Sort
 from photobook_db.utils.problems import Problem
 
-NAMESPACES = {"category", "author", "character", "rating", "album", "general"}
+from ...helpers import NAMESPACES
+
 FIRST_DAY = datetime(2025, 1, 1, 12, 0)
 
 
