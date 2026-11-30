@@ -4,18 +4,15 @@ This guide sets up photobook-db on a computer that the desktop app reaches over 
 a Raspberry Pi or a home server. For a server on the computer where you use the app, follow the
 [install guide](install-guide.md) instead.
 
-There are two ways:
-
-- **With Podman** (the simpler one): the container image brings everything the server needs, FFmpeg included.
-- **With pipx**, without containers: you install FFmpeg yourself.
+The server runs in a container with Podman; the container image brings everything it needs, FFmpeg included.
 
 ## What you need
 
 - A Linux computer with systemd. The container image is for amd64 and arm64 (a 64-bit Raspberry Pi OS).
-- With Podman: **Podman 4.4 or newer**. With pipx: **Python 3.12 or newer** and **pipx**.
+- **Podman 4.4 or newer**.
 - A name or address under which your other devices reach it, e.g. `raspberrypi.local`.
 
-## With Podman
+## Install
 
 Run the install script on that computer, e.g. in an SSH session, with `--lan` so that other devices can
 connect:
@@ -36,62 +33,6 @@ On its first start, the server writes a one-time setup code to its log:
 
 ```sh
 podman logs photobook-db 2>&1 | grep "setup code"
-```
-
-Then go on with [Create the admin account](#create-the-admin-account).
-
-## With pipx
-
-### 1. Install FFmpeg
-
-The server takes videos only if `ffmpeg` and `ffprobe` are on its `PATH` when it starts. They must decode
-H.264 and HEVC, which phones record; a video that FFmpeg cannot decode is refused with "The video cannot be
-decoded". Without FFmpeg, the server takes photos only.
-
-Debian, Ubuntu and Raspberry Pi OS (both decoders included):
-```sh
-sudo apt install ffmpeg
-```
-
-Fedora: its `ffmpeg-free` decodes H.264 only through OpenH264 and has no HEVC decoder. Use the `ffmpeg` package
-from [RPM Fusion](https://rpmfusion.org/Configuration) instead:
-```sh
-sudo dnf swap ffmpeg-free ffmpeg --allowerasing
-```
-
-To check, both lines must be listed:
-```sh
-ffmpeg -hide_banner -decoders | grep -E ' (h264|hevc) '
-```
-
-### 2. Install the server
-
-```sh
-pipx install git+https://github.com/OesusDevelopmentStudios/photobook-db@v0.2.0
-```
-
-Use the tag of the [latest release](https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest).
-
-### 3. Run it as a service
-
-[deploy/photobook-db.service](../deploy/photobook-db.service) runs the server as a service of your user. Get it
-from the same release, read its comments, and change the folders in it if you want:
-
-```sh
-mkdir -p ~/.config/systemd/user
-curl -fsSL -o ~/.config/systemd/user/photobook-db.service \
-    https://raw.githubusercontent.com/OesusDevelopmentStudios/photobook-db/v0.2.0/deploy/photobook-db.service
-systemctl --user daemon-reload
-systemctl --user enable --now photobook-db
-loginctl enable-linger
-```
-
-`loginctl enable-linger` starts it at boot, also before you log in. Open the port in the firewall as above.
-
-On its first start, the server writes a one-time setup code to its log:
-
-```sh
-journalctl --user -u photobook-db | grep "setup code"
 ```
 
 ## Create the admin account
@@ -118,12 +59,5 @@ In photobook, choose **Use a Remote Server…** on the Welcome page, enter the s
 
 ## Later
 
-- **Updates:** with Podman, as in the [install guide](install-guide.md#later). With pipx:
-  `pipx install --force git+https://github.com/OesusDevelopmentStudios/photobook-db@vX.Y.Z` with the new
-  release's tag, then `systemctl --user restart photobook-db`.
-- **Backups:** stop the server, then copy the library folder and the database folder: with the install script,
-  the database is in `.photobook` in the library folder; with pipx, in `~/.local/share/photobook-db` unless
-  you changed it.
-- **Remove it:** with Podman, as in the [install guide](install-guide.md#later). With pipx:
-  `systemctl --user disable --now photobook-db`, remove the service file and `pipx uninstall photobook-db`.
-  The library and the database stay; delete them yourself if you want to.
+Updates, backups and removing the server work as on the computer where you use the app: see the
+[install guide](install-guide.md#later).

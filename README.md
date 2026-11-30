@@ -9,7 +9,8 @@ Photo and video library server for [Photobook](https://github.com/OesusDevelopme
 
 photobook-db stores your photos and videos in a library folder, arranges them by their tags and keeps a database of tags and metadata. The Photobook desktop app connects to it to search, browse, tag and upload photos and videos. Configuration is available via web interface.
 
-It runs on the computer where you use the app, or on another one such as a NAS or a Raspberry Pi.
+It runs as a Podman container, on the computer where you use the app or on another one such as a NAS or a Raspberry
+Pi.
 
 ## Install
 

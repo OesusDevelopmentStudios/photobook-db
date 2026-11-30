@@ -5,7 +5,8 @@ never seen it before.
 
 ## Building and running the server
 
-Set up a virtual environment in the repository and install the project with its development tools:
+Servers are deployed only as a container (see the README). For development and tests, set up a virtual
+environment in the repository and install the project with its development tools:
 
 ```sh
 python3 -m venv .venv
@@ -14,8 +15,10 @@ pip install -e '.[dev]'
 ```
 
 FFmpeg (`ffmpeg` and `ffprobe` on `PATH`) is optional: with it the server takes videos, and the video tests run;
-without it they are skipped. The tests make their videos with codecs every FFmpeg has. Some videos need H.264
-and HEVC decoders (see [docs/remote-server.md](docs/remote-server.md#1-install-ffmpeg)).
+without it they are skipped. The tests make their videos with codecs every FFmpeg has. Phone videos need H.264
+and HEVC decoders, which Debian and Ubuntu's `ffmpeg` has. Fedora's `ffmpeg-free` decodes H.264 only through
+OpenH264 and has no HEVC decoder; RPM Fusion's `ffmpeg` has both (`sudo dnf swap ffmpeg-free ffmpeg
+--allowerasing`). To check, both lines must be listed: `ffmpeg -hide_banner -decoders | grep -E ' (h264|hevc) '`.
 
 Run the server (in the virtual environment):
 
