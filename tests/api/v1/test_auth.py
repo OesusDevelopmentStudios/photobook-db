@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -77,23 +79,30 @@ def test_me_returns_the_logged_in_user(client: TestClient, auth: AuthService) ->
     assert response.json() == {"id": user.id, "username": "restricted_user", "role": "user", "restricted_tags": []}
 
 
+PUBLIC_ROUTES = {("GET", "/api/v1/server/info"), ("POST", "/api/v1/auth/tokens")}
+
+
+def every_route(client: TestClient) -> list[tuple[str, str]]:
+    """From the published schema, so a new route is checked without being listed here."""
+    paths = client.app.openapi()["paths"]
+    return [(method.upper(), path) for path, operations in paths.items() for method in operations]
+
+
 @pytest.mark.parametrize(
     "headers",
     [{}, {"Authorization": "Bearer pk_unknown"}, {"Authorization": "Basic a2lkOnBhc3N3b3Jk"}],
     ids=["no token", "unknown token", "not a bearer token"],
 )
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [("GET", "/api/v1/auth/me"), ("GET", "/api/v1/auth/tokens"), ("DELETE", "/api/v1/auth/tokens/1")],
-)
-def test_protected_endpoints_need_a_valid_token(
-    client: TestClient, method: str, path: str, headers: dict[str, str]
-) -> None:
-    response = client.request(method, path, headers=headers)
+def test_every_route_but_the_public_ones_needs_a_valid_token(client: TestClient, headers: dict[str, str]) -> None:
+    protected = [route for route in every_route(client) if route not in PUBLIC_ROUTES]
+    assert len(protected) > 15 and PUBLIC_ROUTES <= set(every_route(client))
 
-    assert response.status_code == 401
-    assert response.headers["content-type"] == "application/problem+json"
-    assert response.json()["code"] == "not_authenticated"
+    for method, path in protected:
+        response = client.request(method, re.sub(r"\{[^}]*\}", "1", path), headers=headers)
+
+        assert response.status_code == 401, f"{method} {path}"
+        assert response.headers["content-type"] == "application/problem+json"
+        assert response.json()["code"] == "not_authenticated"
 
 
 def test_lists_own_devices_and_marks_the_current_one(client: TestClient, auth: AuthService) -> None:
@@ -208,9 +217,3 @@ def test_guessing_the_current_password_is_limited_like_logins(client: TestClient
 
     assert (response.status_code, response.json()["code"]) == (429, "too_many_attempts")
     assert "Retry-After" in response.headers
-
-
-def test_changing_the_password_needs_a_login(client: TestClient) -> None:
-    body = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
-
-    assert client.patch("/api/v1/auth/me", json=body).status_code == 401

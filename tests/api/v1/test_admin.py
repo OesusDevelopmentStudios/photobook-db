@@ -16,10 +16,6 @@ def create(client: TestClient, admin_headers: dict[str, str], body: dict) -> Res
     return client.post(USERS, json={"password": PASSWORD} | body, headers=admin_headers)
 
 
-def test_creating_a_user_needs_a_token(client: TestClient) -> None:
-    assert client.post(USERS, json={"username": "new", "password": PASSWORD}).status_code == 401
-
-
 def test_creating_a_user_is_forbidden_for_normal_users(client: TestClient, auth: AuthService) -> None:
     user_headers = log_in(client, "restricted_user", Role.USER)
 

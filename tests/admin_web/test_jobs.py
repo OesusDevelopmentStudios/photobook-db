@@ -36,10 +36,6 @@ def start_import(browser: TestClient, **fields: str) -> Response:
     return browser.post("/admin/import/new", data=form, follow_redirects=False)
 
 
-def test_needs_a_login(client: TestClient) -> None:
-    assert client.get("/admin/import", follow_redirects=False).status_code == 303
-
-
 def chosen_folder(page: str) -> list[str]:
     return re.findall(r'<option value="([^"]*)" selected>', page.split('name="source_subdir"')[1].split("</select>")[0])
 

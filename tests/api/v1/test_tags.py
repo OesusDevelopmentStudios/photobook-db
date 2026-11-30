@@ -10,10 +10,6 @@ from fastapi.testclient import TestClient
 from ...helpers import jpeg_bytes
 
 
-def test_tags_need_a_login(client: TestClient) -> None:
-    assert client.get("/api/v1/tags").status_code == 401
-
-
 def test_returns_items_with_tag_and_count(client: TestClient, user_headers: dict[str, str]) -> None:
     with client.app.state.database.engine.begin() as connection:
         connection.exec_driver_sql(

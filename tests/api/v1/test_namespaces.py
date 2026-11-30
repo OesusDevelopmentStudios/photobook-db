@@ -6,10 +6,6 @@ from fastapi.testclient import TestClient
 from photobook_db.services.tags import TagName
 
 
-def test_listing_needs_a_login(client: TestClient) -> None:
-    assert client.get("/api/v1/namespaces").status_code == 401
-
-
 def test_every_user_can_list_namespaces(client: TestClient, user_headers: dict[str, str]) -> None:
     response = client.get("/api/v1/namespaces", headers=user_headers)
 

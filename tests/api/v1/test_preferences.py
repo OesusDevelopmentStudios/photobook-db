@@ -16,11 +16,6 @@ def upload(client: TestClient, headers: dict[str, str], colour: str, tags: list[
     return response.json()["id"]
 
 
-def test_preferences_need_a_login(client: TestClient) -> None:
-    assert client.get("/api/v1/preferences").status_code == 401
-    assert client.put("/api/v1/preferences", json={"hidden_filters": []}).status_code == 401
-
-
 def test_stores_and_returns_hidden_filters(client: TestClient, user_headers: dict[str, str]) -> None:
     assert client.get("/api/v1/preferences", headers=user_headers).json() == {"hidden_filters": []}
 

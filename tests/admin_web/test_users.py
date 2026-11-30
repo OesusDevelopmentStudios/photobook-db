@@ -43,10 +43,6 @@ def logs_in_with_api(browser: TestClient, username: str, password: str) -> bool:
     return browser.post("/api/v1/auth/tokens", json=login).status_code == 201
 
 
-def test_needs_a_login(client: TestClient) -> None:
-    assert client.get("/admin/users", follow_redirects=False).status_code == 303
-
-
 def test_lists_users_with_their_restricted_tags(admin_browser: TestClient, restricted_user: UserInfo) -> None:
     admin_browser.app.state.access.set_restricted_terms(restricted_user.id, ["rating:private"])
 

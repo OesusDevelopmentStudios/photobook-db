@@ -23,10 +23,6 @@ def removable(page: str) -> list[str]:
     return re.findall(r'href="/admin/namespaces/(\w+)/delete"', page)
 
 
-def test_needs_a_login(client: TestClient) -> None:
-    assert client.get("/admin/namespaces", follow_redirects=False).status_code == 303
-
-
 def test_lists_the_namespaces_and_which_can_be_removed(admin_browser: TestClient, tags: TagsService) -> None:
     tags.create_namespace("weather", single_value=True)
     tags.create_namespace("species", single_value=False)

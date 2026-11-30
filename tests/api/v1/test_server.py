@@ -74,9 +74,3 @@ def test_refuses_a_client_on_another_computer(client: TestClient, user_headers: 
 
     assert response.status_code == 404
     assert response.json()["code"] == "not_same_machine"
-
-
-def test_the_library_folder_needs_a_login(client: TestClient) -> None:
-    response = client.get("/api/v1/server/local", params={"machine": app_specific_id(MACHINE_ID)})
-
-    assert response.status_code == 401

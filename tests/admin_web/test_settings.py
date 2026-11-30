@@ -28,10 +28,6 @@ def server_settings(browser: TestClient) -> ServerSettings:
     return browser.app.state.server_settings
 
 
-def test_needs_a_login(client: TestClient) -> None:
-    assert client.get("/admin/settings", follow_redirects=False).status_code == 303
-
-
 def test_shows_the_settings_and_the_folders(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/settings").text
 

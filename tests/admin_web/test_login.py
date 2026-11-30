@@ -26,10 +26,21 @@ def admin(client: TestClient) -> None:
     client.app.state.auth.create_user("admin_user", PASSWORD, Role.ADMIN)
 
 
-def test_admin_pages_send_you_to_the_login(client: TestClient) -> None:
-    response = client.get("/admin", follow_redirects=False)
+@pytest.mark.parametrize(
+    "page",
+    [
+        "/admin",
+        "/admin/import",
+        "/admin/namespaces",
+        "/admin/namespaces/general/tags/summer/delete",
+        "/admin/settings",
+        "/admin/users",
+    ],
+)
+def test_admin_pages_send_you_to_the_login(client: TestClient, page: str) -> None:
+    response = client.get(page, follow_redirects=False)
 
-    assert (response.status_code, response.headers["location"]) == (303, "/admin/login?next=/admin")
+    assert (response.status_code, response.headers["location"]) == (303, f"/admin/login?next={page}")
 
 
 def test_login_sets_a_session_cookie_and_returns_to_the_page(client: TestClient, admin: None) -> None:

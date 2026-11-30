@@ -120,10 +120,6 @@ def albums(client: TestClient, headers: dict[str, str], **params: object) -> lis
     return [(item["name"], item["media_count"], item["cover"]["id"], item["last_changed_at"]) for item in items]
 
 
-def test_needs_a_login(client: TestClient) -> None:
-    assert client.get("/api/v1/albums").status_code == 401
-
-
 def test_lists_the_albums_most_recently_changed_first(
     client: TestClient, admin_headers: dict[str, str], trip: dict[str, int]
 ) -> None:

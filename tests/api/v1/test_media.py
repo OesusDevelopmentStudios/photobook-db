@@ -105,10 +105,6 @@ def test_upload_with_a_meta_tag_is_refused(client: TestClient, user_headers: dic
     assert incoming_files(config) == []
 
 
-def test_upload_needs_a_login(client: TestClient) -> None:
-    assert upload(client, {}, jpeg_bytes()).status_code == 401
-
-
 def test_duplicate_upload_names_the_existing_item(
     client: TestClient, user_headers: dict[str, str], uploaded: dict
 ) -> None:
@@ -427,10 +423,6 @@ def test_cannot_turn_an_unknown_image(client: TestClient, user_headers: dict[str
     assert rotate(client, user_headers, 999, 90).status_code == 404
 
 
-def test_search_needs_a_login(client: TestClient) -> None:
-    assert client.get("/api/v1/media").status_code == 401
-
-
 def test_search_returns_media_objects(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
     response = client.get("/api/v1/media", params={"q": "category:photo summer"}, headers=user_headers)
 
@@ -494,11 +486,6 @@ def test_counts_the_media_of_each_of_its_tags(client: TestClient, user_headers: 
 
 def test_tag_counts_of_an_unknown_item_are_not_found(client: TestClient, user_headers: dict[str, str]) -> None:
     assert client.get("/api/v1/media/999/tag-counts", headers=user_headers).status_code == 404
-
-
-def test_changing_tags_needs_a_login(client: TestClient) -> None:
-    assert client.patch("/api/v1/media/1", json={"add_tags": ["x"]}).status_code == 401
-    assert client.post("/api/v1/media/bulk-tags", json={"media_ids": [1], "add_tags": ["x"]}).status_code == 401
 
 
 def test_patch_adds_and_removes_tags(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
