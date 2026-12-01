@@ -4,7 +4,7 @@
 """Deleting media hides them from everyone; nothing else about them changes yet."""
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -141,3 +141,46 @@ def test_a_removed_user_leaves_the_deletion(media: MediaService, user_id: int, d
         session.commit()
 
     assert deletions(database) == [(None, 1)]
+
+
+def test_the_history_is_newest_first(media: MediaService, user_id: int, database: Database) -> None:
+    first = add(media, 1, [])
+    media.delete_media([first], user_id, NO_RESTRICTIONS)
+    media.delete_media([add(media, number, []) for number in range(2, 10)], user_id, NO_RESTRICTIONS)
+
+    newest, oldest = media.list_deletions()
+
+    assert (newest.username, newest.media_count, len(newest.preview_ids)) == ("restricted_user", 8, 6)
+    assert (oldest.media_count, oldest.preview_ids) == (1, [first])
+    assert oldest.expires_at == oldest.created_at + timedelta(days=7)
+
+
+def test_the_history_keeps_a_removed_users_deletions(media: MediaService, user_id: int, database: Database) -> None:
+    media.delete_media([add(media, 1, [])], user_id, NO_RESTRICTIONS)
+    with database.session() as session:
+        session.delete(session.get(User, user_id))
+        session.commit()
+
+    assert [deletion.username for deletion in media.list_deletions()] == [None]
+
+
+def test_undo_brings_the_media_back_as_they_were(media: MediaService, user_id: int, database: Database) -> None:
+    deleted = add(media, 1, [SUMMER, TagName("album", "trip")])
+    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+    (deletion,) = media.list_deletions()
+
+    assert media.undo_deletion(deletion.id) == 1
+
+    assert media.is_visible(deleted, NO_RESTRICTIONS)
+    assert [str(tag) for tag in media.get_media(deleted).tags] == ["album:trip", "general:summer"]
+    assert media.list_deletions() == []
+    assert raised_problem(lambda: media.undo_deletion(deletion.id)).status == 404
+
+
+def test_only_deleted_media_are_read_for_the_history(media: MediaService, user_id: int) -> None:
+    kept, deleted = add(media, 1, []), add(media, 2, [])
+    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+
+    assert media.get_deleted_media(deleted).id == deleted
+    assert raised_problem(lambda: media.get_deleted_media(kept)).status == 404
+    assert raised_problem(lambda: media.get_deleted_media(999)).status == 404

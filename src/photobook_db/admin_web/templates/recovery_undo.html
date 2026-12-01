@@ -1,0 +1,25 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% set count = deletion.media_count %}
+{% set what = "1 photo or video" if count == 1 else count ~ " photos and videos" %}
+{% block title %}Undo the deletion{% endblock %}
+{% block heading %}Bring back {{ what }}?{% endblock %}
+{% block content %}
+<p>{% if deletion.username %}{{ deletion.username }}{% else %}A removed user{% endif %} deleted
+    {{ "it" if count == 1 else "them" }} on {{ deletion.created_at.strftime("%Y-%m-%d %H:%M") }} UTC.
+    {{ "It comes" if count == 1 else "They come" }} back with {{ "its" if count == 1 else "their" }} tags and album
+    places, for everyone who could see {{ "it" if count == 1 else "them" }} before.</p>
+
+<p class="thumbnails">
+    {% for media_id in deletion.preview_ids %}
+    <img src="/admin/recovery/media/{{ media_id }}/thumbnail" alt="">
+    {% endfor %}
+</p>
+
+<form method="post" action="/admin/recovery/{{ deletion.id }}/undo">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <button type="submit">Bring Back</button>
+    <a class="button secondary" href="/admin/recovery">Cancel</a>
+</form>
+{% endblock %}

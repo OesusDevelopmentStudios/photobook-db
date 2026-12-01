@@ -4,7 +4,7 @@
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 
 from sqlalchemy import Select, and_, bindparam, delete, func, insert, select, update
@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag, media_tag
+from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag, User, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import META_NAMESPACE, TagName, TagsService
@@ -65,6 +65,24 @@ class MediaRecord:
     audio_codec: str | None = None  # None: no sound
     bitrate: int | None = None
     frame_rate: float | None = None
+
+
+# How long a deletion can be undone; then its media are deleted for good.
+DELETIONS_KEPT_FOR = timedelta(days=7)
+DELETION_PREVIEWS = 6  # media shown per deletion in the admin's history
+
+
+@dataclass(frozen=True)
+class DeletionInfo:
+    id: int
+    username: str | None  # None: the user was removed since
+    created_at: datetime
+    media_count: int
+    preview_ids: list[int]  # a few of its media, for thumbnails
+
+    @property
+    def expires_at(self) -> datetime:
+        return self.created_at + DELETIONS_KEPT_FOR
 
 
 # Checks one media item's tags before and after a change, and its date; raises a Problem to cancel the whole change.
@@ -241,6 +259,56 @@ class MediaService:
             session.commit()
 
         return len(unique_ids)
+
+    def list_deletions(self) -> list[DeletionInfo]:
+        """Newest first"""
+        with self._database.session() as session:
+            rows = session.execute(
+                select(Deletion, User.username)
+                .outerjoin(User, User.id == Deletion.user_id)
+                .order_by(Deletion.created_at.desc(), Deletion.id.desc())
+            ).all()
+            return [
+                DeletionInfo(
+                    id=deletion.id,
+                    username=username,
+                    created_at=deletion.created_at,
+                    media_count=deletion.media_count,
+                    preview_ids=list(
+                        session.scalars(
+                            select(Media.id)
+                            .where(Media.deletion_id == deletion.id)
+                            .order_by(Media.id)
+                            .limit(DELETION_PREVIEWS)
+                        )
+                    ),
+                )
+                for deletion, username in rows
+            ]
+
+    def undo_deletion(self, deletion_id: int) -> int:
+        """Its media come back as they were, with their tags and album places; tags an admin deleted meanwhile
+        stay gone. Raises 404 not_found. Gives how many came back."""
+        with self._database.session() as session:
+            deletion = session.get(Deletion, deletion_id)
+            if deletion is None:
+                raise Problem(404, "not_found", "Not found", "This deletion was undone or is deleted for good.")
+
+            restored = session.execute(
+                update(Media).where(Media.deletion_id == deletion_id).values(deletion_id=None)
+            ).rowcount
+            session.delete(deletion)
+            session.commit()
+            return restored
+
+    def get_deleted_media(self, media_id: int) -> MediaRecord:
+        """Only the admin's history shows deleted media. Raises 404 not_found for one that is not deleted."""
+        with self._database.session() as session:
+            media = session.get(Media, media_id)
+            if media is None or media.deletion_id is None:
+                raise Problem(404, "not_found", "Not found")
+
+            return _record(session, media)
 
     def media_count(self) -> int:
         """Not counting deleted media"""

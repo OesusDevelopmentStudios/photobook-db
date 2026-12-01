@@ -35,6 +35,7 @@ code {
     padding: 0 0.3rem; font-size: 0.9em;
 }
 .hint { color: var(--muted-text); font-size: 0.9rem; }
+.thumbnails img { width: 3rem; height: 3rem; object-fit: cover; border-radius: 4px; vertical-align: middle; }
 
 /* --- The top bar, as on kde.org: the name on an accent block, the menu, and an accent line below */
 
@@ -162,7 +163,7 @@ table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
 th, td { text-align: left; vertical-align: middle; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border); }
 th { color: var(--muted-text); font-weight: normal; }
 tr:has(td):hover { background: var(--hover); }
-td form button, td .disabled-reason button { margin-top: 0; }  /* a button in a row sits on its middle line */
+td form button, td .disabled-reason button, td a.button { margin-top: 0; }  /* a button in a row sits on its middle line */
 /* A row's buttons, at its right end. A rename field opens under them, over the rows below. */
 td.row-actions { position: relative; }
 .row-actions { display: flex; justify-content: flex-end; align-items: center; gap: 0.4rem; }

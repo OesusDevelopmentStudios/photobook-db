@@ -3,10 +3,20 @@
 
 from photobook_db.services.media._rotation import RotationService
 from photobook_db.services.media._service import (
+    DELETIONS_KEPT_FOR,
+    DeletionInfo,
     MediaRecord,
     MediaService,
     NewMedia,
     duplicate_media,
 )
 
-__all__ = ["MediaRecord", "MediaService", "NewMedia", "RotationService", "duplicate_media"]
+__all__ = [
+    "DELETIONS_KEPT_FOR",
+    "DeletionInfo",
+    "MediaRecord",
+    "MediaService",
+    "NewMedia",
+    "RotationService",
+    "duplicate_media",
+]
