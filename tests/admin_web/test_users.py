@@ -81,7 +81,17 @@ def test_creates_a_standard_user_with_restricted_tags(admin_browser: TestClient,
     )
     assert restricted_user.role == Role.USER
     assert restricted_terms(admin_browser, restricted_user) == ["character:*", "rating:private"]
+    assert not restricted_user.may_delete_media  # unless ticked
     assert logs_in_with_api(admin_browser, "restricted_user", PASSWORD)
+
+
+def test_creates_a_user_who_may_delete(admin_browser: TestClient, auth: AuthService) -> None:
+    assert 'name="may_delete_media"' in admin_browser.get("/admin/users/new").text
+
+    post(admin_browser, "/admin/users/new", username="restricted_user", password=PASSWORD, password_repeated=PASSWORD,
+         may_delete_media="true")
+
+    assert next(user for user in auth.list_users() if user.username == "restricted_user").may_delete_media
 
 
 @pytest.mark.parametrize(
@@ -142,6 +152,23 @@ def test_renames_and_changes_restricted_tags_but_keeps_the_password(
     assert logs_in_with_api(admin_browser, "username", PASSWORD)
 
 
+def test_gives_and_takes_the_delete_permission(
+    admin_browser: TestClient, auth: AuthService, restricted_user: UserInfo
+) -> None:
+    page = admin_browser.get(f"/admin/users/{restricted_user.id}").text
+    assert '<input type="checkbox" name="may_delete_media" value="true">' in page  # not ticked
+
+    post(admin_browser, f"/admin/users/{restricted_user.id}", username="restricted_user", may_delete_media="true")
+
+    assert auth.get_user(restricted_user.id).may_delete_media
+    page = admin_browser.get(f"/admin/users/{restricted_user.id}").text
+    assert '<input type="checkbox" name="may_delete_media" value="true" checked>' in page
+
+    post(admin_browser, f"/admin/users/{restricted_user.id}", username="restricted_user")  # unticked: not sent
+
+    assert not auth.get_user(restricted_user.id).may_delete_media
+
+
 def test_empty_restricted_tags_remove_them_all(admin_browser: TestClient, restricted_user: UserInfo) -> None:
     admin_browser.app.state.access.set_restricted_terms(restricted_user.id, ["rating:private"])
 
@@ -173,6 +200,7 @@ def test_invalid_change_shows_why_and_changes_nothing(
     assert response.status_code == 409
     assert "Username is taken." in response.text
     assert ">rating:private</textarea>" in response.text
+    assert '<input type="checkbox" name="may_delete_media" value="true">' in response.text  # as it was sent
     assert (auth.get_user(restricted_user.id).username, restricted_terms(admin_browser, restricted_user)) == (
         "restricted_user", []
     )
@@ -182,6 +210,7 @@ def test_admin_has_no_restricted_tags_and_cannot_be_removed(admin_browser: TestC
     page = admin_browser.get(f"/admin/users/{admin_user.id}").text
 
     assert 'name="restricted_tags"' not in page
+    assert 'name="may_delete_media"' not in page
     assert "The admin account cannot be removed." in page
     assert '<button type="button" class="danger" disabled>Remove User</button>' in page
 

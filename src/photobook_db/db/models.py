@@ -134,6 +134,8 @@ class User(Base):
     password_hash: Mapped[str]  # argon2id, in the PHC string format
     role: Mapped[str]
     created_at: Mapped[datetime]
+    # Any photo or video the user can see; set by the admin, off by default
+    may_delete_media: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class ApiToken(Base):

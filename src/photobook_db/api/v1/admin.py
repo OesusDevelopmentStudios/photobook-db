@@ -20,6 +20,7 @@ class UserDetails(BaseModel):
     role: Role
     restricted_tags: list[str] = Field(description="Terms this user may not see or use; [] if none")
     restrictions_active: bool = Field(description="False for admins: they are never restricted")
+    may_delete_media: bool = Field(description="May delete any photo or video this user can see")
     created_at: datetime
 
 
@@ -34,6 +35,7 @@ class NewUser(BaseModel):
     username: str = Field(max_length=100)
     password: str = Field(max_length=PASSWORD_MAX_LENGTH)
     restricted_tags: list[str] = Field(default=[], max_length=100, description=RESTRICTED_TAGS_DESCRIPTION)
+    may_delete_media: bool = Field(default=False, description="May delete any photo or video this user can see")
 
 
 @router.post(
@@ -46,7 +48,7 @@ def create_user(
     new_user: NewUser, _admin: CurrentAdmin, auth: AuthServiceDependency, access: AccessServiceDependency
 ) -> UserDetails:
     restricted_tags = access.checked_terms(new_user.restricted_tags)  # before anything is created
-    user = auth.create_user(new_user.username, new_user.password)
+    user = auth.create_user(new_user.username, new_user.password, may_delete_media=new_user.may_delete_media)
     access.set_restricted_terms(user.id, restricted_tags)
     return _user_details(user, access)
 
@@ -58,5 +60,6 @@ def _user_details(user: UserInfo, access: AccessServiceDependency) -> UserDetail
         role=user.role,
         restricted_tags=access.restricted_terms(user.id),
         restrictions_active=user.role == Role.USER,
+        may_delete_media=user.may_delete_media,
         created_at=as_utc(user.created_at),
     )

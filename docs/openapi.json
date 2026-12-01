@@ -2042,6 +2042,11 @@
           "role": {
             "$ref": "#/components/schemas/Role"
           },
+          "may_delete_media": {
+            "type": "boolean",
+            "title": "May Delete Media",
+            "description": "May delete any photo or video this user can see; set by the admin"
+          },
           "restricted_tags": {
             "items": {
               "type": "string"
@@ -2056,6 +2061,7 @@
           "id",
           "username",
           "role",
+          "may_delete_media",
           "restricted_tags"
         ],
         "title": "CurrentUser"
@@ -2519,6 +2525,12 @@
             "title": "Restricted Tags",
             "description": "Search terms, e.g. rating:private or character:*; ignored for admins",
             "default": []
+          },
+          "may_delete_media": {
+            "type": "boolean",
+            "title": "May Delete Media",
+            "description": "May delete any photo or video this user can see",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -2906,6 +2918,11 @@
             "title": "Restrictions Active",
             "description": "False for admins: they are never restricted"
           },
+          "may_delete_media": {
+            "type": "boolean",
+            "title": "May Delete Media",
+            "description": "May delete any photo or video this user can see"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -2919,6 +2936,7 @@
           "role",
           "restricted_tags",
           "restrictions_active",
+          "may_delete_media",
           "created_at"
         ],
         "title": "UserDetails"
@@ -2935,13 +2953,19 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          },
+          "may_delete_media": {
+            "type": "boolean",
+            "title": "May Delete Media",
+            "description": "May delete any photo or video this user can see; set by the admin"
           }
         },
         "type": "object",
         "required": [
           "id",
           "username",
-          "role"
+          "role",
+          "may_delete_media"
         ],
         "title": "UserSummary"
       },

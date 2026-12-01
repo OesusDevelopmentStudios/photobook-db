@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
-{# The fields a new and an existing user share. `restricted_tags_field` is false for the admin account. #}
+{# The fields a new and an existing user share. `restricted_tags_field` is false for the admin account, which has
+   neither restricted tags nor the delete permission. #}
 <label>Username
     <input name="username" required autocomplete="off" value="{{ form.username }}">
 </label>
@@ -11,6 +12,11 @@
 </label>
 <span class="hint">One search term per line, e.g. <code>rating:private</code> or <code>character:*</code>. The user
     can neither see photos and videos that match nor give these tags. They may name tags that do not exist yet.</span>
+<label>
+    <input type="checkbox" name="may_delete_media" value="true"{% if form.may_delete_media %} checked{% endif %}>
+    May delete photos and videos
+</label>
+<span class="hint">Any photo or video the user can see, from the app.</span>
 {% else %}
 <p class="hint">The admin account sees everything: it has no restricted tags.</p>
 {% endif %}

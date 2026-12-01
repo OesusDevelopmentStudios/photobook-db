@@ -33,7 +33,17 @@ def test_login_returns_token_and_user(client: TestClient, auth: AuthService) -> 
     assert response.status_code == 201
     body = response.json()
     assert body["token"].startswith("pk_")
-    assert body["user"] == {"id": user.id, "username": "restricted_user", "role": "user"}
+    assert body["user"] == {"id": user.id, "username": "restricted_user", "role": "user", "may_delete_media": False}
+
+
+def test_login_says_whether_the_user_may_delete(client: TestClient, auth: AuthService) -> None:
+    auth.create_user("restricted_user", PASSWORD, Role.USER, may_delete_media=True)
+
+    response = client.post(
+        "/api/v1/auth/tokens", json={"username": "restricted_user", "password": PASSWORD, "device_name": "laptop"}
+    )
+
+    assert response.json()["user"]["may_delete_media"] is True
 
 
 def test_wrong_password_is_not_authenticated(client: TestClient, auth: AuthService) -> None:
@@ -76,7 +86,19 @@ def test_me_returns_the_logged_in_user(client: TestClient, auth: AuthService) ->
     response = client.get("/api/v1/auth/me", headers=bearer(token))
 
     assert response.status_code == 200
-    assert response.json() == {"id": user.id, "username": "restricted_user", "role": "user", "restricted_tags": []}
+    assert response.json() == {
+        "id": user.id, "username": "restricted_user", "role": "user", "may_delete_media": False, "restricted_tags": []
+    }
+
+
+def test_me_follows_a_changed_delete_permission(client: TestClient, auth: AuthService) -> None:
+    """The app reads it again when it connects, so a change needs no new login."""
+    user = auth.create_user("restricted_user", PASSWORD, Role.USER)
+    token = log_in(client, "restricted_user")
+
+    auth.update_user(user.id, may_delete_media=True)
+
+    assert client.get("/api/v1/auth/me", headers=bearer(token)).json()["may_delete_media"] is True
 
 
 PUBLIC_ROUTES = {("GET", "/api/v1/server/info"), ("POST", "/api/v1/auth/tokens")}

@@ -383,3 +383,31 @@ def test_undoing_0_2_0_refuses_while_videos_are_stored(database: Database, datab
         migrate(database_path, RELEASE_0_1_0, downgrade=True)
 
     assert rows(database_path, "SELECT COUNT(*) FROM media") == [(1,)]
+
+
+DELETE_PERMISSION = "0003_delete_permission"
+USER_ROWS = "SELECT id, username, password_hash, role, created_at FROM user ORDER BY id"
+
+
+def test_the_delete_permission_starts_off_and_goes_without_losing_users(database_path: Path) -> None:
+    migrate(database_path, RELEASE_0_2_0)
+    execute(
+        database_path,
+        "INSERT INTO user (id, username, password_hash, role, created_at) "
+        "VALUES (5, 'sample_user', 'x', 'user', '2024-05-01 09:00:00'), "
+        "(6, 'admin_user', 'y', 'admin', '2024-05-01 09:00:00')",
+    )
+    users = rows(database_path, USER_ROWS)
+
+    migrate(database_path, DELETE_PERMISSION)
+
+    assert rows(database_path, "SELECT id, may_delete_media FROM user ORDER BY id") == [(5, 0), (6, 0)]
+    execute(database_path, "UPDATE user SET may_delete_media = 1 WHERE id = 5")
+
+    migrate(database_path, RELEASE_0_2_0, downgrade=True)
+
+    engine = create_sqlite_engine(database_path)
+    columns = {column["name"] for column in inspect(engine).get_columns("user")}
+    engine.dispose()
+    assert "may_delete_media" not in columns
+    assert rows(database_path, USER_ROWS) == users

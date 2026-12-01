@@ -32,6 +32,7 @@ class UserInfo:
     username: str
     role: Role
     created_at: datetime
+    may_delete_media: bool = False
 
 
 @dataclass(frozen=True)
@@ -89,11 +90,19 @@ class AuthService:
         self._setup_code = None
         return user
 
-    def create_user(self, username: str, password: str, role: Role = Role.USER) -> UserInfo:
+    def create_user(
+        self, username: str, password: str, role: Role = Role.USER, may_delete_media: bool = False
+    ) -> UserInfo:
         username = normalized_username(username)
         check_username(username)
         check_password(password)
-        user = User(username=username, password_hash=hash_password(password), role=role, created_at=self._now())
+        user = User(
+            username=username,
+            password_hash=hash_password(password),
+            role=role,
+            created_at=self._now(),
+            may_delete_media=may_delete_media,
+        )
         with self._database.session() as session:
             if role == Role.ADMIN and self._admin_count(session) > 0:
                 raise Problem(409, "admin_exists", "There is an admin account already",
@@ -116,7 +125,13 @@ class AuthService:
         with self._database.session() as session:
             return _user_info(_existing_user(session, user_id))
 
-    def update_user(self, user_id: int, username: str | None = None, password: str | None = None) -> UserInfo:
+    def update_user(
+        self,
+        user_id: int,
+        username: str | None = None,
+        password: str | None = None,
+        may_delete_media: bool | None = None,
+    ) -> UserInfo:
         if username is not None:
             username = normalized_username(username)
             check_username(username)
@@ -132,6 +147,9 @@ class AuthService:
             if password is not None:
                 user.password_hash = hash_password(password)
                 session.execute(delete(ApiToken).where(ApiToken.user_id == user_id))
+
+            if may_delete_media is not None:
+                user.may_delete_media = may_delete_media
 
             try:
                 session.commit()
@@ -296,7 +314,13 @@ def _existing_user(session: Session, user_id: int) -> User:
 
 
 def _user_info(user: User) -> UserInfo:
-    return UserInfo(id=user.id, username=user.username, role=Role(user.role), created_at=user.created_at)
+    return UserInfo(
+        id=user.id,
+        username=user.username,
+        role=Role(user.role),
+        created_at=user.created_at,
+        may_delete_media=user.may_delete_media,
+    )
 
 
 def _token_info(api_token: ApiToken) -> TokenInfo:

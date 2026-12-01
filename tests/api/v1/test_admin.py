@@ -29,14 +29,24 @@ def test_creates_a_user(client: TestClient, auth: AuthService, admin_headers: di
 
     assert response.status_code == 201
     created = response.json()
-    assert {key: created[key] for key in ("username", "role", "restricted_tags", "restrictions_active")} == {
+    assert {
+        key: created[key] for key in ("username", "role", "restricted_tags", "restrictions_active", "may_delete_media")
+    } == {
         "username": "restricted_user",
         "role": "user",
         "restricted_tags": [],
         "restrictions_active": True,
+        "may_delete_media": False,
     }
     assert created["created_at"].endswith("Z")
     assert [user.username for user in auth.list_users()] == ["admin_user", "restricted_user"]
+
+
+def test_creates_a_user_who_may_delete(client: TestClient, auth: AuthService, admin_headers: dict[str, str]) -> None:
+    response = create(client, admin_headers, {"username": "restricted_user", "may_delete_media": True})
+
+    assert response.json()["may_delete_media"] is True
+    assert auth.get_user(response.json()["id"]).may_delete_media
 
 
 def test_existing_username_is_a_conflict(client: TestClient, admin_headers: dict[str, str]) -> None:

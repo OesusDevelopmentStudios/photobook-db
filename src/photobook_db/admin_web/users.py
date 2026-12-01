@@ -21,6 +21,7 @@ router = APIRouter(prefix="/users")
 class UserForm:
     username: str = ""
     restricted_tags: str = ""  # one term per line
+    may_delete_media: bool = False
 
 
 @router.get("", response_class=HTMLResponse)
@@ -50,15 +51,16 @@ def create_user(
     password: Annotated[str, Form()],
     password_repeated: Annotated[str, Form()],
     restricted_tags: Annotated[str, Form()] = "",
+    may_delete_media: Annotated[bool, Form()] = False,  # an unticked checkbox is not sent at all
 ) -> Response:
     terms = _terms(restricted_tags)
     try:
         _check_passwords_match(password, password_repeated)
         checked_terms = _access(request).checked_terms(terms)  # before the account is created
-        user = _auth(request).create_user(username, password)
+        user = _auth(request).create_user(username, password, may_delete_media=may_delete_media)
         _access(request).set_restricted_terms(user.id, checked_terms)
     except Problem as problem:
-        form = UserForm(username, restricted_tags)
+        form = UserForm(username, restricted_tags, may_delete_media)
         return _new_user_page(request, session, form, _message(problem, terms), problem.status)
 
     return RedirectResponse(f"/admin/users/{user.id}?saved=true", status_code=303)
@@ -67,7 +69,7 @@ def create_user(
 @router.get("/{user_id}", response_class=HTMLResponse)
 def user_page(request: Request, session: AdminPage, user_id: int, saved: bool = False) -> HTMLResponse:
     user = _existing_user(request, user_id)
-    form = UserForm(user.username, "\n".join(_access(request).restricted_terms(user.id)))
+    form = UserForm(user.username, "\n".join(_access(request).restricted_terms(user.id)), user.may_delete_media)
     return _user_page(request, session, user, form, saved=saved)
 
 
@@ -78,11 +80,12 @@ def update_user(
     user_id: int,
     username: Annotated[str, Form()],
     restricted_tags: Annotated[str, Form()] = "",
+    may_delete_media: Annotated[bool, Form()] = False,  # an unticked checkbox is not sent at all
     password: Annotated[str, Form()] = "",
     password_repeated: Annotated[str, Form()] = "",
 ) -> Response:
     user = _existing_user(request, user_id)
-    restricted = user.role == Role.USER  # the admin account has no restricted tags field
+    restricted = user.role == Role.USER  # the admin account has neither restricted tags nor the delete permission
     terms = _terms(restricted_tags)
     try:
         _check_passwords_match(password, password_repeated)
@@ -90,11 +93,16 @@ def update_user(
         # A new password logs the user out everywhere, this browser too if admins change their own.
         # An empty password field keeps the password. A new one logs the user out everywhere, which
         # includes this browser if the admins change their own.
-        _auth(request).update_user(user.id, username=username, password=password or None)
+        _auth(request).update_user(
+            user.id,
+            username=username,
+            password=password or None,
+            may_delete_media=may_delete_media if restricted else None,
+        )
         if restricted:
             _access(request).set_restricted_terms(user.id, checked_terms)
     except Problem as problem:
-        form = UserForm(username, restricted_tags)
+        form = UserForm(username, restricted_tags, may_delete_media)
         return _user_page(request, session, user, form, _message(problem, terms), problem.status)
 
     return RedirectResponse(f"/admin/users/{user.id}?saved=true", status_code=303)

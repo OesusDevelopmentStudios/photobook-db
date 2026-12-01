@@ -26,6 +26,7 @@ class UserSummary(BaseModel):
     id: int
     username: str
     role: Role
+    may_delete_media: bool = Field(description="May delete any photo or video this user can see; set by the admin")
 
 
 class CreatedToken(BaseModel):
@@ -67,7 +68,7 @@ def current_user(authentication: CurrentAuthentication, access: AccessServiceDep
     """restricted_tags lets the app warn before an upload or tag change would be refused; [] for admins."""
     user = authentication.user
     restricted_tags = [] if user.role == Role.ADMIN else access.restricted_terms(user.id)
-    return CurrentUser(id=user.id, username=user.username, role=user.role, restricted_tags=restricted_tags)
+    return CurrentUser(**_user_summary(user).model_dump(), restricted_tags=restricted_tags)
 
 
 class PasswordChange(BaseModel):
@@ -110,7 +111,7 @@ def revoke_token(token_id: int, authentication: CurrentAuthentication, auth: Aut
 
 
 def _user_summary(user: UserInfo) -> UserSummary:
-    return UserSummary(id=user.id, username=user.username, role=user.role)
+    return UserSummary(id=user.id, username=user.username, role=user.role, may_delete_media=user.may_delete_media)
 
 
 def _device_token(token: TokenInfo, current_token_id: int) -> DeviceToken:
