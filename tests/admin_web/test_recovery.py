@@ -10,6 +10,7 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from photobook_db.admin_web.recovery import time_left
 from photobook_db.services.auth import Role
 
 from ..helpers import PASSWORD, jpeg_bytes
@@ -58,11 +59,42 @@ def test_lists_each_deletion_with_a_few_thumbnails(admin_browser: TestClient, ap
 
     page = admin_browser.get("/admin/recovery").text
 
-    assert page.count('<img src="/admin/recovery/media/') == 6
+    assert page.count('<img src="/admin/recovery/media/') == 6 + 8  # the row's few, and each file in the list
     assert f'<img src="/admin/recovery/media/{media_ids[0]}/thumbnail"' in page
     assert "+2 more" in page
     assert "restricted_user" in page
-    assert "in 7 days" in page
+    assert "6 days left" in page  # a moment after the deletion: not quite 7 any more
+    assert "Show all 8 files" in page
+    assert page.count('action="/admin/recovery/media/') == 8 and "maroon.jpg" in page
+
+
+def test_a_single_file_needs_no_list(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    delete(admin_browser, app_user, [upload(admin_browser, app_user, "red")])
+
+    page = admin_browser.get("/admin/recovery").text
+
+    assert "Show all" not in page and 'action="/admin/recovery/media/' not in page
+
+
+def test_the_first_to_go_is_on_top(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    delete(admin_browser, app_user, [upload(admin_browser, app_user, "red")])
+    delete(admin_browser, app_user, [upload(admin_browser, app_user, "green"), upload(admin_browser, app_user, "blue")])
+    oldest, newest = admin_browser.app.state.media.list_deletions()
+
+    assert deletion_ids(admin_browser.get("/admin/recovery").text) == [oldest.id, newest.id]
+
+
+def test_brings_back_one_file_and_leaves_the_rest(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    first, second = upload(admin_browser, app_user, "red"), upload(admin_browser, app_user, "green")
+    delete(admin_browser, app_user, [first, second])
+
+    response = post(admin_browser, f"/admin/recovery/media/{first}/undo")
+
+    assert (response.status_code, response.headers["location"]) == (303, "/admin/recovery?undone=1")
+    assert "1 photo or video is back." in admin_browser.get(response.headers["location"]).text
+    assert admin_browser.get(f"/api/v1/media/{first}", headers=app_user).status_code == 200
+    assert admin_browser.get(f"/api/v1/media/{second}", headers=app_user).status_code == 404
+    assert post(admin_browser, f"/admin/recovery/media/{first}/undo").status_code == 404
 
 
 def test_a_thumbnail_is_for_the_admin_and_deleted_media_only(
@@ -122,12 +154,21 @@ def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict
     assert admin_browser.get(f"/admin/recovery/{deletion_id}/undo").status_code == 404
 
 
-def test_counts_down_the_days(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    from photobook_db.admin_web.recovery import days_left
-
+@pytest.mark.parametrize(
+    "after, text",
+    [
+        (timedelta(0), "7 days left"),
+        (timedelta(days=5, hours=1), "1 day left"),
+        (timedelta(days=6, hours=4, minutes=30), "19 hours left"),
+        (timedelta(days=6, hours=23), "1 hour left"),
+        (timedelta(days=6, hours=23, minutes=30), "less than an hour left"),
+        (timedelta(days=8), "less than an hour left"),  # the cleanup has not come yet
+    ],
+)
+def test_says_how_much_time_is_left(
+    admin_browser: TestClient, app_user: dict[str, str], after: timedelta, text: str
+) -> None:
     delete(admin_browser, app_user, [upload(admin_browser, app_user, "red")])
     (deletion,) = admin_browser.app.state.media.list_deletions()
 
-    assert days_left(deletion, deletion.created_at) == 7
-    assert days_left(deletion, deletion.created_at + timedelta(days=6, hours=1)) == 1
-    assert days_left(deletion, deletion.created_at + timedelta(days=8)) == 0
+    assert time_left(deletion, deletion.created_at + after) == text

@@ -73,12 +73,26 @@ DELETION_PREVIEWS = 6  # media shown per deletion in the admin's history
 
 
 @dataclass(frozen=True)
+class DeletedItem:
+    id: int
+    original_filename: str
+
+
+@dataclass(frozen=True)
 class DeletionInfo:
     id: int
     username: str | None  # None: the user was removed since
     created_at: datetime
-    media_count: int
-    preview_ids: list[int]  # a few of its media, for thumbnails
+    items: list[DeletedItem]  # those still deleted
+
+    @property
+    def media_count(self) -> int:
+        return len(self.items)
+
+    @property
+    def preview_ids(self) -> list[int]:
+        """A few of its media, for thumbnails"""
+        return [item.id for item in self.items[:DELETION_PREVIEWS]]
 
     @property
     def expires_at(self) -> datetime:
@@ -261,28 +275,23 @@ class MediaService:
         return len(unique_ids)
 
     def list_deletions(self) -> list[DeletionInfo]:
-        """Newest first"""
+        """The first to be deleted for good first, i.e. the oldest"""
         with self._database.session() as session:
             rows = session.execute(
                 select(Deletion, User.username)
                 .outerjoin(User, User.id == Deletion.user_id)
-                .order_by(Deletion.created_at.desc(), Deletion.id.desc())
+                .order_by(Deletion.created_at, Deletion.id)
             ).all()
+            items: dict[int, list[DeletedItem]] = {}
+            for media_id, filename, deletion_id in session.execute(
+                select(Media.id, Media.original_filename, Media.deletion_id)
+                .where(Media.deletion_id.is_not(None))
+                .order_by(Media.id)
+            ):
+                items.setdefault(deletion_id, []).append(DeletedItem(media_id, filename))
+
             return [
-                DeletionInfo(
-                    id=deletion.id,
-                    username=username,
-                    created_at=deletion.created_at,
-                    media_count=deletion.media_count,
-                    preview_ids=list(
-                        session.scalars(
-                            select(Media.id)
-                            .where(Media.deletion_id == deletion.id)
-                            .order_by(Media.id)
-                            .limit(DELETION_PREVIEWS)
-                        )
-                    ),
-                )
+                DeletionInfo(deletion.id, username, deletion.created_at, items.get(deletion.id, []))
                 for deletion, username in rows
             ]
 
@@ -300,6 +309,23 @@ class MediaService:
             session.delete(deletion)
             session.commit()
             return restored
+
+    def undo_media_deletion(self, media_id: int) -> None:
+        """Brings back one media item of a deletion; the rest stay deleted, and the deletion goes with its last one.
+        Raises 404 not_found for one that is not deleted."""
+        with self._database.session() as session:
+            media = session.get(Media, media_id)
+            if media is None or media.deletion_id is None:
+                raise Problem(404, "not_found", "Not found", "This photo or video is not deleted.")
+
+            deletion = session.get_one(Deletion, media.deletion_id)
+            media.deletion_id = None
+            deletion.media_count -= 1
+            if deletion.media_count <= 0:
+                session.flush()  # the media item first, so that nothing points to the deletion any more
+                session.delete(deletion)
+
+            session.commit()
 
     def get_deleted_media(self, media_id: int) -> MediaRecord:
         """Only the admin's history shows deleted media. Raises 404 not_found for one that is not deleted."""

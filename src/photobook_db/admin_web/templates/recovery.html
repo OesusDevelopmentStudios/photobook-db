@@ -9,14 +9,12 @@
 <p class="success" role="status">{{ undone }} {{ what }} back.</p>
 {% endif %}
 
-<p class="hint">Photos and videos users deleted in the app. Nobody sees them until you undo the deletion; after 7 days
-    they are deleted for good.</p>
-
 {% if rows %}
 <table>
-    <tr><th>Photos and videos</th><th>Deleted by</th><th>When</th><th>Deleted for good</th><th></th></tr>
-    {% for deletion, days_left in rows %}
-    <tr>
+    <tr><th>Photos and videos</th><th>Deleted by</th><th>When</th><th>Time left</th><th></th></tr>
+    {% for deletion, left in rows %}
+    {% set many = deletion.media_count > 1 %}
+    <tr{% if many %} class="has-files"{% endif %}>
         <td class="thumbnails">
             {% for media_id in deletion.preview_ids %}
             <img src="/admin/recovery/media/{{ media_id }}/thumbnail" alt="" loading="lazy">
@@ -28,9 +26,31 @@
         <td>{% if deletion.username %}{{ deletion.username }}{% else %}<span class="hint">a removed user</span>{% endif %}
         </td>
         <td>{{ deletion.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</td>
-        <td>{% if days_left == 0 %}soon{% elif days_left == 1 %}in 1 day{% else %}in {{ days_left }} days{% endif %}</td>
+        <td>{{ left }}</td>
         <td><a class="button secondary" href="/admin/recovery/{{ deletion.id }}/undo">Undo…</a></td>
     </tr>
+    {% if many %}
+    {# Each file on its own, to bring back one and leave the rest deleted #}
+    <tr class="deleted-files">
+        <td colspan="5">
+            <details>
+                <summary>Show all {{ deletion.media_count }} files</summary>
+                <ul>
+                    {% for item in deletion.items %}
+                    <li>
+                        <img src="/admin/recovery/media/{{ item.id }}/thumbnail" alt="" loading="lazy">
+                        <span>{{ item.original_filename }}</span>
+                        <form method="post" action="/admin/recovery/media/{{ item.id }}/undo">
+                            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                            <button type="submit" class="secondary">Bring Back</button>
+                        </form>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </details>
+        </td>
+    </tr>
+    {% endif %}
     {% endfor %}
 </table>
 {% else %}

@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The history of deletions: who deleted how many photos and videos, until they are deleted for good, with Undo."""
+"""What users deleted in the app, until it is deleted for good: whole deletions or single files can be brought back."""
 
-import math
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Request
@@ -23,7 +22,7 @@ THUMBNAIL_SIZE = 256
 @router.get("", response_class=HTMLResponse)
 def recovery_page(request: Request, session: AdminPage, undone: int | None = None) -> HTMLResponse:
     now = utc_now()
-    rows = [(deletion, days_left(deletion, now)) for deletion in _media(request).list_deletions()]
+    rows = [(deletion, time_left(deletion, now)) for deletion in _media(request).list_deletions()]
     context = {"session": session, "rows": rows, "undone": undone}
     return templates.TemplateResponse(request, "recovery.html", context)
 
@@ -42,6 +41,16 @@ def undo(request: Request, _session: AdminForm, deletion_id: int) -> RedirectRes
         raise PageError(problem.status, "This deletion was undone already, or is deleted for good.") from None
 
     return RedirectResponse(f"/admin/recovery?undone={restored}", status_code=303)
+
+
+@router.post("/media/{media_id}/undo")
+def undo_one(request: Request, _session: AdminForm, media_id: int) -> RedirectResponse:
+    try:
+        _media(request).undo_media_deletion(media_id)
+    except Problem as problem:
+        raise PageError(problem.status, "This photo or video is back already, or is deleted for good.") from None
+
+    return RedirectResponse("/admin/recovery?undone=1", status_code=303)
 
 
 @router.get("/media/{media_id}/thumbnail")
@@ -65,9 +74,18 @@ def deleted_media_thumbnail(request: Request, _session: AdminPage, media_id: int
     return FileResponse(thumbnail, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"})
 
 
-def days_left(deletion: DeletionInfo, now: datetime) -> int:
-    """Whole days, rounded up: 0 once the cleanup may take it."""
-    return max(0, math.ceil((deletion.expires_at - now) / timedelta(days=1)))
+def time_left(deletion: DeletionInfo, now: datetime) -> str:
+    """Whole days, on the last day whole hours (rounded down, so it never promises more than there is)."""
+    left = deletion.expires_at - now
+    if left >= timedelta(days=1):
+        days = left // timedelta(days=1)
+        return "1 day left" if days == 1 else f"{days} days left"
+
+    hours = max(0, left // timedelta(hours=1))
+    if hours == 0:
+        return "less than an hour left"
+
+    return "1 hour left" if hours == 1 else f"{hours} hours left"
 
 
 def _existing_deletion(request: Request, deletion_id: int) -> DeletionInfo:

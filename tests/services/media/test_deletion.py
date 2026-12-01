@@ -143,16 +143,18 @@ def test_a_removed_user_leaves_the_deletion(media: MediaService, user_id: int, d
     assert deletions(database) == [(None, 1)]
 
 
-def test_the_history_is_newest_first(media: MediaService, user_id: int, database: Database) -> None:
+def test_the_history_shows_the_first_to_go_first(media: MediaService, user_id: int, database: Database) -> None:
     first = add(media, 1, [])
     media.delete_media([first], user_id, NO_RESTRICTIONS)
-    media.delete_media([add(media, number, []) for number in range(2, 10)], user_id, NO_RESTRICTIONS)
+    later = [add(media, number, []) for number in range(2, 10)]
+    media.delete_media(later, user_id, NO_RESTRICTIONS)
 
-    newest, oldest = media.list_deletions()
+    oldest, newest = media.list_deletions()
 
-    assert (newest.username, newest.media_count, len(newest.preview_ids)) == ("restricted_user", 8, 6)
     assert (oldest.media_count, oldest.preview_ids) == (1, [first])
     assert oldest.expires_at == oldest.created_at + timedelta(days=7)
+    assert (newest.username, newest.media_count, newest.preview_ids) == ("restricted_user", 8, later[:6])
+    assert [(item.id, item.original_filename) for item in newest.items] == [(id_, "beach.jpg") for id_ in later]
 
 
 def test_the_history_keeps_a_removed_users_deletions(media: MediaService, user_id: int, database: Database) -> None:
@@ -184,3 +186,25 @@ def test_only_deleted_media_are_read_for_the_history(media: MediaService, user_i
     assert media.get_deleted_media(deleted).id == deleted
     assert raised_problem(lambda: media.get_deleted_media(kept)).status == 404
     assert raised_problem(lambda: media.get_deleted_media(999)).status == 404
+
+
+def test_one_file_comes_back_and_the_rest_stay_deleted(media: MediaService, user_id: int, database: Database) -> None:
+    first, second = add(media, 1, [SUMMER]), add(media, 2, [])
+    media.delete_media([first, second], user_id, NO_RESTRICTIONS)
+
+    media.undo_media_deletion(first)
+
+    assert media.is_visible(first, NO_RESTRICTIONS) and not media.is_visible(second, NO_RESTRICTIONS)
+    assert [item.id for item in media.list_deletions()[0].items] == [second]
+    assert deletions(database) == [(user_id, 1)]
+    assert raised_problem(lambda: media.undo_media_deletion(first)).status == 404
+
+
+def test_the_last_file_back_ends_its_deletion(media: MediaService, user_id: int, database: Database) -> None:
+    only = add(media, 1, [])
+    media.delete_media([only], user_id, NO_RESTRICTIONS)
+
+    media.undo_media_deletion(only)
+
+    assert media.is_visible(only, NO_RESTRICTIONS)
+    assert deletions(database) == []

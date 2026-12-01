@@ -36,6 +36,15 @@ code {
 }
 .hint { color: var(--muted-text); font-size: 0.9rem; }
 .thumbnails img { width: 3rem; height: 3rem; object-fit: cover; border-radius: 4px; vertical-align: middle; }
+/* A deletion's files: a row of their own under it, opened on request */
+tr.has-files td { border-bottom: none; }
+tr.deleted-files td { padding-top: 0; }
+.deleted-files summary { cursor: pointer; color: var(--muted-text); font-size: 0.9rem; }
+.deleted-files ul { list-style: none; margin: 0.4rem 0 0; padding: 0; max-width: 36rem; }
+.deleted-files li { display: flex; align-items: center; gap: 0.6rem; padding: 0.2rem 0; }
+.deleted-files li img { width: 3rem; height: 3rem; object-fit: cover; border-radius: 4px; }
+.deleted-files li span { flex: 1; overflow-wrap: anywhere; }
+.deleted-files form, .deleted-files button { margin: 0; }
 
 /* --- The top bar, as on kde.org: the name on an accent block, the menu, and an accent line below */
 
