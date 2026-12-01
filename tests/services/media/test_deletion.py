@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""Deleting media hides them from everyone; nothing else about them changes yet."""
+
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from sqlalchemy import func, select
+
+from photobook_db.db import Database
+from photobook_db.db.models import Deletion, User, media_tag
+from photobook_db.services.access import Restrictions
+from photobook_db.services.media import MediaService, NewMedia
+from photobook_db.services.search import parse_query
+from photobook_db.services.settings import SettingsService
+from photobook_db.services.storage import StorageService
+from photobook_db.services.tags import TagName, TagsService
+
+from ...helpers import raised_problem
+
+NO_RESTRICTIONS = Restrictions([])
+SUMMER = TagName("general", "summer")
+PRIVATE = TagName("rating", "private")
+
+BEACH = NewMedia(
+    sha256="3fa2b1c9".ljust(64, "0"),
+    storage_path="photo/beach.jpg",
+    original_filename="beach.jpg",
+    mime_type="image/jpeg",
+    width=40,
+    height=30,
+    file_size=1234,
+    taken_at=datetime(2024, 7, 14, 16, 2, 11),
+    taken_at_source="exif",
+    taken_at_utc_offset_minutes=None,
+    imported_by_user_id=None,
+)
+
+
+@pytest.fixture
+def tags(database: Database, tmp_path: Path) -> TagsService:
+    return TagsService(database, lambda: [])
+
+
+@pytest.fixture
+def media(database: Database, tags: TagsService, tmp_path: Path) -> MediaService:
+    storage = StorageService(database, SettingsService(database), tmp_path / "library", tags.namespace_names)
+    return MediaService(database, tags, storage)
+
+
+@pytest.fixture
+def user_id(database: Database) -> int:
+    with database.session() as session:
+        user = User(username="restricted_user", password_hash="x", role="user", created_at=datetime(2026, 1, 1))
+        session.add(user)
+        session.commit()
+        return user.id
+
+
+def add(media: MediaService, number: int, tags: list[TagName]) -> int:
+    new_media = replace(BEACH, sha256=f"{number:064x}", storage_path=f"photo/{number}.jpg")
+    return media.create_media(new_media, tags).id
+
+
+def deletions(database: Database) -> list[tuple[int | None, int]]:
+    with database.session() as session:
+        return [(row.user_id, row.media_count) for row in session.scalars(select(Deletion).order_by(Deletion.id))]
+
+
+def test_deleted_media_are_hidden_from_everyone(media: MediaService, user_id: int, database: Database) -> None:
+    kept, deleted = add(media, 1, [SUMMER]), add(media, 2, [SUMMER])
+
+    assert media.delete_media([deleted, deleted], user_id, NO_RESTRICTIONS) == 1
+
+    assert not media.is_visible(deleted, NO_RESTRICTIONS)  # also for an admin, who has no restrictions
+    assert media.is_visible(kept, NO_RESTRICTIONS)
+    assert raised_problem(lambda: media.get_visible_media(deleted, NO_RESTRICTIONS)).status == 404
+    assert media.media_count() == 1
+    assert deletions(database) == [(user_id, 1)]
+
+
+def test_tags_and_file_stay_so_that_it_can_come_back(media: MediaService, user_id: int, database: Database) -> None:
+    deleted = add(media, 1, [SUMMER])
+
+    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+
+    assert media.get_media(deleted).storage_path == "photo/1.jpg"
+    with database.session() as session:
+        assert session.scalar(select(func.count()).select_from(media_tag)) == 1
+
+
+def test_one_unknown_id_deletes_nothing(media: MediaService, user_id: int, database: Database) -> None:
+    first, second = add(media, 1, []), add(media, 2, [])
+
+    problem = raised_problem(lambda: media.delete_media([first, second, 999], user_id, NO_RESTRICTIONS))
+
+    assert (problem.status, problem.code) == (404, "not_found")
+    assert media.is_visible(first, NO_RESTRICTIONS) and media.is_visible(second, NO_RESTRICTIONS)
+    assert deletions(database) == []
+
+
+def test_what_a_user_cannot_see_cannot_be_deleted(
+    media: MediaService, tags: TagsService, user_id: int, database: Database
+) -> None:
+    private = add(media, 1, [PRIVATE])
+    restricted = Restrictions([parse_query("rating:private", tags.namespace_names())])
+
+    assert raised_problem(lambda: media.delete_media([private], user_id, restricted)).status == 404
+    assert media.is_visible(private, NO_RESTRICTIONS)
+
+
+def test_deleting_again_is_not_found(media: MediaService, user_id: int, database: Database) -> None:
+    deleted = add(media, 1, [])
+    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+
+    assert raised_problem(lambda: media.delete_media([deleted], user_id, NO_RESTRICTIONS)).status == 404
+    assert deletions(database) == [(user_id, 1)]
+
+
+def test_tag_counts_leave_deleted_media_out(media: MediaService, tags: TagsService, user_id: int) -> None:
+    add(media, 1, [SUMMER])
+    deleted = add(media, 2, [SUMMER, TagName("general", "winter")])
+
+    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+
+    assert [count.media_count for count in tags.media_counts([SUMMER, TagName("general", "winter")])] == [1, 0]
+    assert tags.media_count(SUMMER) == 1
+    page = {str(count.tag): count.media_count for count in tags.tag_page(prefix="general:").items}
+    assert page == {"general:summer": 1, "general:winter": 0}
+    assert tags.namespace_usage("general") == (2, 1)
+
+
+def test_a_removed_user_leaves_the_deletion(media: MediaService, user_id: int, database: Database) -> None:
+    media.delete_media([add(media, 1, [])], user_id, NO_RESTRICTIONS)
+
+    with database.session() as session:
+        session.delete(session.get(User, user_id))
+        session.commit()
+
+    assert deletions(database) == [(None, 1)]

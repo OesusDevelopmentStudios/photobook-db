@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, Namespace, Tag, media_tag
+from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import META_NAMESPACE, TagName, TagsService
@@ -222,9 +222,30 @@ class MediaService:
 
         return changed_ids
 
-    def media_count(self) -> int:
+    def delete_media(self, media_ids: list[int], user_id: int, restrictions: Restrictions) -> int:
+        """Hides them from everyone as one deletion, which the admin can undo until it is deleted for good; their
+        files, tags and album places stay meanwhile. All or nothing: raises 404 not_found, without saying which id,
+        for one the user cannot see, also one deleted already. Gives how many were deleted."""
+        unique_ids = list(dict.fromkeys(media_ids))
         with self._database.session() as session:
-            return session.scalar(select(func.count()).select_from(Media)) or 0
+            visible = session.scalars(
+                select(Media.id).where(Media.id.in_(unique_ids), restrictions.visible_media_filter())
+            ).all()
+            if len(visible) != len(unique_ids):
+                raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
+
+            deletion = Deletion(user_id=user_id, created_at=utc_now(), media_count=len(unique_ids))
+            session.add(deletion)
+            session.flush()  # for its id
+            session.execute(update(Media).where(Media.id.in_(unique_ids)).values(deletion_id=deletion.id))
+            session.commit()
+
+        return len(unique_ids)
+
+    def media_count(self) -> int:
+        """Not counting deleted media"""
+        with self._database.session() as session:
+            return session.scalar(select(func.count()).select_from(Media).where(NOT_DELETED)) or 0
 
     def all_media_ids(self) -> list[int]:
         with self._database.session() as session:

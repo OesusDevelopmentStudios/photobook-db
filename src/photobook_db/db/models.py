@@ -109,6 +109,12 @@ class Media(Base):
     audio_codec: Mapped[str | None]  # NULL: no sound
     bitrate: Mapped[int | None]  # bits per second, of the whole file
     frame_rate: Mapped[float | None] = mapped_column(Float)
+    # Set while the media item is deleted: hidden from everyone, until undone or deleted for good
+    deletion_id: Mapped[int | None] = mapped_column(ForeignKey("deletion.id"), index=True)
+
+
+# Every query that shows or counts media leaves out deleted ones (Restrictions.visible_media_filter() includes it).
+NOT_DELETED = Media.deletion_id.is_(None)
 
 
 media_tag = Table(
@@ -136,6 +142,17 @@ class User(Base):
     created_at: Mapped[datetime]
     # Any photo or video the user can see; set by the admin, off by default
     may_delete_media: Mapped[bool] = mapped_column(default=False, server_default=false())
+
+
+class Deletion(Base):
+    """What a user deleted at once, as the admin sees it in the history and can undo."""
+
+    __tablename__ = "deletion"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"))  # None: user removed
+    created_at: Mapped[datetime]
+    media_count: Mapped[int]  # of its media still deleted
 
 
 class ApiToken(Base):

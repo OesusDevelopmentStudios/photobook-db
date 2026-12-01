@@ -7,11 +7,11 @@ import json
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
-from sqlalchemy import and_, exists, func, or_, select, tuple_
+from sqlalchemy import Select, and_, exists, func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 
 from photobook_db.db import Database
-from photobook_db.db.models import Namespace, Tag, media_tag
+from photobook_db.db.models import NOT_DELETED, Media, Namespace, Tag, media_tag
 from photobook_db.services.tags._names import (
     TagName,
     normalized_name_prefix,
@@ -124,12 +124,9 @@ class TagsService:
             return session.scalar(query) is not None
 
     def media_count(self, tag: TagName) -> int | None:
-        """Counts all media, also hidden ones; None if the tag does not exist."""
+        """Counts all media, also hidden ones, but not deleted ones; None if the tag does not exist."""
         query = (
-            select(func.count(media_tag.c.media_id))
-            .select_from(Tag)
-            .join(Namespace, Tag.namespace_id == Namespace.id)
-            .outerjoin(media_tag, media_tag.c.tag_id == Tag.id)
+            _with_media(select(func.count(Media.id)).select_from(Tag).join(Namespace, Tag.namespace_id == Namespace.id))
             .where(Namespace.name == tag.namespace, Tag.name == tag.name)
             .group_by(Tag.id)
         )
@@ -147,10 +144,11 @@ class TagsService:
 
         wanted = or_(*(and_(Namespace.name == ns, Tag.name.in_(names)) for ns, names in names_by_namespace.items()))
         query = (
-            select(Namespace.name, Tag.name, func.count(media_tag.c.media_id))
-            .select_from(Tag)
-            .join(Namespace, Tag.namespace_id == Namespace.id)
-            .outerjoin(media_tag, media_tag.c.tag_id == Tag.id)
+            _with_media(
+                select(Namespace.name, Tag.name, func.count(Media.id))
+                .select_from(Tag)
+                .join(Namespace, Tag.namespace_id == Namespace.id)
+            )
             .where(wanted)
             .group_by(Tag.id)
         )
@@ -168,8 +166,8 @@ class TagsService:
         cursor: str | None = None,
     ) -> TagPage:
         """Tags for which `is_hidden` says so are left out (a restricted user's tags). `media_count` counts all media,
-        also ones a restricted user cannot see. Media tagged meanwhile may skip or repeat a tag across pages. Raises
-        422 validation_error for a damaged cursor."""
+        also ones a restricted user cannot see, but not deleted ones. Media tagged meanwhile may skip or repeat a tag
+        across pages. Raises 422 validation_error for a damaged cursor."""
         after = None if cursor is None else _decode_cursor(cursor)
         found = self._most_used(prefix, namespace, limit + 1, is_hidden, after)
         items = found[:limit]
@@ -199,11 +197,9 @@ class TagsService:
         if len(namespaces) > 1:
             return []  # the namespace filter and the prefix's namespace disagree
 
-        media_count = func.count(media_tag.c.media_id)
+        media_count = func.count(Media.id)
         query = (
-            select(Namespace.name, Tag.name, media_count)
-            .join(Namespace, Tag.namespace_id == Namespace.id)
-            .outerjoin(media_tag, media_tag.c.tag_id == Tag.id)
+            _with_media(select(Namespace.name, Tag.name, media_count).join(Namespace, Tag.namespace_id == Namespace.id))
             .group_by(Tag.id)
             .order_by(media_count.desc(), Namespace.name, Tag.name)
         )
@@ -308,7 +304,11 @@ class TagsService:
 
     def namespace_usage(self, name: str) -> tuple[int, int]:
         tag_ids = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(Namespace.name == name)
-        media_count = select(func.count(media_tag.c.media_id.distinct())).where(media_tag.c.tag_id.in_(tag_ids))
+        media_count = (
+            select(func.count(media_tag.c.media_id.distinct()))
+            .join(Media, Media.id == media_tag.c.media_id)
+            .where(media_tag.c.tag_id.in_(tag_ids), NOT_DELETED)
+        )
         with self._database.session() as session:
             tag_count = session.scalar(select(func.count()).select_from(tag_ids.subquery())) or 0
             return tag_count, session.scalar(media_count) or 0
@@ -371,3 +371,10 @@ def _decode_cursor(cursor: str) -> TagCount:
             "The request body or parameters are invalid.",
             errors=[{"field": "query.cursor", "message": "Use next_cursor of the previous page."}],
         ) from None
+
+
+def _with_media(query: Select) -> Select:
+    """Each tag's media that are not deleted, to count with func.count(Media.id); a tag without any counts 0."""
+    return query.outerjoin(media_tag, media_tag.c.tag_id == Tag.id).outerjoin(
+        Media, and_(Media.id == media_tag.c.media_id, NOT_DELETED)
+    )

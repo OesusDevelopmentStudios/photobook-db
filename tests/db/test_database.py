@@ -411,3 +411,42 @@ def test_the_delete_permission_starts_off_and_goes_without_losing_users(database
     engine.dispose()
     assert "may_delete_media" not in columns
     assert rows(database_path, USER_ROWS) == users
+
+
+DELETIONS = "0004_deletions"
+MEDIA_0_2_0_ROWS = (
+    "SELECT id, sha256, storage_path, original_filename, mime_type, width, height, file_size, taken_at, "
+    "taken_at_source, imported_at, updated_at, imported_by_user_id, revision, media_kind FROM media ORDER BY id"
+)
+
+
+def test_deletions_come_and_go_without_losing_media(database_path: Path) -> None:
+    """Undoing it brings deleted media back: without the column, nothing says they were deleted."""
+    migrate(database_path, DELETE_PERMISSION)
+    execute(
+        database_path,
+        "INSERT INTO user (id, username, password_hash, role, created_at, may_delete_media) "
+        "VALUES (5, 'sample_user', 'x', 'user', '2024-05-01 09:00:00', 1)",
+        "INSERT INTO media (id, sha256, storage_path, original_filename, mime_type, width, height, file_size, "
+        "taken_at, taken_at_source, imported_at, updated_at, imported_by_user_id, revision, media_kind) VALUES "
+        f"(3, '{'ab' * 32}', 'photo/beach.jpg', 'beach.jpg', 'image/jpeg', 40, 30, 1234, '2024-05-01 10:00:00', "
+        "'exif', '2024-05-02 10:00:00', '2024-05-03 10:00:00', 5, 0, 'image'), "
+        f"(8, '{'cd' * 32}', 'photo/dunes.png', 'dunes.png', 'image/png', 64, 48, 987, '2024-06-01 10:00:00', "
+        "'file_mtime', '2024-06-02 11:00:00', '2024-06-02 11:00:00', NULL, 1, 'image')",
+    )
+    media = rows(database_path, MEDIA_0_2_0_ROWS)
+
+    migrate(database_path, DELETIONS)
+
+    assert rows(database_path, MEDIA_0_2_0_ROWS) == media
+    assert rows(database_path, "SELECT id, deletion_id FROM media ORDER BY id") == [(3, None), (8, None)]
+    execute(
+        database_path,
+        "INSERT INTO deletion (id, user_id, created_at, media_count) VALUES (1, 5, '2026-12-01 10:00:00', 1)",
+        "UPDATE media SET deletion_id = 1 WHERE id = 8",
+    )
+
+    migrate(database_path, DELETE_PERMISSION, downgrade=True)
+
+    assert rows(database_path, MEDIA_0_2_0_ROWS) == media
+    assert rows(database_path, "SELECT name FROM sqlite_master WHERE name = 'deletion'") == []

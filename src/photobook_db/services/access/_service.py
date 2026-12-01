@@ -4,10 +4,10 @@
 from collections.abc import Callable, Collection
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, and_, delete, not_, select, true
+from sqlalchemy import ColumnElement, and_, delete, not_, select
 
 from photobook_db.db import Database
-from photobook_db.db.models import UserRestriction
+from photobook_db.db.models import NOT_DELETED, UserRestriction
 from photobook_db.services.auth import Role, UserInfo
 from photobook_db.services.search import (
     All,
@@ -32,8 +32,9 @@ class Restrictions:
         return bool(self._terms)
 
     def visible_media_filter(self) -> ColumnElement[bool]:
-        """Added to every query that reads media: search, lookup by id, file, thumbnail, bulk changes."""
-        return and_(true(), *(not_(matching_condition(term)) for term in self._terms))
+        """Added to every query that reads media: search, lookup by id, file, thumbnail, bulk changes. Deleted media
+        are hidden from everyone, admins too."""
+        return and_(NOT_DELETED, *(not_(matching_condition(term)) for term in self._terms))
 
     def is_visible(self, tags: Collection[TagName], taken_at: datetime | None) -> bool:
         return not any(tree_matches(term, tags, taken_at) for term in self._terms)
