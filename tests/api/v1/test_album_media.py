@@ -148,3 +148,24 @@ def test_an_album_with_one_hidden_item_is_left_out_whole(
 
     assert albums(client, admin_headers) == []  # lake and beach in trip, city in holiday
     assert [album[1] for album in albums(client, admin_headers, include_hidden=True)] == [1, 3]  # all of them counted
+
+
+def test_moves_within_an_album_and_reads_it_back(
+    client: TestClient, admin_headers: dict[str, str], trip: dict[str, int]
+) -> None:
+    move = {"media_ids": [trip["beach"]], "before_media_id": trip["lake"]}
+
+    response = client.post("/api/v1/albums/trip/order", json=move, headers=admin_headers)
+
+    assert response.status_code == 204
+    assert found(client, admin_headers, album="trip", sort="album") == [trip["beach"], trip["lake"], trip["hills"]]
+    cover = client.get("/api/v1/albums", headers=admin_headers).json()["items"][1]["cover"]["id"]
+    assert cover == trip["beach"]  # the first one is the cover
+
+
+def test_a_move_names_what_moves(client: TestClient, admin_headers: dict[str, str], trip: dict[str, int]) -> None:
+    response = client.post(
+        "/api/v1/albums/trip/order", json={"media_ids": [], "before_media_id": None}, headers=admin_headers
+    )
+
+    assert response.status_code == 422

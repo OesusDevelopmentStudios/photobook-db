@@ -4,12 +4,13 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response, status
 from pydantic import BaseModel, Field
 
 from photobook_db.api.v1.dependencies import (
     CurrentAuthentication,
     CurrentRestrictions,
+    MediaServiceDependency,
     PreferencesServiceDependency,
     SearchServiceDependency,
 )
@@ -34,6 +35,11 @@ class Album(BaseModel):
 
 class AlbumList(BaseModel):
     items: list[Album]
+
+
+class AlbumMove(BaseModel):
+    media_ids: list[int] = Field(min_length=1, max_length=1000, description="In the order they are to have")
+    before_media_id: int | None = Field(description="They go just before this one; null: at the end of the album")
 
 
 @router.get("", summary="Albums, most recently changed first", responses=problem_responses(401, 422))
@@ -62,3 +68,20 @@ def list_albums(
             for album in albums
         ]
     )
+
+
+@router.post(
+    "/{name}/order",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Move photos and videos within an album; those you cannot see keep their places",
+    responses=problem_responses(401, 404, 422),
+)
+def move_in_album(
+    name: str,
+    move: AlbumMove,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+) -> Response:
+    """404 not_found if one of them, or before_media_id, is not in the album or not visible to you."""
+    media_service.move_in_album(name, move.media_ids, move.before_media_id, restrictions)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

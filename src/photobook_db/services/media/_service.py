@@ -15,7 +15,7 @@ from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag, User, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.storage import StorageService
-from photobook_db.services.tags import ALBUM_NAMESPACE, META_NAMESPACE, TagName, TagsService
+from photobook_db.services.tags import ALBUM_NAMESPACE, META_NAMESPACE, TagName, TagsService, normalized_tag_name
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
@@ -340,6 +340,56 @@ class MediaService:
                 session.flush()  # the media item first, so that nothing points to the deletion any more
                 session.delete(deletion)
 
+            session.commit()
+
+    def move_in_album(
+        self, album: str, media_ids: list[int], before_media_id: int | None, restrictions: Restrictions
+    ) -> None:
+        """Puts media_ids, in this order, just before before_media_id, or at the album's end for None. Media the user
+        cannot see keep their places, between the same neighbours. Raises 404 not_found, without saying which, for an
+        id that is not in the album or that the user cannot see; 422 validation_error for an id given twice, or
+        before_media_id among the moved ones."""
+        if len(set(media_ids)) != len(media_ids):
+            raise _invalid("body.media_ids", "Each photo or video once")
+
+        if before_media_id in media_ids:
+            raise _invalid("body.before_media_id", "Not one of the photos and videos that move")
+
+        links = media_tag.c
+        with self._database.session() as session:
+            album_tag = session.scalar(
+                select(Tag.id).join(Namespace, Namespace.id == Tag.namespace_id).where(
+                    Namespace.name == ALBUM_NAMESPACE, Tag.name == normalized_tag_name(album)
+                )
+            )
+            order = session.execute(
+                select(links.media_id, links.position)
+                .where(links.tag_id == album_tag)
+                .order_by(links.position, links.media_id)
+            ).all()
+            named = set(media_ids) | ({before_media_id} if before_media_id is not None else set())
+            visible = set(
+                session.scalars(select(Media.id).where(Media.id.in_(named), restrictions.visible_media_filter()))
+            )
+            if album_tag is None or not named <= {media_id for media_id, _position in order} or not named <= visible:
+                raise Problem(404, "not_found", "Not found", "A photo or video is not in this album.")
+
+            moving = set(media_ids)
+            rest = [(media_id, position) for media_id, position in order if media_id not in moving]
+            index = len(rest) if before_media_id is None else [media_id for media_id, _ in rest].index(before_media_id)
+            new_positions = _positions_between(rest, index, len(media_ids))
+            if new_positions is None:  # no room left in the gap: the whole album, numbered afresh
+                before, after = [media_id for media_id, _ in rest[:index]], [media_id for media_id, _ in rest[index:]]
+                in_order = before + media_ids + after
+                placed = {media_id: POSITION_STEP * number for number, media_id in enumerate(in_order, start=1)}
+            else:
+                placed = dict(zip(media_ids, new_positions, strict=True))
+
+            is_link = and_(links.media_id == bindparam("link_media_id"), links.tag_id == album_tag)
+            session.execute(
+                update(media_tag).where(is_link).values(position=bindparam("new_position")),
+                [{"link_media_id": media_id, "new_position": position} for media_id, position in placed.items()],
+            )
             session.commit()
 
     def deletion_expiry(self, media_id: int) -> datetime | None:
@@ -690,3 +740,28 @@ def _record_with_tags(media: Media, tags: list[TagName]) -> MediaRecord:
 
 def _expired(deletion: Deletion) -> bool:
     return deletion.created_at + DELETIONS_KEPT_FOR <= utc_now()
+
+
+def _positions_between(order: list[tuple[int, int]], index: int, count: int) -> list[int] | None:
+    """`count` positions in the gap before order[index] (after the last one if index is its length); None if the gap
+    is too small."""
+    low = order[index - 1][1] if index > 0 else 0
+    if index == len(order):
+        return [low + POSITION_STEP * number for number in range(1, count + 1)]
+
+    high = order[index][1]
+    step = (high - low) // (count + 1)
+    if step < 1:
+        return None
+
+    return [low + step * number for number in range(1, count + 1)]
+
+
+def _invalid(field: str, message: str) -> Problem:
+    return Problem(
+        422,
+        "validation_error",
+        "Invalid request",
+        "The request body or parameters are invalid.",
+        errors=[{"field": field, "message": message}],
+    )

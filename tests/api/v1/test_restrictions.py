@@ -204,6 +204,20 @@ def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
     assert client.get(f"/api/v1/media/{setup.safe_id}", headers=setup.admin).status_code == 200  # all or nothing
 
 
+def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
+    """A restricted item can neither move nor be moved before; the others still can."""
+    for media_id in (setup.safe_id, setup.private_id):
+        client.patch(f"/api/v1/media/{media_id}", json={"add_tags": ["album:trip"]}, headers=setup.admin)
+
+    move = "/api/v1/albums/trip/order"
+    for body in ({"media_ids": [setup.private_id], "before_media_id": None},
+                 {"media_ids": [setup.safe_id], "before_media_id": setup.private_id}):
+        assert client.post(move, json=body, headers=setup.restricted_user).status_code == 404
+
+    body = {"media_ids": [setup.safe_id], "before_media_id": None}
+    assert client.post(move, json=body, headers=setup.restricted_user).status_code == 204
+
+
 def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClient, Setup], None]:
     """For a route only videos have: the private image is made a video first, so a 404 means it is hidden."""
 
@@ -242,6 +256,7 @@ ACCESS_RULES = {
     ("POST", "/api/v1/media/{media_id}/rotation"): expect_not_found("POST", "/api/v1/media/{media_id}/rotation"),
     ("GET", "/api/v1/tags"): check_autocomplete_hides,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
+    ("POST", "/api/v1/albums/{name}/order"): check_album_move_refuses,
 }
 
 

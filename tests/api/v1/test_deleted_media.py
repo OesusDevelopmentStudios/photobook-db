@@ -141,6 +141,13 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
         assert albums == [("trip", 1, setup.kept_id)]
 
 
+def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
+    move = "/api/v1/albums/trip/order"
+    for body in ({"media_ids": [setup.deleted_id], "before_media_id": None},
+                 {"media_ids": [setup.kept_id], "before_media_id": setup.deleted_id}):
+        assert client.post(move, json=body, headers=setup.admin).status_code == 404
+
+
 # Every route that reads or changes media, and how it must treat a deleted item. A new media route must be added here;
 # test_every_media_route_is_checked fails until it is.
 DELETED_RULES = {
@@ -162,6 +169,7 @@ DELETED_RULES = {
     ("POST", "/api/v1/media/{media_id}/rotation"): expect_not_found("POST", "/api/v1/media/{media_id}/rotation"),
     ("GET", "/api/v1/tags"): check_suggestions_do_not_count_it,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
+    ("POST", "/api/v1/albums/{name}/order"): check_album_move_refuses,
 }
 
 

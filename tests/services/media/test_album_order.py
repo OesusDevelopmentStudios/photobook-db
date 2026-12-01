@@ -14,10 +14,12 @@ from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaService, NewMedia
-from photobook_db.services.search import SearchRequest, SearchService, Sort
+from photobook_db.services.search import SearchRequest, SearchService, Sort, parse_query
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
+
+from ...helpers import raised_problem
 
 EVERYONE = Restrictions([])
 TRIP = TagName("album", "trip")
@@ -128,3 +130,79 @@ def test_an_album_renamed_into_another_namespace_leaves_no_order(media: MediaSer
     media.replace_tag(TRIP, TagName("general", "trip"))
 
     assert positions(database, TagName("general", "trip")) == [None]
+
+
+def album_of(media: MediaService, search: SearchService, count: int, extra: list[TagName] | None = None) -> list[int]:
+    return [add(media, number, [TRIP, *(extra or [])]) for number in range(1, count + 1)]
+
+
+def test_moves_one_before_another(media: MediaService, search: SearchService) -> None:
+    a, b, c, d = album_of(media, search, 4)
+
+    media.move_in_album("trip", [d], b, EVERYONE)
+
+    assert in_album(search, "trip") == [a, d, b, c]
+
+
+def test_moves_several_in_the_given_order_to_the_end(media: MediaService, search: SearchService) -> None:
+    a, b, c, d = album_of(media, search, 4)
+
+    media.move_in_album("trip", [b, a], None, EVERYONE)
+
+    assert in_album(search, "trip") == [c, d, b, a]
+
+
+def test_what_the_user_cannot_see_keeps_its_neighbours(
+    media: MediaService, search: SearchService, tags: TagsService
+) -> None:
+    a = add(media, 1, [TRIP])
+    private = add(media, 2, [TRIP, TagName("rating", "private")])
+    b, c = add(media, 3, [TRIP]), add(media, 4, [TRIP])
+    restricted = Restrictions([parse_query("rating:private", tags.namespace_names())])
+
+    media.move_in_album("trip", [c], a, restricted)
+
+    assert in_album(search, "trip") == [c, a, private, b]  # still between a and b
+
+
+def test_numbers_the_album_afresh_when_a_gap_runs_out(
+    media: MediaService, search: SearchService, database: Database
+) -> None:
+    a, b, c = album_of(media, search, 3)
+    with database.session() as session:  # neighbours with no room between them
+        for media_id, position in ((a, 1), (b, 2), (c, 3)):
+            session.execute(update(media_tag).where(media_tag.c.media_id == media_id).values(position=position))
+        session.commit()
+
+    media.move_in_album("trip", [c], b, EVERYONE)
+
+    assert in_album(search, "trip") == [a, c, b]
+    assert positions(database, TRIP) == [1024, 3072, 2048]  # by media id: a, b, c
+
+
+@pytest.mark.parametrize(
+    ("moved", "before", "status", "field"),
+    [
+        ([1, 1], None, 422, "body.media_ids"),
+        ([1], 1, 422, "body.before_media_id"),
+        ([99], None, 404, None),
+        ([1], 99, 404, None),
+    ],
+    ids=["twice", "before itself", "not in the album", "before one not in the album"],
+)
+def test_refuses_a_move_that_makes_no_sense(
+    media: MediaService, search: SearchService, moved: list[int], before: int | None, status: int, field: str | None
+) -> None:
+    album_of(media, search, 2)
+
+    problem = raised_problem(lambda: media.move_in_album("trip", moved, before, EVERYONE))
+
+    assert problem.status == status
+    if field is not None:
+        assert problem.extra["errors"][0]["field"] == field
+
+
+def test_an_unknown_album_is_not_found(media: MediaService, search: SearchService) -> None:
+    (a,) = album_of(media, search, 1)
+
+    assert raised_problem(lambda: media.move_in_album("nowhere", [a], None, EVERYONE)).status == 404
