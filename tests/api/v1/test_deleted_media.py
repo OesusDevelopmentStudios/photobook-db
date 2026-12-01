@@ -24,6 +24,7 @@ from ...helpers import PASSWORD, jpeg_bytes
 class Setup:
     admin: dict[str, str]  # request headers
     user: dict[str, str]
+    user_id: int
     kept_id: int
     deleted_id: int
     deleted_bytes: bytes
@@ -52,13 +53,13 @@ def make_video(client: TestClient, media_id: int) -> None:
 @pytest.fixture
 def setup(client: TestClient) -> Setup:
     admin, admin_id = log_in(client, "admin_user", Role.ADMIN)
-    user, _user_id = log_in(client, "restricted_user", Role.USER)
+    user, user_id = log_in(client, "restricted_user", Role.USER)
     deleted_bytes = jpeg_bytes("red", (8, 8))
     # The deleted one first: in the album, it would be the cover.
     deleted_id = upload(client, admin, deleted_bytes, ["album:trip", "summer", "only_deleted"]).json()["id"]
     kept_id = upload(client, admin, jpeg_bytes("green", (8, 8)), ["album:trip", "summer"]).json()["id"]
     client.app.state.media.delete_media([deleted_id], admin_id, Restrictions([]))
-    return Setup(admin, user, kept_id, deleted_id, deleted_bytes)
+    return Setup(admin, user, user_id, kept_id, deleted_id, deleted_bytes)
 
 
 def everyone(setup: Setup) -> list[dict[str, str]]:
@@ -105,6 +106,19 @@ def check_bulk_refuses(client: TestClient, setup: Setup) -> None:
     assert "general:beach" not in client.get(f"/api/v1/media/{setup.kept_id}", headers=setup.admin).json()["tags"]
 
 
+def check_delete_refuses(client: TestClient, setup: Setup) -> None:
+    """With the permission, so that the answer is about the item, not the user."""
+    client.app.state.auth.update_user(setup.user_id, may_delete_media=True)
+    assert client.delete(f"/api/v1/media/{setup.deleted_id}", headers=setup.user).status_code == 404
+
+
+def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
+    client.app.state.auth.update_user(setup.user_id, may_delete_media=True)
+    body = {"media_ids": [setup.kept_id, setup.deleted_id]}
+    assert client.post("/api/v1/media/bulk-delete", json=body, headers=setup.user).status_code == 404
+    assert client.get(f"/api/v1/media/{setup.kept_id}", headers=setup.user).status_code == 200  # all or nothing
+
+
 def check_tag_counts_leave_it_out(client: TestClient, setup: Setup) -> None:
     expect_not_found("GET", "/api/v1/media/{media_id}/tag-counts")(client, setup)
     counts = client.get(f"/api/v1/media/{setup.kept_id}/tag-counts", headers=setup.admin).json()["items"]
@@ -129,6 +143,8 @@ DELETED_RULES = {
     ("GET", "/api/v1/media"): check_search_leaves_it_out,
     ("POST", "/api/v1/media"): check_upload_does_not_reveal_it,
     ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
+    ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
+    ("DELETE", "/api/v1/media/{media_id}"): check_delete_refuses,
     ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),
     ("GET", "/api/v1/media/{media_id}/tag-counts"): check_tag_counts_leave_it_out,
     ("PATCH", "/api/v1/media/{media_id}"): expect_not_found("PATCH", "/api/v1/media/{media_id}"),

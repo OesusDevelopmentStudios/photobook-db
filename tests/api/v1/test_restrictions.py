@@ -190,6 +190,20 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
     assert albums == [("trip", 1, setup.safe_id)]
 
 
+def check_delete_refuses(client: TestClient, setup: Setup) -> None:
+    """With the permission, so that the answer is about the item, not the user."""
+    client.app.state.auth.update_user(setup.restricted_user_id, may_delete_media=True)
+    assert client.delete(f"/api/v1/media/{setup.private_id}", headers=setup.restricted_user).status_code == 404
+    assert client.get(f"/api/v1/media/{setup.private_id}", headers=setup.admin).status_code == 200
+
+
+def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
+    client.app.state.auth.update_user(setup.restricted_user_id, may_delete_media=True)
+    body = {"media_ids": [setup.safe_id, setup.private_id]}
+    assert client.post("/api/v1/media/bulk-delete", json=body, headers=setup.restricted_user).status_code == 404
+    assert client.get(f"/api/v1/media/{setup.safe_id}", headers=setup.admin).status_code == 200  # all or nothing
+
+
 def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClient, Setup], None]:
     """For a route only videos have: the private image is made a video first, so a 404 means it is hidden."""
 
@@ -213,6 +227,8 @@ ACCESS_RULES = {
     ("GET", "/api/v1/media"): check_search_excludes,
     ("POST", "/api/v1/media"): check_upload_refuses,
     ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
+    ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
+    ("DELETE", "/api/v1/media/{media_id}"): check_delete_refuses,
     ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),
     ("GET", "/api/v1/media/{media_id}/tag-counts"): expect_not_found("GET", "/api/v1/media/{media_id}/tag-counts"),
     ("PATCH", "/api/v1/media/{media_id}"): expect_not_found("PATCH", "/api/v1/media/{media_id}"),

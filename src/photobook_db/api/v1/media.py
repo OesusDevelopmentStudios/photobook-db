@@ -26,6 +26,7 @@ from photobook_db.api.v1.dependencies import (
 )
 from photobook_db.api.v1.tags import TagWithCount
 from photobook_db.services.access import Restrictions
+from photobook_db.services.auth import Authentication
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
@@ -130,6 +131,14 @@ class TagChanges(BaseModel):
 
 class BulkTagChanges(TagChanges):
     media_ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class BulkDeletion(BaseModel):
+    media_ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class DeletedCount(BaseModel):
+    deleted: int = Field(description="How many photos and videos; an id given twice counts once")
 
 
 class ChangedMedia(BaseModel):
@@ -254,6 +263,43 @@ async def change_tags_of_many(
     )
     records = media_service.get_media_list(list(dict.fromkeys(changes.media_ids)))
     return ChangedMedia(items=[_media_object(record) for record in records])
+
+
+DELETE_SUMMARY = "hidden at once; an admin can undo it for 7 days, then it is deleted for good"
+
+
+@router.post(
+    "/bulk-delete",
+    summary=f"Delete many photos and videos, all or nothing: {DELETE_SUMMARY}",
+    responses=problem_responses(401, 403, 404, 422),
+)
+def delete_many(
+    deletion: BulkDeletion,
+    authentication: CurrentAuthentication,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+) -> DeletedCount:
+    """403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user."""
+    _check_may_delete(authentication)
+    return DeletedCount(deleted=media_service.delete_media(deletion.media_ids, authentication.user.id, restrictions))
+
+
+@router.delete(
+    "/{media_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary=f"Delete a photo or video: {DELETE_SUMMARY}",
+    responses=problem_responses(401, 403, 404),
+)
+def delete_one(
+    media_id: int,
+    authentication: CurrentAuthentication,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+) -> Response:
+    """403 delete_not_allowed without the delete permission."""
+    _check_may_delete(authentication)
+    media_service.delete_media([media_id], authentication.user.id, restrictions)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch(
@@ -446,6 +492,16 @@ def create_stream_url(
     record = _visible_video(media_id, restrictions, media_service)
     grant = streams.grant(record.id, authentication.token_id)
     return StreamUrl(url=f"/api/v1/media/{record.id}/file?{grant.query()}", expires_at=grant.expires_at)
+
+
+def _check_may_delete(authentication: Authentication) -> None:
+    if not authentication.user.may_delete_media:
+        raise Problem(
+            403,
+            "delete_not_allowed",
+            "Not allowed to delete",
+            "An admin can allow your account to delete photos and videos.",
+        )
 
 
 def _visible_video(media_id: int, restrictions: Restrictions, media_service: MediaService) -> MediaRecord:
