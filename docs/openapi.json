@@ -1885,6 +1885,94 @@
         }
       }
     },
+    "/api/v1/albums/{name}/rename": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Rename an album for everyone; its order and the items you cannot see go with it",
+        "description": "Any user who sees one of its items. 409 album_exists for a name another album has: albums are never merged\nhere.",
+        "operationId": "rename_album_api_v1_albums__name__rename_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumRename"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumName"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
     "/api/v1/namespaces": {
       "get": {
         "tags": [
@@ -2191,6 +2279,39 @@
           "before_media_id"
         ],
         "title": "AlbumMove"
+      },
+      "AlbumName": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "As the tag rules wrote it, e.g. in lowercase"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "AlbumName"
+      },
+      "AlbumRename": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "Without album:",
+            "examples": [
+              "summer_2025"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "AlbumRename"
       },
       "BulkDeletion": {
         "properties": {

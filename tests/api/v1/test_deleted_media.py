@@ -57,7 +57,8 @@ def setup(client: TestClient) -> Setup:
     user, user_id = log_in(client, "restricted_user", Role.USER)
     deleted_bytes = jpeg_bytes("red", (8, 8))
     # The deleted one first: in the album, it would be the cover.
-    deleted_id = upload(client, admin, deleted_bytes, ["album:trip", "summer", "only_deleted"]).json()["id"]
+    deleted_tags = ["album:trip", "album:gone", "summer", "only_deleted"]
+    deleted_id = upload(client, admin, deleted_bytes, deleted_tags).json()["id"]
     kept_id = upload(client, admin, jpeg_bytes("green", (8, 8)), ["album:trip", "summer"]).json()["id"]
     client.app.state.media.delete_media([deleted_id], admin_id, Restrictions([]))
     return Setup(admin, user, user_id, kept_id, deleted_id, deleted_bytes)
@@ -148,6 +149,14 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
         assert client.post(move, json=body, headers=setup.admin).status_code == 404
 
 
+def check_album_rename(client: TestClient, setup: Setup) -> None:
+    """An album of a deleted item only is gone; another one takes it along, so Undo finds it in the renamed album."""
+    rename = {"name": "journey"}
+    assert client.post("/api/v1/albums/gone/rename", json=rename, headers=setup.admin).status_code == 404
+    assert client.post("/api/v1/albums/trip/rename", json=rename, headers=setup.admin).status_code == 200
+    assert "album:journey" in [str(tag) for tag in client.app.state.media.get_media(setup.deleted_id).tags]
+
+
 # Every route that reads or changes media, and how it must treat a deleted item. A new media route must be added here;
 # test_every_media_route_is_checked fails until it is.
 DELETED_RULES = {
@@ -170,6 +179,7 @@ DELETED_RULES = {
     ("GET", "/api/v1/tags"): check_suggestions_do_not_count_it,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
     ("POST", "/api/v1/albums/{name}/order"): check_album_move_refuses,
+    ("POST", "/api/v1/albums/{name}/rename"): check_album_rename,
 }
 
 

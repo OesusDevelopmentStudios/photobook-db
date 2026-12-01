@@ -16,6 +16,7 @@ from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.storage import StorageService
+from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
 from photobook_db.utils.problems import Problem
 
@@ -37,6 +38,10 @@ def tags_service(request: Request) -> TagsService:
 
 def media_service(request: Request) -> MediaService:
     return request.app.state.media
+
+
+def tag_admin(request: Request) -> TagAdmin:
+    return request.app.state.tag_admin
 
 
 def importer_service(request: Request) -> ImporterService:
@@ -136,6 +141,7 @@ SameMachineDependency = Annotated[SameMachine, Depends(same_machine)]
 SearchServiceDependency = Annotated[SearchService, Depends(search_service)]
 StorageServiceDependency = Annotated[StorageService, Depends(storage_service)]
 StreamServiceDependency = Annotated[StreamService, Depends(stream_service)]
+TagAdminDependency = Annotated[TagAdmin, Depends(tag_admin)]
 CurrentAuthentication = Annotated[Authentication, Depends(current_authentication)]
 CurrentAdmin = Annotated[Authentication, Depends(current_admin)]
 CurrentRestrictions = Annotated[Restrictions, Depends(current_restrictions)]

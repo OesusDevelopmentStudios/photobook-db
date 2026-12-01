@@ -169,3 +169,34 @@ def test_a_move_names_what_moves(client: TestClient, admin_headers: dict[str, st
     )
 
     assert response.status_code == 422
+
+
+def test_renames_an_album_and_keeps_its_order(
+    client: TestClient, user_headers: dict[str, str], admin_headers: dict[str, str], trip: dict[str, int]
+) -> None:
+    response = client.post("/api/v1/albums/trip/rename", json={"name": "Summer Trip"}, headers=user_headers)
+
+    assert (response.status_code, response.json()) == (200, {"name": "summer_trip"})  # as the tag rules write it
+    in_order = [trip["lake"], trip["hills"], trip["beach"]]
+    assert found(client, admin_headers, album="summer_trip", sort="album") == in_order
+    assert found(client, admin_headers, album="trip") == []
+
+
+@pytest.mark.parametrize(
+    ("new_name", "status", "code"),
+    [("holiday", 409, "album_exists"), ("Holiday", 409, "album_exists"), ("a/b", 422, "invalid_tag")],
+    ids=["taken", "taken, written otherwise", "invalid"],
+)
+def test_refuses_a_name_that_will_not_do(
+    client: TestClient, user_headers: dict[str, str], trip: dict[str, int], new_name: str, status: int, code: str
+) -> None:
+    response = client.post("/api/v1/albums/trip/rename", json={"name": new_name}, headers=user_headers)
+
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    assert len(found(client, user_headers, album="trip")) == 3  # nothing changed
+
+
+def test_an_unknown_album_is_not_found(client: TestClient, user_headers: dict[str, str]) -> None:
+    response = client.post("/api/v1/albums/nowhere/rename", json={"name": "x"}, headers=user_headers)
+
+    assert response.status_code == 404

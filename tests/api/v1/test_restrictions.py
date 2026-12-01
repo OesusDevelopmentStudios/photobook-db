@@ -218,6 +218,19 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
     assert client.post(move, json=body, headers=setup.restricted_user).status_code == 204
 
 
+def check_album_rename_needs_a_visible_item(client: TestClient, setup: Setup) -> None:
+    """An album of private items only does not exist for the user; with one item to see, it may be renamed, and the
+    private one goes with it."""
+    client.patch(f"/api/v1/media/{setup.private_id}", json={"add_tags": ["album:secret", "album:trip"]},
+                 headers=setup.admin)
+    client.patch(f"/api/v1/media/{setup.safe_id}", json={"add_tags": ["album:trip"]}, headers=setup.admin)
+
+    rename = {"name": "journey"}
+    assert client.post("/api/v1/albums/secret/rename", json=rename, headers=setup.restricted_user).status_code == 404
+    assert client.post("/api/v1/albums/trip/rename", json=rename, headers=setup.restricted_user).status_code == 200
+    assert "album:journey" in tags_of(client, setup, setup.private_id)
+
+
 def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClient, Setup], None]:
     """For a route only videos have: the private image is made a video first, so a 404 means it is hidden."""
 
@@ -257,6 +270,7 @@ ACCESS_RULES = {
     ("GET", "/api/v1/tags"): check_autocomplete_hides,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
     ("POST", "/api/v1/albums/{name}/order"): check_album_move_refuses,
+    ("POST", "/api/v1/albums/{name}/rename"): check_album_rename_needs_a_visible_item,
 }
 
 

@@ -12,6 +12,7 @@ from photobook_db.api.v1.dependencies import (
     CurrentRestrictions,
     MediaServiceDependency,
     PreferencesServiceDependency,
+    TagAdminDependency,
     SearchServiceDependency,
 )
 from photobook_db.api.v1.media import media_path, revision_query
@@ -35,6 +36,14 @@ class Album(BaseModel):
 
 class AlbumList(BaseModel):
     items: list[Album]
+
+
+class AlbumRename(BaseModel):
+    name: str = Field(min_length=1, max_length=100, description="Without album:", examples=["summer_2025"])
+
+
+class AlbumName(BaseModel):
+    name: str = Field(description="As the tag rules wrote it, e.g. in lowercase")
 
 
 class AlbumMove(BaseModel):
@@ -85,3 +94,21 @@ def move_in_album(
     """404 not_found if one of them, or before_media_id, is not in the album or not visible to you."""
     media_service.move_in_album(name, move.media_ids, move.before_media_id, restrictions)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{name}/rename",
+    summary="Rename an album for everyone; its order and the items you cannot see go with it",
+    responses=problem_responses(401, 404, 409, 422),
+)
+def rename_album(
+    name: str,
+    rename: AlbumRename,
+    authentication: CurrentAuthentication,
+    restrictions: CurrentRestrictions,
+    tag_admin: TagAdminDependency,
+) -> AlbumName:
+    """Any user who sees one of its items. 409 album_exists for a name another album has: albums are never merged
+    here."""
+    renamed = tag_admin.rename_album(name, rename.name, authentication.user.id, restrictions)
+    return AlbumName(name=renamed.name)

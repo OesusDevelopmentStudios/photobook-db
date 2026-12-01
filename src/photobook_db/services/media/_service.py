@@ -392,6 +392,23 @@ class MediaService:
             )
             session.commit()
 
+    def album_is_visible(self, album: str, restrictions: Restrictions) -> bool:
+        """Whether the user sees at least one of the album's media"""
+        visible = (
+            select(Media.id)
+            .join(media_tag, media_tag.c.media_id == Media.id)
+            .join(Tag, Tag.id == media_tag.c.tag_id)
+            .join(Namespace, Namespace.id == Tag.namespace_id)
+            .where(
+                Namespace.name == ALBUM_NAMESPACE,
+                Tag.name == normalized_tag_name(album),
+                restrictions.visible_media_filter(),
+            )
+            .limit(1)
+        )
+        with self._database.session() as session:
+            return session.scalar(visible) is not None
+
     def deletion_expiry(self, media_id: int) -> datetime | None:
         """When the media item's deletion can no longer be undone; None if it is not deleted (or unknown)."""
         with self._database.session() as session:
