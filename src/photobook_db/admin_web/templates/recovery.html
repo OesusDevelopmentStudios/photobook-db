@@ -12,8 +12,8 @@
 {% if rows %}
 <table>
     <tr><th>Photos and videos</th><th>Deleted by</th><th>When</th><th>Time left</th><th></th></tr>
-    {% for deletion, left in rows %}
-    {% set many = deletion.media_count > 1 %}
+    {% for deletion, left, expired in rows %}
+    {% set many = deletion.media_count > 1 and not expired %}
     <tr{% if many %} class="has-files"{% endif %}>
         <td class="thumbnails">
             {% for media_id in deletion.preview_ids %}
@@ -27,7 +27,8 @@
         </td>
         <td>{{ deletion.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</td>
         <td>{{ left }}</td>
-        <td><a class="button secondary" href="/admin/recovery/{{ deletion.id }}/undo">Undo…</a></td>
+        <td>{% if not expired %}<a class="button secondary" href="/admin/recovery/{{ deletion.id }}/undo">Undo…</a>{% endif %}
+        </td>
     </tr>
     {% if many %}
     {# Each file on its own, to bring back one and leave the rest deleted #}

@@ -9,8 +9,10 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from photobook_db.admin_web.recovery import time_left
+from photobook_db.db.models import Deletion
 from photobook_db.services.auth import Role
 
 from ..helpers import PASSWORD, jpeg_bytes
@@ -162,7 +164,8 @@ def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict
         (timedelta(days=6, hours=4, minutes=30), "19 hours left"),
         (timedelta(days=6, hours=23), "1 hour left"),
         (timedelta(days=6, hours=23, minutes=30), "less than an hour left"),
-        (timedelta(days=8), "less than an hour left"),  # the cleanup has not come yet
+        (timedelta(days=7), "being deleted for good"),  # the cleanup has not come yet
+        (timedelta(days=8), "being deleted for good"),
     ],
 )
 def test_says_how_much_time_is_left(
@@ -172,3 +175,20 @@ def test_says_how_much_time_is_left(
     (deletion,) = admin_browser.app.state.media.list_deletions()
 
     assert time_left(deletion, deletion.created_at + after) == text
+
+
+def test_an_expired_deletion_waits_for_the_cleanup(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    first, second = upload(admin_browser, app_user, "red"), upload(admin_browser, app_user, "green")
+    delete(admin_browser, app_user, [first, second])
+    (deletion,) = admin_browser.app.state.media.list_deletions()
+    with admin_browser.app.state.database.session() as session:
+        week_earlier = deletion.created_at - timedelta(days=7)
+        session.execute(update(Deletion).where(Deletion.id == deletion.id).values(created_at=week_earlier))
+        session.commit()
+
+    page = admin_browser.get("/admin/recovery").text
+
+    assert "being deleted for good" in page
+    assert deletion_ids(page) == [] and "Bring Back" not in page
+    assert post(admin_browser, f"/admin/recovery/{deletion.id}/undo").status_code == 404
+    assert post(admin_browser, f"/admin/recovery/media/{first}/undo").status_code == 404

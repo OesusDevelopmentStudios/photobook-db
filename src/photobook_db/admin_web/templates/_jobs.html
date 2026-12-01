@@ -9,6 +9,8 @@ Import of {% if job.params.source_subdir %}<code>{{ job.params.source_subdir }}<
 Moving files to the path template
 {%- elif job.kind == "meta_tags" -%}
 Meta tags for the photos and videos stored before
+{%- elif job.kind == "purge_deletions" -%}
+Deleting for good what was deleted 7 days ago
 {%- else -%}
 {{ job.kind }}
 {%- endif -%}

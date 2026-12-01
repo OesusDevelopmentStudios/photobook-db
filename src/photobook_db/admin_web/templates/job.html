@@ -42,6 +42,9 @@
     <dt>In place already</dt><dd>{{ job.result.unchanged }}</dd>
     {% elif job.kind == "meta_tags" %}
     <dt>Tagged</dt><dd>{{ job.result.tagged }}</dd>
+    {% elif job.kind == "purge_deletions" %}
+    <dt>Deleted for good</dt><dd>{{ job.result.removed }} <span class="hint">(a file that could not be removed is
+        left in the library, named in the server log)</span></dd>
     {% endif %}
     <dt>Failed</dt><dd>{{ job.result.failed | length }}</dd>
 </dl>

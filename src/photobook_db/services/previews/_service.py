@@ -60,6 +60,12 @@ class PreviewsService:
         for size in THUMBNAIL_SIZES:
             self.thumbnail_path(sha256, size, revision).unlink(missing_ok=True)
 
+    def delete_previews(self, sha256: str, revision: int = 0) -> None:
+        """Everything made for a media item: its thumbnails, and a video's storyboard."""
+        self.delete_thumbnails(sha256, revision)
+        self.sprite_path(sha256).unlink(missing_ok=True)
+        self._layout_path(sha256).unlink(missing_ok=True)
+
     def storyboard(self, video_path: Path, sha256: str, duration_ms: int, width: int, height: int) -> StoryboardLayout:
         """Two calls for the same video make it once. Raises 503 storyboard_unavailable."""
         stored = self._stored_layout(sha256)

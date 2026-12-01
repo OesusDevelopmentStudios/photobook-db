@@ -31,6 +31,7 @@ class JobKind(StrEnum):
     FOLDER_IMPORT = "folder_import"
     RELAYOUT = "relayout"
     META_TAGS = "meta_tags"
+    PURGE_DELETIONS = "purge_deletions"
 
 
 class JobStatus(StrEnum):
@@ -92,6 +93,7 @@ class JobsService:
     def __init__(self, database: Database) -> None:
         self._database = database
         self._handlers: dict[str, JobHandler] = {}
+        self._housekeeping: list[Callable[[], object]] = []
         self._wake_up = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -102,6 +104,10 @@ class JobsService:
 
     def register(self, kind: JobKind, handler: JobHandler) -> None:
         self._handlers[kind] = handler
+
+    def add_housekeeping(self, check: Callable[[], object]) -> None:
+        """Run by the worker at its start and every CLEANUP_INTERVAL_SECONDS, e.g. to submit a job when one is due."""
+        self._housekeeping.append(check)
 
     def start(self) -> None:
         """Jobs a restart interrupted are queued again: every job can safely run twice."""
@@ -177,11 +183,19 @@ class JobsService:
         while not self._stop.is_set():
             if last_cleanup is None or time.monotonic() - last_cleanup >= CLEANUP_INTERVAL_SECONDS:
                 self.remove_expired_jobs()
+                self._run_housekeeping()
                 last_cleanup = time.monotonic()
 
             if not self._run_next_job():
                 self._wake_up.wait(IDLE_WAIT_SECONDS)
                 self._wake_up.clear()
+
+    def _run_housekeeping(self) -> None:
+        for check in self._housekeeping:
+            try:
+                check()
+            except Exception:
+                _logger.exception("A housekeeping check failed; it runs again later")
 
     def _run_next_job(self) -> bool:
         """False if there was none."""

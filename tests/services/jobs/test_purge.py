@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""Deleting for good, 7 days after a deletion: with real files and previews, and the real worker."""
+
+import os
+import time
+from collections.abc import Iterator
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from sqlalchemy import func, select, update
+
+from photobook_db.db import Database
+from photobook_db.db.models import Deletion, media_tag
+from photobook_db.services.access import Restrictions
+from photobook_db.services.auth import AuthService, Role
+from photobook_db.services.importer import ImporterService, UploadMetadata
+from photobook_db.services.jobs import JobKind, JobsService, Purge
+from photobook_db.services.media import MediaRecord, MediaService
+from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService
+from photobook_db.services.settings import SettingsService
+from photobook_db.services.storage import StorageService
+from photobook_db.services.tags import TagsService
+from photobook_db.services.video_probe import VideoProbe
+from photobook_db.utils.problems import Problem
+from photobook_db.utils.time import utc_now
+
+from ...helpers import PASSWORD, raised_problem, wait_for_job
+
+EVERYONE = Restrictions([])
+
+
+class Library:
+    def __init__(self, database: Database, tmp_path: Path) -> None:
+        self.database = database
+        settings = SettingsService(database)
+        tags = TagsService(database, lambda: self.storage.path_template_namespaces())
+        self.storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
+        self.media = MediaService(database, tags, self.storage)
+        self.previews = PreviewsService(tmp_path / "previews", VideoProbe())
+        self.importer = ImporterService(self.media, tags, self.storage, self.previews, settings, VideoProbe())
+        self.jobs = JobsService(database)
+        self.purge = Purge(self.jobs, self.media, self.storage, self.previews)
+        self.jobs.register(JobKind.PURGE_DELETIONS, self.purge.run)
+        self.user = AuthService(database).create_user("restricted_user", PASSWORD, Role.USER, may_delete_media=True)
+
+    def add(self, colour: str) -> MediaRecord:
+        incoming = self.importer.new_incoming_path()
+        Image.new("RGB", (8, 8), colour).save(incoming, format="PNG")
+        return self.importer.import_media(incoming, UploadMetadata(f"{colour}.png", tags=("summer",)), None, EVERYONE)
+
+    def delete(self, *records: MediaRecord, days_ago: float = 0) -> int:
+        """Gives the deletion's id."""
+        self.media.delete_media([record.id for record in records], self.user.id, EVERYONE)
+        with self.database.session() as session:
+            deletion_id = session.scalar(select(func.max(Deletion.id)))
+            session.execute(
+                update(Deletion)
+                .where(Deletion.id == deletion_id)
+                .values(created_at=utc_now() - timedelta(days=days_ago))
+            )
+            session.commit()
+            return deletion_id
+
+    def file_of(self, record: MediaRecord) -> Path:
+        return self.storage.absolute_path(record.storage_path)
+
+    def thumbnails_of(self, record: MediaRecord) -> list[Path]:
+        return [self.previews.thumbnail_path(record.sha256, size, record.revision) for size in THUMBNAIL_SIZES]
+
+    def is_stored(self, record: MediaRecord) -> bool:
+        try:
+            self.media.get_media(record.id)
+        except Problem:
+            return False
+
+        return True
+
+    def deletion_count(self) -> int:
+        with self.database.session() as session:
+            return session.scalar(select(func.count()).select_from(Deletion)) or 0
+
+
+@pytest.fixture
+def library(database: Database, tmp_path: Path) -> Library:
+    return Library(database, tmp_path)
+
+
+@pytest.fixture
+def worker(library: Library) -> Iterator[None]:
+    library.jobs.start()
+    yield
+    library.jobs.stop()
+
+
+def run_purge(library: Library) -> dict:
+    job = library.purge.start_if_needed()
+    assert job is not None
+    finished = wait_for_job(library.jobs, job.id)
+    assert finished.status == "done", finished.error
+    return finished.result or {}
+
+
+def test_deletes_for_good_what_expired(library: Library, worker: None) -> None:
+    expired, fresh, kept = library.add("red"), library.add("green"), library.add("blue")
+    library.delete(expired, days_ago=7.01)
+    library.delete(fresh, days_ago=6.9)
+    assert library.file_of(expired).exists() and all(path.exists() for path in library.thumbnails_of(expired))
+
+    assert run_purge(library) == {"removed": 1, "failed": []}
+
+    assert not library.file_of(expired).exists()
+    assert not any(path.exists() for path in library.thumbnails_of(expired))
+    assert not library.is_stored(expired)
+    assert library.is_stored(fresh) and library.file_of(fresh).exists()
+    assert library.is_stored(kept) and library.file_of(kept).exists()
+    assert library.deletion_count() == 1  # the fresh one
+    links = select(func.count()).select_from(media_tag).where(media_tag.c.media_id == expired.id)
+    with library.database.session() as session:
+        assert session.scalar(links) == 0
+
+
+def test_a_videos_storyboard_goes_too(library: Library, worker: None) -> None:
+    expired = library.add("red")
+    sprite = library.previews.sprite_path(expired.sha256)
+    sprite.parent.mkdir(parents=True)
+    sprite.write_bytes(b"webp")
+    layout = sprite.with_suffix(".json")
+    layout.write_text("{}")
+    library.delete(expired, days_ago=8)
+
+    run_purge(library)
+
+    assert not sprite.exists() and not layout.exists()
+
+
+def test_nothing_to_do_before_the_time(library: Library) -> None:
+    library.delete(library.add("red"), days_ago=6.99)
+
+    assert library.purge.start_if_needed() is None
+
+
+def test_is_not_queued_twice(library: Library) -> None:
+    library.delete(library.add("red"), days_ago=8)
+
+    assert library.purge.start_if_needed() is not None  # no worker: it waits
+    assert library.purge.start_if_needed() is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may delete from a read-only folder")
+def test_a_file_that_cannot_be_removed_is_reported_and_the_record_goes(library: Library, worker: None) -> None:
+    stuck = library.add("red")
+    library.delete(stuck, days_ago=8)
+    folder = library.file_of(stuck).parent
+    folder.chmod(0o500)  # its files cannot be removed
+    try:
+        result = run_purge(library)
+    finally:
+        folder.chmod(0o700)
+
+    assert result == {"removed": 1, "failed": [{"media_id": stuck.id, "code": "file_not_removed"}]}
+    assert library.file_of(stuck).exists()  # left, named in the log
+    assert not library.is_stored(stuck)
+    assert library.deletion_count() == 0
+
+
+def test_runs_at_the_start_without_being_asked(library: Library) -> None:
+    expired = library.add("red")
+    library.delete(expired, days_ago=8)
+    library.jobs.add_housekeeping(library.purge.start_if_needed)
+
+    library.jobs.start()
+    try:
+        deadline = time.monotonic() + 10
+        while library.is_stored(expired) and time.monotonic() < deadline:
+            time.sleep(0.05)
+    finally:
+        library.jobs.stop()
+
+    assert not library.is_stored(expired)
+
+
+def test_an_expired_deletion_can_no_longer_be_undone(library: Library) -> None:
+    first, second = library.add("red"), library.add("green")
+    deletion_id = library.delete(first, second, days_ago=7.01)
+
+    assert raised_problem(lambda: library.media.undo_deletion(deletion_id)).status == 404
+    assert raised_problem(lambda: library.media.undo_media_deletion(first.id)).status == 404
+    assert not library.media.is_visible(first.id, EVERYONE)

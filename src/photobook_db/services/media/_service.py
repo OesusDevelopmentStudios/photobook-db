@@ -98,6 +98,10 @@ class DeletionInfo:
     def expires_at(self) -> datetime:
         return self.created_at + DELETIONS_KEPT_FOR
 
+    def is_expired(self, now: datetime) -> bool:
+        """Then it can no longer be undone: it waits for the cleanup to delete it for good."""
+        return self.expires_at <= now
+
 
 # Checks one media item's tags before and after a change, and its date; raises a Problem to cancel the whole change.
 TagChangeCheck = Callable[[list[TagName], list[TagName], datetime], None]
@@ -297,10 +301,10 @@ class MediaService:
 
     def undo_deletion(self, deletion_id: int) -> int:
         """Its media come back as they were, with their tags and album places; tags an admin deleted meanwhile
-        stay gone. Raises 404 not_found. Gives how many came back."""
+        stay gone. Raises 404 not_found, also once it has expired. Gives how many came back."""
         with self._database.session() as session:
             deletion = session.get(Deletion, deletion_id)
-            if deletion is None:
+            if deletion is None or _expired(deletion):
                 raise Problem(404, "not_found", "Not found", "This deletion was undone or is deleted for good.")
 
             restored = session.execute(
@@ -319,12 +323,37 @@ class MediaService:
                 raise Problem(404, "not_found", "Not found", "This photo or video is not deleted.")
 
             deletion = session.get_one(Deletion, media.deletion_id)
+            if _expired(deletion):
+                raise Problem(404, "not_found", "Not found", "This photo or video is deleted for good.")
+
             media.deletion_id = None
             deletion.media_count -= 1
             if deletion.media_count <= 0:
                 session.flush()  # the media item first, so that nothing points to the deletion any more
                 session.delete(deletion)
 
+            session.commit()
+
+    def expired_deletion_ids(self) -> list[int]:
+        """Oldest first"""
+        with self._database.session() as session:
+            expired = Deletion.created_at <= utc_now() - DELETIONS_KEPT_FOR
+            return list(session.scalars(select(Deletion.id).where(expired).order_by(Deletion.created_at, Deletion.id)))
+
+    def media_ids_of_deletion(self, deletion_id: int) -> list[int]:
+        with self._database.session() as session:
+            return list(session.scalars(select(Media.id).where(Media.deletion_id == deletion_id).order_by(Media.id)))
+
+    def remove_media_record(self, media_id: int) -> None:
+        """For good, with its tag links and file moves; its file and previews are the caller's."""
+        with self._database.session() as session:
+            session.execute(delete(Media).where(Media.id == media_id))
+            session.commit()
+
+    def remove_deletion(self, deletion_id: int) -> None:
+        """Once its media are gone; the database refuses while any still point to it."""
+        with self._database.session() as session:
+            session.execute(delete(Deletion).where(Deletion.id == deletion_id))
             session.commit()
 
     def get_deleted_media(self, media_id: int) -> MediaRecord:
@@ -568,3 +597,7 @@ def _record_with_tags(media: Media, tags: list[TagName]) -> MediaRecord:
         bitrate=media.bitrate,
         frame_rate=media.frame_rate,
     )
+
+
+def _expired(deletion: Deletion) -> bool:
+    return deletion.created_at + DELETIONS_KEPT_FOR <= utc_now()

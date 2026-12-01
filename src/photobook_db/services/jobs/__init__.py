@@ -3,6 +3,7 @@
 
 from photobook_db.services.jobs._folder_import import FolderImport
 from photobook_db.services.jobs._meta_tags import MetaTagging
+from photobook_db.services.jobs._purge import Purge
 from photobook_db.services.jobs._relayout import Relayout
 from photobook_db.services.jobs._service import (
     SUCCESSFUL_JOB_LIFETIME,
@@ -25,6 +26,7 @@ __all__ = [
     "JobStatus",
     "JobsService",
     "MetaTagging",
+    "Purge",
     "Relayout",
     "StopRequested",
 ]

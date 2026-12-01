@@ -22,7 +22,9 @@ THUMBNAIL_SIZE = 256
 @router.get("", response_class=HTMLResponse)
 def recovery_page(request: Request, session: AdminPage, undone: int | None = None) -> HTMLResponse:
     now = utc_now()
-    rows = [(deletion, time_left(deletion, now)) for deletion in _media(request).list_deletions()]
+    rows = [
+        (deletion, time_left(deletion, now), deletion.is_expired(now)) for deletion in _media(request).list_deletions()
+    ]
     context = {"session": session, "rows": rows, "undone": undone}
     return templates.TemplateResponse(request, "recovery.html", context)
 
@@ -77,6 +79,9 @@ def deleted_media_thumbnail(request: Request, _session: AdminPage, media_id: int
 def time_left(deletion: DeletionInfo, now: datetime) -> str:
     """Whole days, on the last day whole hours (rounded down, so it never promises more than there is)."""
     left = deletion.expires_at - now
+    if left <= timedelta(0):
+        return "being deleted for good"
+
     if left >= timedelta(days=1):
         days = left // timedelta(days=1)
         return "1 day left" if days == 1 else f"{days} days left"
