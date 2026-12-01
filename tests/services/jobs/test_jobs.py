@@ -11,7 +11,8 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import event, update
+from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
 from photobook_db.db.models import Job
@@ -56,6 +57,27 @@ def test_runs_a_job_and_keeps_its_result(jobs: JobsService, admin: UserInfo) -> 
     assert (finished.status, finished.result, finished.error) == (JobStatus.DONE, {"counted": 3}, None)
     assert (finished.progress_done, finished.progress_total) == (3, 3)
     assert finished.finished_at is not None
+
+
+# The worker may claim a job the moment it is committed; submit() must still say how it submitted it.
+def test_submit_says_queued_even_if_the_worker_is_quicker(
+    jobs: JobsService, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened_session = database.session
+
+    def session_after_which_the_worker_claims() -> Session:
+        session = opened_session()
+
+        @event.listens_for(session, "after_commit")
+        def claim(_session: Session) -> None:
+            with database.engine.begin() as connection:
+                connection.execute(update(Job).values(status=JobStatus.RUNNING))
+
+        return session
+
+    monkeypatch.setattr(database, "session", session_after_which_the_worker_claims)
+
+    assert jobs.submit(TEST_KIND, {}, None).status == JobStatus.QUEUED
 
 
 def test_expected_error_is_kept_as_text(jobs: JobsService) -> None:

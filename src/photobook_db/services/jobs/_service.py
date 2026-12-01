@@ -138,8 +138,9 @@ class JobsService:
         )
         with self._database.session() as session:
             session.add(job)
+            session.flush()  # for its id
+            info = _job_info(job)  # before the commit: after it, the worker may have claimed the job already
             session.commit()
-            info = _job_info(job)
 
         self._wake_up.set()
         return info
