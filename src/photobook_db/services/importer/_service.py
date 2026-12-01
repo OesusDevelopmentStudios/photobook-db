@@ -24,6 +24,7 @@ from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService, file_name
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.utils.problems import Problem
+from photobook_db.utils.time import utc_now
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
@@ -53,6 +54,14 @@ class TakenAt:
 def local_now() -> datetime:
     """Local, as a photo's own date is recorded."""
     return datetime.now().replace(microsecond=0)
+
+
+class _DeletedCopy(Exception):
+    """The upload is the file of a deleted media item, which it brings back instead of storing it again."""
+
+    def __init__(self, media_id: int) -> None:
+        super().__init__(media_id)
+        self.media_id = media_id
 
 
 class ImporterService:
@@ -104,7 +113,11 @@ class ImporterService:
         403 tag_restricted, 413 file_too_large (over the limit for images or for videos), 415 unsupported_media_type,
         422 checksum_mismatch or 422 invalid_tag; nothing is stored then. The server adds the file's meta tags; meta
         tags in the metadata raise 422 tag_read_only."""
-        sha256, tags, facts, taken_at = self._checked_upload(incoming, metadata, restrictions)
+        try:
+            sha256, tags, facts, taken_at = self._checked_upload(incoming, metadata, restrictions)
+        except _DeletedCopy as deleted:
+            return self._bring_back(deleted.media_id, metadata, restrictions)
+
         library_path = self._storage.path_for(
             tags, taken_at.time, file_name(metadata.original_filename, sha256, facts.type.extension)
         )
@@ -128,7 +141,11 @@ class ImporterService:
             raise file_too_large(largest)
 
         sha256 = file_sha256(source)
-        self._check_not_duplicate(sha256, restrictions)  # before copying: a repeated import is mostly duplicates
+        try:
+            self._check_not_duplicate(sha256, restrictions)  # before copying: a repeated import is mostly duplicates
+        except _DeletedCopy as deleted:
+            return self._bring_back(deleted.media_id, metadata, restrictions)
+
         incoming = self.new_incoming_path()
         try:
             shutil.copyfile(source, incoming)
@@ -199,11 +216,39 @@ class ImporterService:
             raise file_too_large(limit, kind)
 
     def _check_not_duplicate(self, sha256: str, restrictions: Restrictions) -> None:
+        """Raises _DeletedCopy for a deleted media item the user could see: the upload brings it back."""
         existing_media_id = self._media.find_id_by_sha256(sha256)
-        if existing_media_id is not None:
-            # The user has the file already; confirming a copy exists reveals little, but not which one.
-            visible = self._media.is_visible(existing_media_id, restrictions)
-            raise duplicate_media(sha256, existing_media_id if visible else None)
+        if existing_media_id is None:
+            return
+
+        expiry = self._media.deletion_expiry(existing_media_id)
+        if expiry is not None:
+            if expiry <= utc_now():  # the cleanup takes it any moment: not brought back halfway through
+                raise Problem(
+                    409, "media_being_deleted", "Being deleted for good",
+                    "This file was deleted a week ago and is being removed now; upload it again in a few minutes.",
+                )
+
+            existing = self._media.get_media(existing_media_id)
+            if restrictions.is_visible(existing.tags, existing.taken_at):
+                raise _DeletedCopy(existing_media_id)
+
+            raise duplicate_media(sha256, None)
+
+        # The user has the file already; confirming a copy exists reveals little, but not which one.
+        visible = self._media.is_visible(existing_media_id, restrictions)
+        raise duplicate_media(sha256, existing_media_id if visible else None)
+
+    def _bring_back(self, media_id: int, metadata: UploadMetadata, restrictions: Restrictions) -> MediaRecord:
+        """As the admin's Bring Back, plus the upload's tags; checked first, so a refused tag changes nothing."""
+        additions = self._tags.resolve_tags(list(metadata.tags))
+        existing = self._media.get_media(media_id)
+        restrictions.check_tags_allowed([*existing.tags, *additions], existing.taken_at)
+        self._media.undo_media_deletion(media_id)
+        if not metadata.tags:
+            return self._media.get_media(media_id)
+
+        return self._media.change_tags(media_id, list(metadata.tags), [], restrictions)
 
     def _new_media(
         self,

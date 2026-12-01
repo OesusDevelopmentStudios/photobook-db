@@ -5,14 +5,19 @@
 test_deleted_media.py; restricted items in test_restrictions.py."""
 
 import json
+from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from photobook_db.db.models import Deletion
+from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, Role
+from photobook_db.services.importer import UploadMetadata
+from photobook_db.utils.time import utc_now
 
 from ...helpers import PASSWORD, jpeg_bytes
 
@@ -109,3 +114,78 @@ def test_a_permission_taken_back_applies_at_once(
 
 def test_without_a_login_it_is_refused(client: TestClient, media_ids: list[int]) -> None:
     assert client.delete(f"/api/v1/media/{media_ids[0]}").status_code == 401
+
+
+def upload_again(client: TestClient, headers: dict[str, str], colour: str, tags: list[str]) -> Response:
+    metadata = json.dumps({"original_filename": f"again_{colour}.jpg", "tags": tags})
+    files = {"file": ("again.jpg", jpeg_bytes(colour, (8, 8)))}
+    return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata})
+
+
+def test_an_upload_of_a_deleted_file_brings_it_back(
+    client: TestClient, deleter: dict[str, str], media_ids: list[int]
+) -> None:
+    client.post("/api/v1/media/bulk-delete", json={"media_ids": media_ids[:2]}, headers=deleter)
+
+    response = upload_again(client, deleter, COLOURS[0], ["beach"])
+
+    assert (response.status_code, response.json()["id"]) == (201, media_ids[0])
+    assert "general:beach" in response.json()["tags"]
+    assert response.json()["original_filename"] == "red.jpg"  # it is the item as it was
+    assert not exists(client, deleter, media_ids[1])  # the rest of that deletion stays deleted
+    assert deletions(client) == [1]
+
+
+def test_a_refused_tag_leaves_it_deleted(client: TestClient, deleter: dict[str, str], media_ids: list[int]) -> None:
+    user = next(user for user in client.app.state.auth.list_users() if user.username == "restricted_user")
+    client.app.state.access.set_restricted_terms(user.id, ["rating:private"])
+    client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
+
+    response = upload_again(client, deleter, COLOURS[0], ["rating:private"])
+
+    assert (response.status_code, response.json()["code"]) == (403, "tag_restricted")
+    assert not exists(client, deleter, media_ids[0])
+
+
+def test_what_the_user_could_not_see_stays_deleted(
+    client: TestClient, deleter: dict[str, str], media_ids: list[int]
+) -> None:
+    client.patch(f"/api/v1/media/{media_ids[0]}", json={"add_tags": ["rating:private"]}, headers=deleter)
+    client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
+    restricted = log_in(client, "someone")
+    someone = next(user for user in client.app.state.auth.list_users() if user.username == "someone")
+    client.app.state.access.set_restricted_terms(someone.id, ["rating:private"])
+
+    response = upload_again(client, restricted, COLOURS[0], [])
+
+    assert (response.status_code, response.json()["code"]) == (409, "duplicate_media")
+    assert "existing_media_id" not in response.json()
+    assert not exists(client, deleter, media_ids[0])
+
+
+def test_an_expired_deletion_is_not_brought_back_halfway(
+    client: TestClient, deleter: dict[str, str], media_ids: list[int]
+) -> None:
+    client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
+    with client.app.state.database.session() as session:
+        session.execute(update(Deletion).values(created_at=utc_now() - timedelta(days=8)))
+        session.commit()
+
+    response = upload_again(client, deleter, COLOURS[0], [])
+
+    assert (response.status_code, response.json()["code"]) == (409, "media_being_deleted")
+    assert not exists(client, deleter, media_ids[0])
+
+
+def test_a_folder_import_brings_it_back_too(
+    client: TestClient, deleter: dict[str, str], media_ids: list[int], tmp_path: Path
+) -> None:
+    client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
+    source = tmp_path / "import" / "red.jpg"
+    source.parent.mkdir()
+    source.write_bytes(jpeg_bytes(COLOURS[0], (8, 8)))
+
+    record = client.app.state.importer.import_copy(source, UploadMetadata("red.jpg"), None, Restrictions([]))
+
+    assert record.id == media_ids[0]
+    assert exists(client, deleter, media_ids[0])

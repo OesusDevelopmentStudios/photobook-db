@@ -64,6 +64,21 @@ def library(database: Database, tmp_path: Path) -> Iterator[Library]:
     started.jobs.stop()
 
 
+# Undo must find its file where the layout says, so a deleted one moves like the rest.
+def test_moves_the_files_of_deleted_media_too(library: Library) -> None:
+    deleted = library.add_media("red", ("category:photo",))
+    library.media.delete_media([deleted.id], library.admin.id, Restrictions([]))
+    library.storage.set_path_template("{year}/{category}")
+
+    assert library.run_relayout().result == {"moved": 1, "unchanged": 0, "failed": []}
+
+    (deletion,) = library.media.list_deletions()
+    library.media.undo_deletion(deletion.id)
+    restored = library.media.get_media(deleted.id)
+    assert str(PurePosixPath(restored.storage_path).parent) == "2024/photo"
+    assert (library.library_dir / restored.storage_path).is_file()
+
+
 def test_moves_every_file_to_the_new_layout(library: Library) -> None:
     library.add_media("red", ("category:photo", "author:sample_artist"))
     library.add_media("green", ("category:artwork",))

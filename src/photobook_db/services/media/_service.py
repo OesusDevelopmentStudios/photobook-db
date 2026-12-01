@@ -334,6 +334,14 @@ class MediaService:
 
             session.commit()
 
+    def deletion_expiry(self, media_id: int) -> datetime | None:
+        """When the media item's deletion can no longer be undone; None if it is not deleted (or unknown)."""
+        with self._database.session() as session:
+            created_at = session.scalar(
+                select(Deletion.created_at).join(Media, Media.deletion_id == Deletion.id).where(Media.id == media_id)
+            )
+            return None if created_at is None else created_at + DELETIONS_KEPT_FOR
+
     def expired_deletion_ids(self) -> list[int]:
         """Oldest first"""
         with self._database.session() as session:

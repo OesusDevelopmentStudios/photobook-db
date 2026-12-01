@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""A deleted media item is hidden on every route, from the admin too, as if it did not exist; nothing counts it. The
-admin uploads two photos, both in the album trip and tagged summer, and deletes one of them."""
+"""A deleted media item is hidden on every route, from the admin too, as if it did not exist; nothing counts it. Only
+an upload of its file brings it back. The admin uploads two photos, both in the album trip and tagged summer, and
+deletes one of them."""
 
 import json
 from collections.abc import Callable
@@ -95,9 +96,12 @@ def check_search_leaves_it_out(client: TestClient, setup: Setup) -> None:
         assert ([item["id"] for item in body["items"]], body["total"]) == ([setup.kept_id], 1)
 
 
-def check_upload_does_not_reveal_it(client: TestClient, setup: Setup) -> None:
-    duplicate = upload(client, setup.admin, setup.deleted_bytes, [])
-    assert duplicate.status_code == 409 and "existing_media_id" not in duplicate.json()
+def check_upload_brings_it_back(client: TestClient, setup: Setup) -> None:
+    """Its file uploaded again: as if Undo had brought it back, with the upload's tags too."""
+    response = upload(client, setup.user, setup.deleted_bytes, ["beach"])
+    assert (response.status_code, response.json()["id"]) == (201, setup.deleted_id)
+    assert {"general:beach", "general:summer", "album:trip"} <= set(response.json()["tags"])
+    assert client.get(f"/api/v1/media/{setup.deleted_id}", headers=setup.admin).status_code == 200
 
 
 def check_bulk_refuses(client: TestClient, setup: Setup) -> None:
@@ -141,7 +145,7 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
 # test_every_media_route_is_checked fails until it is.
 DELETED_RULES = {
     ("GET", "/api/v1/media"): check_search_leaves_it_out,
-    ("POST", "/api/v1/media"): check_upload_does_not_reveal_it,
+    ("POST", "/api/v1/media"): check_upload_brings_it_back,
     ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
     ("DELETE", "/api/v1/media/{media_id}"): check_delete_refuses,
