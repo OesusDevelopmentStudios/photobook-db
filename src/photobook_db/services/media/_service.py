@@ -15,7 +15,7 @@ from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag, User, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.storage import StorageService
-from photobook_db.services.tags import META_NAMESPACE, TagName, TagsService
+from photobook_db.services.tags import ALBUM_NAMESPACE, META_NAMESPACE, TagName, TagsService
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
@@ -66,6 +66,9 @@ class MediaRecord:
     bitrate: int | None = None
     frame_rate: float | None = None
 
+
+# The gap between neighbours in an album: most moves change one row, and the album is renumbered when a gap runs out.
+POSITION_STEP = 1024
 
 # How long a deletion can be undone; then its media are deleted for good.
 DELETIONS_KEPT_FOR = timedelta(days=7)
@@ -207,8 +210,9 @@ class MediaService:
     def replace_tag(self, old_tag: TagName, new_tag: TagName | None) -> list[int]:
         """Every media item with old_tag gets new_tag instead (a rename, or a merge if new_tag exists), or loses it if
         new_tag is None; then old_tag is deleted, in one transaction. Files are not moved: returns the changed media
-        ids, for a relayout. The new tag keeps the time the old one was added (album order); a media item that had
-        both keeps the new one's. Raises 404 not_found."""
+        ids, for a relayout. The new tag keeps the time the old one was added; a media item that had both keeps the new
+        one's. A renamed album keeps its order; a merged one's media follow the other album's, in their order. Raises
+        404 not_found."""
         with self._database.session() as session:
             old_tag_id = session.scalar(
                 select(Tag.id)
@@ -225,6 +229,7 @@ class MediaService:
             media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
             added_times = _added_times(session, old_tag_id)
             had_new_tag = set(_added_times(session, new_tag_ids[0])) if new_tag_ids else set()
+            old_order = _album_order(session, old_tag_id)
             changed_ids = self._change_tags(session, media_rows, tagged_ids, additions, {old_tag}, _no_check)
             if new_tag_ids:
                 kept = [
@@ -233,6 +238,9 @@ class MediaService:
                     if media_id not in had_new_tag
                 ]
                 _set_added_times(session, kept)
+                moved = [media_id for media_id in old_order if media_id not in had_new_tag]
+                # A rename keeps the positions; a merge puts the media after the other album's.
+                _place(session, new_tag_ids[0], moved, kept=None if had_new_tag else old_order)
 
             session.execute(delete(Tag).where(Tag.id == old_tag_id))
             session.commit()
@@ -427,8 +435,9 @@ class MediaService:
 
                 raise duplicate_media(new_media.sha256, existing_media_id) from None
 
-            for tag_id in _tag_ids(session, tags):
-                session.execute(media_tag.insert().values(media_id=media.id, tag_id=tag_id))
+            tag_ids = _tag_ids(session, tags)
+            if tag_ids:
+                session.execute(insert(media_tag), _new_links(session, [(media.id, tag_id) for tag_id in tag_ids]))
 
             session.commit()
             return _record(session, media)
@@ -518,9 +527,9 @@ def _save_tag_changes(session: Session, changes: list[_TagChange]) -> None:
         is_link = and_(links.media_id == bindparam("link_media_id"), links.tag_id == bindparam("link_tag_id"))
         session.execute(delete(media_tag).where(is_link), removed_links)
 
-    added_links = [{"media_id": change.media_id, "tag_id": tag_ids[tag]} for change in changes for tag in change.added]
-    if added_links:
-        session.execute(insert(media_tag), added_links)
+    added = [(change.media_id, tag_ids[tag]) for change in changes for tag in change.added]
+    if added:
+        session.execute(insert(media_tag), _new_links(session, added))
 
     # The media table itself, not the Media class: an ORM update would check every loaded Media object.
     media_columns = Media.__table__.c
@@ -528,6 +537,78 @@ def _save_tag_changes(session: Session, changes: list[_TagChange]) -> None:
         update(Media.__table__).where(media_columns.id == bindparam("changed_id")).values(updated_at=utc_now()),
         [{"changed_id": change.media_id} for change in changes],
     )
+
+
+def _new_links(session: Session, links: list[tuple[int, int]]) -> list[dict[str, object]]:
+    """Rows for media_tag from (media id, tag id): in an album, each new one goes to the end, in the given order."""
+    tag_ids = {tag_id for _media_id, tag_id in links}
+    album_tag_ids = set(
+        session.scalars(
+            select(Tag.id).join(Namespace, Namespace.id == Tag.namespace_id).where(
+                Tag.id.in_(tag_ids), Namespace.name == ALBUM_NAMESPACE
+            )
+        )
+    )
+    last_positions = dict(
+        session.execute(
+            select(media_tag.c.tag_id, func.max(media_tag.c.position))
+            .where(media_tag.c.tag_id.in_(album_tag_ids))
+            .group_by(media_tag.c.tag_id)
+        ).all()
+    )
+    rows: list[dict[str, object]] = []
+    for media_id, tag_id in links:
+        position = None
+        if tag_id in album_tag_ids:
+            position = (last_positions.get(tag_id) or 0) + POSITION_STEP
+            last_positions[tag_id] = position
+
+        rows.append({"media_id": media_id, "tag_id": tag_id, "position": position})
+
+    return rows
+
+
+def _album_order(session: Session, tag_id: int) -> dict[int, int]:
+    """Media id to position, in the album's order; empty for a tag that is no album."""
+    links = media_tag.c
+    rows = session.execute(
+        select(links.media_id, links.position)
+        .where(links.tag_id == tag_id, links.position.is_not(None))
+        .order_by(links.position, links.media_id)
+    ).all()
+    return dict(rows)
+
+
+def _place(session: Session, tag_id: int, media_ids: list[int], kept: dict[int, int] | None) -> None:
+    """The album tag's links of media_ids get positions: the kept ones, else after its other media, in the order
+    given. Nothing for a tag that is no album."""
+    if not media_ids or not _is_album(session, tag_id):
+        return
+
+    links = media_tag.c
+    if kept is not None:
+        positions = [kept[media_id] for media_id in media_ids]
+    else:
+        last = session.scalar(
+            select(func.max(links.position)).where(links.tag_id == tag_id, links.media_id.not_in(media_ids))
+        )
+        positions = [(last or 0) + POSITION_STEP * number for number in range(1, len(media_ids) + 1)]
+
+    is_link = and_(links.media_id == bindparam("link_media_id"), links.tag_id == bindparam("link_tag_id"))
+    session.execute(
+        update(media_tag).where(is_link).values(position=bindparam("new_position")),
+        [
+            {"link_media_id": media_id, "link_tag_id": tag_id, "new_position": position}
+            for media_id, position in zip(media_ids, positions, strict=True)
+        ],
+    )
+
+
+def _is_album(session: Session, tag_id: int) -> bool:
+    album = select(Tag.id).join(Namespace, Namespace.id == Tag.namespace_id).where(
+        Tag.id == tag_id, Namespace.name == ALBUM_NAMESPACE
+    )
+    return session.scalar(album) is not None
 
 
 def _added_times(session: Session, tag_id: int) -> dict[int, datetime]:

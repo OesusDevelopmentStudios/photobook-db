@@ -9,6 +9,7 @@ from photobook_db.services.tags._names import (
     split_tag,
 )
 from photobook_db.services.tags._service import (
+    ALBUM_NAMESPACE,
     META_NAMESPACE,
     NamespaceInfo,
     TagCount,
@@ -17,6 +18,7 @@ from photobook_db.services.tags._service import (
 )
 
 __all__ = [
+    "ALBUM_NAMESPACE",
     "GENERAL_NAMESPACE",
     "META_NAMESPACE",
     "NamespaceInfo",

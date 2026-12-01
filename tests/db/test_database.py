@@ -450,3 +450,39 @@ def test_deletions_come_and_go_without_losing_media(database_path: Path) -> None
 
     assert rows(database_path, MEDIA_0_2_0_ROWS) == media
     assert rows(database_path, "SELECT name FROM sqlite_master WHERE name = 'deletion'") == []
+
+
+ALBUM_ORDER = "0005_album_order"
+
+
+def test_albums_get_positions_in_their_old_order_and_lose_them_on_the_way_back(database_path: Path) -> None:
+    """0.2's order: when each item was added, then its file name. Other tags get no position."""
+    migrate(database_path, DELETIONS)
+    execute(
+        database_path,
+        "INSERT INTO media (id, sha256, storage_path, original_filename, mime_type, width, height, file_size, "
+        "taken_at, taken_at_source, imported_at, updated_at, revision, media_kind) VALUES "
+        + ", ".join(
+            f"({media_id}, '{media_id:064x}', 'photo/{name}', '{name}', 'image/jpeg', 4, 3, 10, '2024-05-01 10:00:00', "
+            "'exif', '2024-05-02 10:00:00', '2024-05-02 10:00:00', 0, 'image')"
+            for media_id, name in ((1, "lake.jpg"), (2, "hills.jpg"), (3, "beach.jpg"), (4, "city.jpg"))
+        ),
+        "INSERT INTO tag (id, namespace_id, name) SELECT 40, id, 'trip' FROM namespace WHERE name = 'album'",
+        "INSERT INTO tag (id, namespace_id, name) SELECT 41, id, 'summer' FROM namespace WHERE name = 'general'",
+        "INSERT INTO media_tag (media_id, tag_id, added_at) VALUES "
+        "(1, 40, '2025-02-01 00:00:00'), (2, 40, '2025-01-01 00:00:00'), (3, 40, '2025-02-01 00:00:00'), "
+        "(1, 41, '2025-03-01 00:00:00'), (4, 41, '2025-03-01 00:00:00')",
+    )
+    links = "SELECT media_id, tag_id, added_at FROM media_tag ORDER BY tag_id, media_id"
+    before = rows(database_path, links)
+
+    migrate(database_path, ALBUM_ORDER)
+
+    assert rows(database_path, "SELECT media_id, position FROM media_tag WHERE tag_id = 40 ORDER BY position") == [
+        (2, 1024), (3, 2048), (1, 3072)  # hills first; then beach and lake, added at the same moment, by name
+    ]
+    assert rows(database_path, "SELECT position FROM media_tag WHERE tag_id = 41") == [(None,), (None,)]
+
+    migrate(database_path, DELETIONS, downgrade=True)
+
+    assert rows(database_path, links) == before

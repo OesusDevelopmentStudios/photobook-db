@@ -46,6 +46,7 @@ class TagCount:
 
 
 META_NAMESPACE = "meta"
+ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
 
 # Sorts after every other character, so names from `prefix` up to `prefix + this` start with `prefix`.
 _LAST_CHARACTER = "\U0010ffff"

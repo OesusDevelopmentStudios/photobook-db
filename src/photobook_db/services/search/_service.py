@@ -10,7 +10,7 @@ from datetime import datetime
 from enum import StrEnum
 from itertools import groupby
 
-from sqlalchemy import ColumnElement, Select, Subquery, and_, func, literal, or_, select, true, tuple_
+from sqlalchemy import ColumnElement, Select, Subquery, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
@@ -18,12 +18,11 @@ from photobook_db.db.models import Media, Namespace, Tag, media_tag
 from photobook_db.services.search._conditions import matching_condition
 from photobook_db.services.search._hidden_filters import FilteredQuery, apply_hidden_filters
 from photobook_db.services.search._parser import parse_query
-from photobook_db.services.tags import normalized_tag_name
+from photobook_db.services.tags import ALBUM_NAMESPACE, normalized_tag_name
 from photobook_db.utils.problems import Problem
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
-ALBUM_NAMESPACE = "album"
 
 
 class Sort(StrEnum):
@@ -136,7 +135,7 @@ class SearchService:
             .join(Tag, Tag.id == media_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
             .where(Namespace.name == ALBUM_NAMESPACE, visible_media)
-            .order_by(Tag.name, media_tag.c.added_at, Media.original_filename, Media.id)
+            .order_by(Tag.name, media_tag.c.position, Media.id)
         )
         with self._database.session() as session:
             rows = session.execute(links).all()
@@ -182,7 +181,7 @@ def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
 
 def _album_links(album: str) -> Subquery:
     return (
-        select(media_tag.c.media_id, media_tag.c.added_at)
+        select(media_tag.c.media_id, media_tag.c.position)
         .join(Tag, Tag.id == media_tag.c.tag_id)
         .join(Namespace, Namespace.id == Tag.namespace_id)
         .where(Namespace.name == ALBUM_NAMESPACE, Tag.name == normalized_tag_name(album))
@@ -197,9 +196,9 @@ def _in_album(statement: Select, links: Subquery | None) -> Select:
 def _sort_keys(sort: Sort, seed: int | None, links: Subquery | None) -> list[ColumnElement]:
     if sort == Sort.ALBUM:
         if links is None:
-            raise _invalid("query.sort", "sort=album needs an album: the order is when its media were added to it.")
+            raise _invalid("query.sort", "sort=album needs an album: the order is the album's own.")
 
-        return [links.c.added_at, Media.original_filename]
+        return [links.c.position]
 
     if sort == Sort.RANDOM:
         if seed is None:
@@ -211,9 +210,6 @@ def _sort_keys(sort: Sort, seed: int | None, links: Subquery | None) -> list[Col
 
 
 def _after(keys: list[ColumnElement], last: list[object], last_id: int, descending: bool) -> ColumnElement[bool]:
-    if len(keys) > 1:  # compared as one row value; only ascending (album order)
-        return tuple_(*keys, Media.id) > tuple_(*[literal(value) for value in last], literal(last_id))
-
     [key], [last_value] = keys, last
     if descending:
         return or_(key < last_value, and_(key == last_value, Media.id < last_id))
@@ -222,8 +218,8 @@ def _after(keys: list[ColumnElement], last: list[object], last_id: int, descendi
 
 
 def _encode_cursor(sort_values: list[object], media_id: int) -> str:
-    """base64url JSON {"v": <last sort value>, "id": <last id>}, as the API documents it; for album order "v" is
-    [<when it was added>, <file name>]."""
+    """base64url JSON {"v": <last sort value>, "id": <last id>}, as the API documents it; for album order "v" is the
+    position in the album."""
     values = [value.isoformat() if isinstance(value, datetime) else value for value in sort_values]
     text = json.dumps({"v": values[0] if len(values) == 1 else values, "id": media_id}, separators=(",", ":"))
     return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
@@ -237,18 +233,11 @@ def _decode_cursor(cursor: str, sort: Sort) -> tuple[list[object], int]:
         if not isinstance(media_id, int):
             raise ValueError
 
-        if sort == Sort.RANDOM:
+        if sort in (Sort.RANDOM, Sort.ALBUM):
             if not isinstance(value, int):
                 raise ValueError
 
             return [value], media_id
-
-        if sort == Sort.ALBUM:
-            added_at, file_name = value
-            if not isinstance(file_name, str):
-                raise ValueError
-
-            return [datetime.fromisoformat(added_at), file_name], media_id
 
         return [datetime.fromisoformat(value)], media_id
     except (binascii.Error, ValueError, TypeError, KeyError, UnicodeDecodeError):

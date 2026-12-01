@@ -15,6 +15,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     MetaData,
     String,
     Table,
@@ -122,9 +123,12 @@ media_tag = Table(
     Base.metadata,
     Column("media_id", ForeignKey("media.id", ondelete="CASCADE"), primary_key=True),
     Column("tag_id", ForeignKey("tag.id"), primary_key=True),
-    Column("added_at", DateTime, nullable=False, default=utc_now),  # an album's media are in this order
+    Column("added_at", DateTime, nullable=False, default=utc_now),  # an album changed last when one was added
+    # Only for album tags: the media's order in the album, with gaps so that a move mostly changes one row
+    Column("position", Integer, nullable=True),
     Index(None, "tag_id", "media_id"),  # finds the media with a tag
-    Index(None, "tag_id", "added_at", "media_id"),  # an album's media, in the order they were added
+    Index(None, "tag_id", "added_at", "media_id"),
+    Index(None, "tag_id", "position"),  # an album's media, in their order
 )
 
 

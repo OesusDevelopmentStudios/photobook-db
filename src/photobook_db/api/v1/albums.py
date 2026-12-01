@@ -21,7 +21,7 @@ router = APIRouter(prefix="/albums", tags=["albums"])
 
 
 class AlbumCover(BaseModel):
-    id: int = Field(description="The album's first photo or video, in the order they were added to it")
+    id: int = Field(description="The album's first photo or video, in its order")
     thumbnail: str = Field(description="As in the media object's links; add `size`")
 
 

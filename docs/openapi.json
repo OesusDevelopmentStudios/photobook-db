@@ -2058,7 +2058,7 @@
           "id": {
             "type": "integer",
             "title": "Id",
-            "description": "The album's first photo or video, in the order they were added to it"
+            "description": "The album's first photo or video, in its order"
           },
           "thumbnail": {
             "type": "string",

@@ -36,7 +36,8 @@ def added_to_album(client: TestClient, media_id: int, album: str, when: datetime
 
 @pytest.fixture
 def trip(client: TestClient, admin_headers: dict[str, str]) -> dict[str, int]:
-    """An album "trip": hills.jpg added first, then lake.jpg and beach.jpg at the same moment. city.jpg is elsewhere."""
+    """An album "trip" of lake.jpg, hills.jpg and beach.jpg, in that order; city.jpg is elsewhere. The times they were
+    added are older than their order says, as after an upgrade from 0.2: the order no longer follows them."""
     ids = {
         "lake": upload(client, admin_headers, "lake.jpg", "blue", ["album:trip", "summer"]),
         "hills": upload(client, admin_headers, "hills.jpg", "green", ["album:trip"]),
@@ -65,10 +66,10 @@ def test_counts_the_albums_media(client: TestClient, admin_headers: dict[str, st
     assert response.json()["total"] == 2
 
 
-def test_album_order_is_when_they_were_added_then_the_file_name(
+def test_album_order_is_the_order_they_went_into_it(
     client: TestClient, admin_headers: dict[str, str], trip: dict[str, int]
 ) -> None:
-    in_order = [trip["hills"], trip["beach"], trip["lake"]]  # beach and lake were added at the same moment
+    in_order = [trip["lake"], trip["hills"], trip["beach"]]
 
     assert found(client, admin_headers, album="trip", sort="album") == in_order
     assert found(client, admin_headers, album="trip", sort="album", order="desc") == in_order  # order does not apply
@@ -87,7 +88,7 @@ def test_pages_through_an_album_in_its_order(
         if cursor is None:
             break
 
-    assert pages == [[trip["hills"]], [trip["beach"]], [trip["lake"]]]
+    assert pages == [[trip["lake"]], [trip["hills"]], [trip["beach"]]]
 
 
 @pytest.mark.parametrize(
@@ -126,9 +127,9 @@ def test_lists_the_albums_most_recently_changed_first(
     holiday, trip_album = albums(client, admin_headers)
 
     assert holiday[:3] == ("holiday", 1, trip["city"])  # added just now
-    assert trip_album == ("trip", 3, trip["hills"], "2025-02-01T00:00:00Z")  # its first image is the cover
+    assert trip_album == ("trip", 3, trip["lake"], "2025-02-01T00:00:00Z")  # its first image is the cover
     cover = client.get("/api/v1/albums", headers=admin_headers).json()["items"][1]["cover"]
-    assert cover == {"id": trip["hills"], "thumbnail": f"/api/v1/media/{trip['hills']}/thumbnail"}
+    assert cover == {"id": trip["lake"], "thumbnail": f"/api/v1/media/{trip['lake']}/thumbnail"}
 
 
 def test_leaves_out_albums_with_hidden_media_unless_asked(
