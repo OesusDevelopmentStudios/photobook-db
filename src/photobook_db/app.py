@@ -22,7 +22,7 @@ from photobook_db.services.search import SearchService
 from photobook_db.services.server_settings import ServerSettings
 from photobook_db.services.media import MediaService, RotationService
 from photobook_db.services.jobs import JobKind, JobsService, MetaTagging, Purge, Relayout
-from photobook_db.services.importer import ImportFailures, ImporterService
+from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
@@ -78,6 +78,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
             app.state.media, app.state.tags, app.state.storage, app.state.previews, settings, app.state.video_probe
         )
         app.state.import_failures = ImportFailures(database)
+        app.state.uploads_in_progress = UploadsInProgress()
         app.state.jobs = JobsService(database)
         relayout = Relayout(app.state.jobs, app.state.media)
         app.state.jobs.register(JobKind.RELAYOUT, relayout.run)

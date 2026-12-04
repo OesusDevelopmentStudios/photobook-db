@@ -8,7 +8,9 @@ from typing import cast
 
 from fastapi import Request
 
-from photobook_db.api.v1._upload_receiver import UploadProgress, receive_upload
+from photobook_db.api.v1._upload_receiver import receive_upload
+from photobook_db.services.importer import UploadProgress
+from photobook_db.utils.time import utc_now
 
 from ...helpers import raised_problem
 
@@ -47,19 +49,20 @@ def receive(request: StreamedRequest, target: Path, max_file_bytes: int, progres
 
 
 def test_learns_the_file_name(tmp_path: Path) -> None:
-    request = StreamedRequest(body(part('name="metadata"', METADATA), part('name="file"; filename="beach.jpg"', b"x")))
-    progress = UploadProgress()
+    file_part = part('name="file"; filename="beach.jpg"', b"xyz")
+    request = StreamedRequest(body(part('name="metadata"', METADATA), file_part))
+    progress = UploadProgress(user_id=1, started_at=utc_now())
 
     metadata = receive(request, tmp_path / "incoming", 1000, progress)
 
-    assert (metadata, progress.file_name) == (METADATA, "beach.jpg")
-    assert (tmp_path / "incoming").read_bytes() == b"x"
+    assert (metadata, progress.file_name, progress.received_bytes) == (METADATA, "beach.jpg", 3)
+    assert (tmp_path / "incoming").read_bytes() == b"xyz"
 
 
 def test_too_large_by_its_announced_size_is_refused_as_the_file_begins(tmp_path: Path) -> None:
     file_part = part('name="file"; filename="dunes.jpg"', b"x" * (1024 * 1024))
     request = StreamedRequest(body(part('name="metadata"', METADATA), file_part))
-    progress = UploadProgress()
+    progress = UploadProgress(user_id=1, started_at=utc_now())
 
     problem = raised_problem(lambda: receive(request, tmp_path / "incoming", 1000, progress))
 
@@ -75,7 +78,7 @@ def test_too_large_without_a_file_part_after_the_metadata_is_refused_soon(tmp_pa
         part('name="other"', b"x" * (1024 * 1024)),
         part('name="file"; filename="dunes.jpg"', b"x"),
     ))
-    progress = UploadProgress()
+    progress = UploadProgress(user_id=1, started_at=utc_now())
 
     problem = raised_problem(lambda: receive(request, tmp_path / "incoming", 1000, progress))
 

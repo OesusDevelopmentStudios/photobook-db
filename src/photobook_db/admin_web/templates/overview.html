@@ -15,8 +15,9 @@
 </dl>
 
 <h2>Running</h2>
-<p class="hint">Long tasks, such as moving files to a new path template, run one at a time, in the background.
-{% if refresh_seconds %}This page reloads every {{ refresh_seconds }} seconds while one is unfinished.{% endif %}</p>
+<p class="hint">Long tasks, such as moving files to a new path template, run one at a time, in the background. Uploads
+show while the server receives and stores them.
+{% if refresh_seconds %}This page reloads every {{ refresh_seconds }} seconds meanwhile.{% endif %}</p>
 {% if running_jobs %}
 <table>
     <tr><th>Job</th><th>What</th><th>Status</th><th>Progress</th><th>Started</th><th>By</th></tr>
@@ -31,7 +32,24 @@
     </tr>
     {% endfor %}
 </table>
-{% else %}
+{% endif %}
+{% if uploads %}
+<table class="uploads">
+    <tr><th>Upload</th><th>Status</th><th>Received</th><th>Started</th><th>By</th></tr>
+    {% for upload in uploads %}
+    <tr>
+        <td class="file-name">
+            {% if upload.file_name %}{{ upload.file_name }}{% else %}<span class="hint">no name yet</span>{% endif %}
+        </td>
+        <td>{% if upload.storing %}Storing{% else %}Receiving{% endif %}</td>
+        <td>{{ upload.received_bytes | filesizeformat(binary=true) }}</td>
+        <td>{{ time(upload.started_at) }}</td>
+        <td>{{ usernames.get(upload.user_id, "–") }}</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endif %}
+{% if not running_jobs and not uploads %}
 <p class="hint">Nothing is running.</p>
 {% endif %}
 

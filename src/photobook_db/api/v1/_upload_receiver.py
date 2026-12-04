@@ -10,20 +10,13 @@ from typing import BinaryIO
 from fastapi import Request
 from python_multipart.multipart import MultipartParser, parse_options_header
 
-from photobook_db.services.importer import file_too_large
+from photobook_db.services.importer import UploadProgress, file_too_large
 from photobook_db.utils.problems import Problem
 
 FILE_PART = "file"
 METADATA_PART = "metadata"
 METADATA_MAX_BYTES = 64 * 1024
 _MULTIPART_OVERHEAD_BYTES = 64 * 1024  # boundaries and part headers on top of the file and the metadata
-
-
-@dataclass
-class UploadProgress:
-    """What is known of an upload while it arrives, and after it failed."""
-
-    file_name: str = ""  # from the file part's header; "" until it arrives or if it has none
 
 
 @dataclass
@@ -37,7 +30,6 @@ class _UploadState:
     content_disposition: bytes = b""
     current_part: str | None = None
     file: BinaryIO | None = None
-    file_bytes: int = 0
     seen_parts: set[str] = field(default_factory=set)
     metadata: bytearray = field(default_factory=bytearray)
 
@@ -115,8 +107,8 @@ def _callbacks(state: _UploadState) -> dict[str, object]:
 
     def on_part_data(data: bytes, start: int, end: int) -> None:
         if state.current_part == FILE_PART and state.file is not None:
-            state.file_bytes += end - start
-            if state.file_bytes > state.max_file_bytes:
+            state.progress.received_bytes += end - start
+            if state.progress.received_bytes > state.max_file_bytes:
                 raise file_too_large(state.max_file_bytes)
 
             state.file.write(data[start:end])

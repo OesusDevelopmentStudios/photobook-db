@@ -9,7 +9,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from photobook_db.api.v1._upload_receiver import METADATA_PART, UploadProgress, receive_upload
+from photobook_db.api.v1._upload_receiver import METADATA_PART, receive_upload
 from photobook_db.api.v1.dependencies import (
     CurrentAuthentication,
     CurrentRestrictions,
@@ -17,6 +17,7 @@ from photobook_db.api.v1.dependencies import (
     MediaServiceDependency,
     ImporterServiceDependency,
     ImportFailuresDependency,
+    UploadsInProgressDependency,
     PreferencesServiceDependency,
     PreviewsServiceDependency,
     RotationServiceDependency,
@@ -235,26 +236,26 @@ async def upload_media(
     restrictions: CurrentRestrictions,
     importer: ImporterServiceDependency,
     import_failures: ImportFailuresDependency,
+    uploads: UploadsInProgressDependency,
 ) -> MediaObject:
     incoming = importer.new_incoming_path()
-    progress = UploadProgress()
-    metadata = None
-    try:
-        # The importer checks the limit for the kind of file once it knows what the file is.
-        metadata_json = await receive_upload(request, incoming, importer.largest_upload_bytes(), progress)
+    with uploads.track(authentication.user.id) as progress:  # shown to the admins meanwhile
         try:
-            metadata = _parse_metadata(metadata_json)
-        except Problem:
-            incoming.unlink(missing_ok=True)
-            raise
+            # The importer checks the limit for the kind of file once it knows what the file is.
+            metadata_json = await receive_upload(request, incoming, importer.largest_upload_bytes(), progress)
+            try:
+                metadata = _parse_metadata(metadata_json)
+            except Problem:
+                incoming.unlink(missing_ok=True)
+                raise
 
-        record = await run_in_threadpool(
-            importer.import_media, incoming, metadata, authentication.user.id, restrictions
-        )
-    except Problem as problem:  # a refusal for the file itself is kept as a warning for the admins
-        file_name = progress.file_name if metadata is None else metadata.original_filename
-        await run_in_threadpool(import_failures.record, authentication.user.id, file_name, problem)
-        raise
+            progress.file_name, progress.storing = metadata.original_filename, True
+            record = await run_in_threadpool(
+                importer.import_media, incoming, metadata, authentication.user.id, restrictions
+            )
+        except Problem as problem:  # a refusal for the file itself is kept as a warning for the admins
+            await run_in_threadpool(import_failures.record, authentication.user.id, progress.file_name, problem)
+            raise
 
     response.headers["Location"] = f"/api/v1/media/{record.id}"
     return _media_object(record)
