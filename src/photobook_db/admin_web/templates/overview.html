@@ -35,6 +35,41 @@
 <p class="hint">Nothing is running.</p>
 {% endif %}
 
+{% if import_failures %}
+<div class="toolbar">
+    <h2>Warnings</h2>
+    <div class="toolbar-actions">
+        <form method="post" action="/admin/warnings/dismiss-all">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <button type="submit" class="secondary">Dismiss All</button>
+        </form>
+    </div>
+</div>
+<p class="hint">Uploads refused for the file itself. Each is forgotten {{ failure_lifetime_days }} days later.</p>
+<table class="warnings">
+    <tr><th>When</th><th>By</th><th>File</th><th>Problem</th><th></th></tr>
+    {% for failure in import_failures %}
+    <tr>
+        <td class="when">{{ time(failure.created_at) }}</td>
+        <td>
+            {% if failure.user_id in usernames %}{{ usernames[failure.user_id] }}
+            {% else %}<span class="hint">a removed user</span>{% endif %}
+        </td>
+        <td class="file-name">
+            {% if failure.file_name %}{{ failure.file_name }}{% else %}<span class="hint">no name given</span>{% endif %}
+        </td>
+        <td>{{ failure.title }}{% if failure.detail %}<div class="hint">{{ failure.detail }}</div>{% endif %}</td>
+        <td class="button-cell">
+            <form method="post" action="/admin/warnings/{{ failure.id }}/dismiss">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <button type="submit" class="secondary">Dismiss</button>
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+</table>
+{% endif %}
+
 <div class="toolbar">
     <h2>Finished jobs</h2>
     <div class="toolbar-actions">

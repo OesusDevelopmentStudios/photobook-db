@@ -8,6 +8,7 @@ import photobook_db
 from photobook_db.admin_web._session import AdminPage
 from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web.jobs import REFRESH_SECONDS, UNFINISHED, usernames
+from photobook_db.services.importer import FAILURE_LIFETIME
 from photobook_db.services.jobs import SUCCESSFUL_JOB_LIFETIME
 
 
@@ -24,6 +25,8 @@ def overview(request: Request, session: AdminPage, removed: int | None = None) -
         "settings": state.server_settings.current(),
         "running_jobs": running,
         "finished_jobs": [job for job in jobs if job.status not in UNFINISHED],
+        "import_failures": state.import_failures.list_failures(),
+        "failure_lifetime_days": FAILURE_LIFETIME.days,
         "usernames": usernames(request),
         "refresh_seconds": REFRESH_SECONDS if running else None,
         "lifetime_hours": int(SUCCESSFUL_JOB_LIFETIME.total_seconds() // 3600),

@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from photobook_db.admin_web import jobs, login, namespaces, overview, recovery, settings, setup, tags, users
+from photobook_db.admin_web import jobs, login, namespaces, overview, recovery, settings, setup, tags, users, warnings
 from photobook_db.admin_web._session import install_page_handlers
 
 router = APIRouter(prefix="/admin", include_in_schema=False)
@@ -21,6 +21,7 @@ router.include_router(recovery.router)
 router.include_router(tags.old_urls)
 router.include_router(jobs.router)
 router.include_router(jobs.old_urls)
+router.include_router(warnings.router)
 router.add_api_route("", overview.overview, response_class=HTMLResponse)  # /admin itself: a router needs a path
 
 # A router cannot carry a mount, so the app mounts it.
