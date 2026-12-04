@@ -92,7 +92,7 @@ nav.menu-bar a.brand { justify-self: start; }
 }
 
 /* --- Common elements */
-hr.separator {border-top: 3px sold var(--accent-text);}
+hr.separator {border-top: 3px solid var(--accent-text);}
 
 /* --- Forms */
 
