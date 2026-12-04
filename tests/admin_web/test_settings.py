@@ -197,3 +197,41 @@ def test_an_invalid_colour_is_refused(admin_browser: TestClient) -> None:
     assert "Web accent color: A colour as #rrggbb" in response.text
     assert ("General", True) in sidebar(response.text)
     assert server_settings(admin_browser).web_accent_color() == "#3daee9"
+
+
+def search_index(page: str) -> list[tuple[str, str, str, str]]:
+    """(section, id, label, keywords) of each setting the search knows."""
+    index = page.split('<ul class="settings-index" hidden>')[1].split("</ul>")[0]
+    return re.findall(
+        r'<a href="/admin/settings\?section=(\w+)#([\w-]+)" data-section="[^"]*"\s+data-keywords="([^"]*)">([^<]*)</a>',
+        index,
+    )
+
+
+@pytest.mark.parametrize("section", FORMS)
+def test_every_setting_can_be_searched_for(admin_browser: TestClient, section: str) -> None:
+    page = admin_browser.get(f"/admin/settings?section={section}").text
+
+    on_the_page = re.findall(r'class="(?:[\w-]+ )?setting" id="([\w-]+)"', page)
+    indexed = search_index(page)
+    assert on_the_page, "the section shows no setting"
+    assert on_the_page == [setting_id for key, setting_id, _keywords, _label in indexed if key == section]
+    for _key, setting_id, keywords, label in indexed:
+        assert label.strip() and len(keywords.split()) >= 3, setting_id
+
+
+def test_the_search_shows_only_with_its_script(admin_browser: TestClient) -> None:
+    page = admin_browser.get("/admin/settings").text
+
+    assert '<script src="/admin/static/settings-search.js" defer></script>' in page
+    assert re.search(r'<input type="search" class="settings-search"[^>]*\shidden>', page)
+    assert '<div class="settings-results" role="list" aria-label="Matching settings" hidden>' in page
+    script = admin_browser.get("/admin/static/settings-search.js")
+    assert script.status_code == 200
+    assert "javascript" in script.headers["content-type"]
+
+
+def test_only_the_settings_page_has_a_script(admin_browser: TestClient) -> None:
+    """Every other page works without JavaScript."""
+    for path in ("/admin", "/admin/users", "/admin/namespaces", "/admin/recovery"):
+        assert "<script" not in admin_browser.get(path).text, path

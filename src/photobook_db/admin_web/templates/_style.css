@@ -97,7 +97,7 @@ hr.separator {border-top: 2px solid var(--accent);}
 /* --- Forms */
 
 label { display: block; margin-top: 1rem; }
-form > .hint { display: block; }  /* a field's hint, under the field */
+form > .hint, .setting > .hint { display: block; }  /* a field's hint, under the field */
 fieldset {
     margin: 1.5rem 0 0; padding: 0.5rem 1rem 1rem; border: 1px solid var(--border); border-radius: var(--radius);
 }
@@ -213,7 +213,7 @@ dd { margin: 0; }
 .settings-layout { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
 /* Not the top bar's look, which every nav has: no bar behind it, no accent line below. */
 .settings-sidebar {
-    flex-direction: column; flex-wrap: nowrap; gap: 0.15rem; min-height: 0; position: sticky; top: 1rem;
+    flex-direction: column; flex-wrap: nowrap; gap: 0.15rem; min-height: 0;
     background: none; border-bottom: none;
 }
 .settings-sidebar a {
@@ -221,10 +221,29 @@ dd { margin: 0; }
 }
 .settings-sidebar a[aria-current="page"] { box-shadow: inset 3px 0 0 var(--accent); }
 .settings-content { max-width: 36rem; }
+.settings-sidebar-column { display: flex; flex-direction: column; gap: 0.6rem; position: sticky; top: 1rem; }
+.settings-search { margin: 0; }
+/* While searching: each section with matches, its matching settings indented below it. */
+.settings-results { display: flex; flex-direction: column; gap: 0.1rem; }
+.settings-sidebar[hidden], .settings-results[hidden] { display: none; }  /* else their display wins */
+.settings-results a { padding: 0.35rem 0.8rem; border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.settings-results a:hover { background: var(--hover); }
+.settings-results .result-section { font-weight: 600; }
+.settings-results .result-setting { padding-left: 1.6rem; }
+.settings-results .hint { margin: 0.35rem 0.8rem; }
+/* A setting opened from the search is marked a moment, then the mark fades. */
+/* An outline, with room around the setting, so that nothing moves. */
+.setting { scroll-margin-top: 1.5rem; border-radius: var(--radius); outline-offset: 0.5rem; }
+.setting:target { animation: setting-mark 2s ease-out; }
+@keyframes setting-mark {
+    0%, 60% { outline: 3px solid var(--accent); }
+    100% { outline: 3px solid transparent; }
+}
 .settings-content > h2:first-child { margin-top: 0; }
 @media (max-width: 44rem) {
     .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
-    .settings-sidebar { flex-direction: row; flex-wrap: wrap; position: static; border-bottom: 1px solid var(--border); }
+    .settings-sidebar-column { position: static; }
+    .settings-sidebar { flex-direction: row; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
     .settings-sidebar a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--accent); }
 }
 

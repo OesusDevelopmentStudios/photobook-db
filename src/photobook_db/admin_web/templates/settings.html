@@ -3,13 +3,36 @@
 {% extends "page.html" %}
 {% block title %}Settings{% endblock %}
 {% block heading %}Settings{% endblock %}
+{% block head %}<script src="/admin/static/settings-search.js" defer></script>{% endblock %}
+{# Every setting: its section, the id it has there, its label and words to find it by. Each setting on the page is
+   a .setting with that id; a test checks both match. #}
+{% set searchable = [
+    ("general", "accent-color", "Accent colour", "color theme appearance plasma look"),
+    ("uploads", "image-upload-limit", "Image upload limit", "photo picture size maximum largest mib bytes"),
+    ("uploads", "video-upload-limit", "Video upload limit", "movie clip size maximum largest mib bytes"),
+    ("library", "path-template", "Path template", "folders layout structure placeholders year month relayout move"),
+    ("library", "library-folder", "Library folder", "location directory path storage photobook_library_dir"),
+    ("library", "rating-values", "Rating values", "ratings public private namespace tags"),
+] %}
 {% block content %}
 <div class="settings-layout">
-    <nav class="settings-sidebar" aria-label="Settings">
-        {% for key, name in sections.items() %}
-        <a href="/admin/settings?section={{ key }}"{% if key == section %} aria-current="page"{% endif %}>{{ name }}</a>
-        {% endfor %}
-    </nav>
+    <div class="settings-sidebar-column">
+        {# Shown by settings-search.js: the page works the same without it. #}
+        <input type="search" class="settings-search" placeholder="Search settings" aria-label="Search settings" hidden>
+        <nav class="settings-sidebar" aria-label="Settings">
+            {% for key, name in sections.items() %}
+            <a href="/admin/settings?section={{ key }}"
+               {%- if key == section %} aria-current="page"{% endif %}>{{ name }}</a>
+            {% endfor %}
+        </nav>
+        <div class="settings-results" role="list" aria-label="Matching settings" hidden></div>
+        <ul class="settings-index" hidden>
+            {% for key, id, label, keywords in searchable %}
+            <li><a href="/admin/settings?section={{ key }}#{{ id }}" data-section="{{ sections[key] }}"
+                   data-keywords="{{ keywords }}">{{ label }}</a></li>
+            {% endfor %}
+        </ul>
+    </div>
 
     <div class="settings-content">
         <h2>{{ sections[section] }}</h2>
@@ -27,58 +50,74 @@
         {% if section == "general" %}
         <form method="post" action="/admin/settings/accent">
             <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-            <span class="hint">The accent colour of these pages. Pick the one your Plasma desktop uses to match it.</span>
-            <div class="swatches" role="group" aria-label="Accent colour">
-                {% for name, color in plasma_accent_colors %}
-                <button type="submit" class="swatch" name="accent_color" value="{{ color }}" style="--swatch: {{ color }}"
-                        title="{{ name }}" aria-label="{{ name }}"
-                        aria-pressed="{{ 'true' if color == accent_color else 'false' }}"></button>
-                {% endfor %}
-            </div>
-            <div class="custom-color">
-                <input type="color" name="custom_color" value="{{ accent_color }}" aria-label="Custom colour">
-                <button type="submit" class="secondary" name="accent_color" value="custom">Use custom colour</button>
-                {% if is_custom_accent %}<span class="hint">In use: <code>{{ accent_color }}</code></span>{% endif %}
+            <div class="setting" id="accent-color">
+                <span class="hint">The accent colour of these pages. Pick the one your Plasma desktop uses to match
+                    it.</span>
+                <div class="swatches" role="group" aria-label="Accent colour">
+                    {% for name, color in plasma_accent_colors %}
+                    <button type="submit" class="swatch" name="accent_color" value="{{ color }}"
+                            style="--swatch: {{ color }}" title="{{ name }}" aria-label="{{ name }}"
+                            aria-pressed="{{ 'true' if color == accent_color else 'false' }}"></button>
+                    {% endfor %}
+                </div>
+                <div class="custom-color">
+                    <input type="color" name="custom_color" value="{{ accent_color }}" aria-label="Custom colour">
+                    <button type="submit" class="secondary" name="accent_color" value="custom">
+                        Use custom colour
+                    </button>
+                    {% if is_custom_accent %}
+                    <span class="hint">In use: <code>{{ accent_color }}</code></span>
+                    {% endif %}
+                </div>
             </div>
         </form>
 
         {% elif section == "uploads" %}
         <form method="post" action="/admin/settings/uploads">
             <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-            <label>Image upload limit (MiB)
-                <input name="max_image_upload_mib" type="number" required step="1"
-                       value="{{ form.max_image_upload_mib }}"
-                       min="{{ image_upload_limit_mib[0] }}" max="{{ image_upload_limit_mib[1] }}">
-            </label>
-            <span class="hint">The largest image that can be uploaded, from {{ image_upload_limit_mib[0] }} to
-                {{ image_upload_limit_mib[1] }} MiB.</span>
-            <label>Video upload limit (MiB)
-                <input name="max_video_upload_mib" type="number" required step="1"
-                       value="{{ form.max_video_upload_mib }}"
-                       min="{{ video_upload_limit_mib[0] }}" max="{{ video_upload_limit_mib[1] }}">
-            </label>
-            <span class="hint">The largest video that can be uploaded, from {{ video_upload_limit_mib[0] }} to
-                {{ video_upload_limit_mib[1] }} MiB.</span>
+            <div class="setting" id="image-upload-limit">
+                <label>Image upload limit (MiB)
+                    <input name="max_image_upload_mib" type="number" required step="1"
+                           value="{{ form.max_image_upload_mib }}"
+                           min="{{ image_upload_limit_mib[0] }}" max="{{ image_upload_limit_mib[1] }}">
+                </label>
+                <span class="hint">The largest image that can be uploaded, from {{ image_upload_limit_mib[0] }} to
+                    {{ image_upload_limit_mib[1] }} MiB.</span>
+            </div>
+            <div class="setting" id="video-upload-limit">
+                <label>Video upload limit (MiB)
+                    <input name="max_video_upload_mib" type="number" required step="1"
+                           value="{{ form.max_video_upload_mib }}"
+                           min="{{ video_upload_limit_mib[0] }}" max="{{ video_upload_limit_mib[1] }}">
+                </label>
+                <span class="hint">The largest video that can be uploaded, from {{ video_upload_limit_mib[0] }} to
+                    {{ video_upload_limit_mib[1] }} MiB.</span>
+            </div>
             <button type="submit">Save</button>
         </form>
 
         {% elif section == "library" %}
         <form method="post" action="/admin/settings/library">
             <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-            <label>Path template
-                <input name="path_template" required spellcheck="false" value="{{ form.path_template }}">
-            </label>
-            <span class="hint">The folders each photo or video is stored in, e.g. <code>{category}/{author}/{year}</code>.
-                Placeholders are namespaces, <code>{year}</code> and <code>{month}</code>.
-                A change moves every file in the background.</span>
+            <div class="setting" id="path-template">
+                <label>Path template
+                    <input name="path_template" required spellcheck="false" value="{{ form.path_template }}">
+                </label>
+                <span class="hint">The folders each photo or video is stored in, e.g.
+                    <code>{category}/{author}/{year}</code>. Placeholders are namespaces, <code>{year}</code> and
+                    <code>{month}</code>.
+                    A change moves every file in the background.</span>
+            </div>
             <button type="submit">Save</button>
         </form>
-        <dl>
-            <dt>Library folder</dt><dd><code>{{ library_dir }}</code></dd>
-        </dl>
-        <p class="hint">The library folder is set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>), so it
-            cannot be changed here.</p>
-        <p class="hint">Rating values are added, renamed and removed on the
+        <div class="setting" id="library-folder">
+            <dl>
+                <dt>Library folder</dt><dd><code>{{ library_dir }}</code></dd>
+            </dl>
+            <p class="hint">The library folder is set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>), so
+                it cannot be changed here.</p>
+        </div>
+        <p class="hint setting" id="rating-values">Rating values are added, renamed and removed on the
             <a href="/admin/namespaces/rating/tags">rating</a> namespace's page.</p>
         {% endif %}
     </div>
