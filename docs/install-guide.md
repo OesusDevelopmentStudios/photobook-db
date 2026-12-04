@@ -97,8 +97,6 @@ EOF
 - **Other devices too**, e.g. the app on a laptop: `PublishPort=8737:8737`. If the computer has a firewall,
   open the port, e.g. on Fedora:
   `sudo firewall-cmd --add-port=8737/tcp --permanent && sudo firewall-cmd --reload`.
-- **A folder to import from**, with photos and videos that are already on this computer:
-  `Volume=%h/Pictures/inbox:/import:ro,Z`. Without `ro`, an import can remove the originals.
 
 ## 4. Start it
 

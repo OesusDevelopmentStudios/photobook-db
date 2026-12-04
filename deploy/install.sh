@@ -26,7 +26,6 @@ Usage: install.sh [options]
 
   --library DIR    where the photos and videos go (default: ~/Pictures/photobook-library)
   --database DIR   the database and thumbnails (default: .photobook in the library folder)
-  --import DIR     a folder admins can import from, read only (default: none)
   --port PORT      the port on this computer (default: 8737)
   --lan            other devices can connect too (default: only this computer)
   --no-lan
@@ -89,8 +88,6 @@ folder() {
 version=""
 library=""
 database=""
-import_dir=""
-import_given=no
 port=""
 lan=""
 boot=""
@@ -99,12 +96,11 @@ replace=no
 
 while [ $# -gt 0 ]; do
     case $1 in
-        --library | --database | --import | --port | --version)
+        --library | --database | --port | --version)
             [ $# -ge 2 ] || fail "$1 needs a value"
             case $1 in
                 --library) library=$2 ;;
                 --database) database=$2 ;;
-                --import) import_dir=$2; import_given=yes ;;
                 --port) port=$2 ;;
                 --version) version=${2#v} ;;
             esac
@@ -150,8 +146,6 @@ fi
 library=$(folder "$library")
 [ -n "$database" ] || database=$(ask "Database folder, also for the thumbnails" "$library/.photobook")
 database=$(folder "$database")
-[ "$import_given" = yes ] || import_dir=$(ask "Folder to import from, read only (empty: none)" "")
-[ -z "$import_dir" ] || import_dir=$(folder "$import_dir")
 [ -n "$port" ] || port=$(ask "Port" 8737)
 case $port in
     "" | *[!0-9]*) fail "$port is not a port number" ;;
@@ -162,7 +156,6 @@ fi
 [ -n "$lan" ] || lan=$(ask_yes_no "Can other devices in the network connect too?" no)
 [ -n "$boot" ] || boot=$(ask_yes_no "Start the server at boot, also before you log in?" yes)
 
-[ -z "$import_dir" ] || [ -d "$import_dir" ] || fail "$import_dir does not exist"
 mkdir -p "$library" "$database" "$UNIT_DIR"
 
 if [ -n "$version" ]; then
@@ -177,9 +170,6 @@ if [ "$lan" = yes ]; then
 else
     publish="PublishPort=127.0.0.1:$port:$SERVER_PORT"
 fi
-
-import_lines=""
-[ -z "$import_dir" ] || import_lines="Volume=$import_dir:/import:ro,Z"
 
 # Lets the desktop app see that the server runs on this computer; some containers have no machine ID.
 machine_lines=""
@@ -200,7 +190,6 @@ ContainerName=photobook-db
 $publish
 Volume=$library:/library:Z
 Volume=$database:/data:Z
-$import_lines
 $machine_lines
 # Files the server writes belong to you
 UserNS=keep-id:uid=1000,gid=1000

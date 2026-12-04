@@ -38,9 +38,6 @@ Volume=%h/Pictures/photobook-library:/library:Z
 Volume=/etc/machine-id:/run/host/machine-id:ro
 Environment=PHOTOBOOK_HOST_LIBRARY_DIR=%h/Pictures/photobook-library
 
-# Optional: a folder that admins can import from. Without ro, an import can remove the originals.
-#Volume=/srv/photos-inbox:/import:ro,Z
-
 # The container runs as UID 1000; this maps your user to it, so files it writes belong to you.
 UserNS=keep-id:uid=1000,gid=1000
 

@@ -134,7 +134,6 @@ def test_installs_with_the_defaults(machine: Machine) -> None:
     assert "PublishPort=127.0.0.1:8737:8737" in lines  # only this computer
     assert f"Volume={library}:/library:Z" in lines
     assert f"Volume={library}/.photobook:/data:Z" in lines
-    assert not any(line.startswith("Volume=") and ":/import:" in line for line in lines)
     if Path("/etc/machine-id").exists():
         assert "Volume=/etc/machine-id:/run/host/machine-id:ro" in lines
         assert f"Environment=PHOTOBOOK_HOST_LIBRARY_DIR={library}" in lines
@@ -146,13 +145,11 @@ def test_installs_with_the_defaults(machine: Machine) -> None:
 
 
 def test_takes_every_answer_as_an_option(machine: Machine, tmp_path: Path) -> None:
-    inbox = tmp_path / "inbox"
-    inbox.mkdir()
     library = tmp_path / "library"
 
     result = install(
         machine, "--yes", "--library", str(library), "--database", str(tmp_path / "database"),
-        "--import", str(inbox), "--port", "9000", "--lan", "--no-boot", "--version", "v0.1.0",
+        "--port", "9000", "--lan", "--no-boot", "--version", "v0.1.0",
     )
 
     assert result.returncode == 0, result.stderr
@@ -162,18 +159,17 @@ def test_takes_every_answer_as_an_option(machine: Machine, tmp_path: Path) -> No
     assert "PublishPort=9000:8737" in lines  # other devices too
     assert f"Volume={library}:/library:Z" in lines
     assert f"Volume={tmp_path / 'database'}:/data:Z" in lines
-    assert f"Volume={inbox}:/import:ro,Z" in lines
     assert not any(call.startswith("loginctl") for call in machine.calls())
     assert "http://localhost:9000/admin/setup" in result.stdout
 
 
 def test_asks_in_the_terminal(machine: Machine, tmp_path: Path) -> None:
-    # Library typed with ~; Enter for the database (in the library), the import folder (none), the port and
-    # the LAN (no); no start at boot.
-    code, shown = install_answering(machine, ["~/Photos", "", "", "", "", "n"])
+    # Library typed with ~; Enter for the database (in the library), the port and the LAN (no); no start at boot.
+    code, shown = install_answering(machine, ["~/Photos", "", "", "", "n"])
 
     assert code == 0, shown
     assert "Library folder, for the photos and videos" in shown
+    assert "import" not in shown  # no import folder to ask for
     lines = machine.unit_lines()
     assert f"Volume={machine.home}/Photos:/library:Z" in lines
     assert f"Volume={machine.home}/Photos/.photobook:/data:Z" in lines
@@ -192,6 +188,7 @@ def test_asks_in_the_terminal(machine: Machine, tmp_path: Path) -> None:
           for library in ["/tmp/my photos", "/tmp/a:b", "/tmp/100%"]),
         *(pytest.param({}, ("--yes", "--port", port), "not a port number", id=f"refuses_a_wrong_port-{port}")
           for port in ["0", "70000", "http"]),
+        pytest.param({}, ("--yes", "--import", "/srv/inbox"), "unknown option --import", id="has_no_import_folder"),
     ],
 )
 def test_refuses_and_writes_no_unit(
