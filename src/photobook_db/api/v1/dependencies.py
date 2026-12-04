@@ -13,6 +13,7 @@ from photobook_db.services.importer import ImportFailures, ImporterService, Uplo
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.video_probe import VideoProbe
+from photobook_db.services.updates import UpdateCheck
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.storage import StorageService
@@ -58,6 +59,10 @@ def uploads_in_progress(request: Request) -> UploadsInProgress:
 
 def preferences_service(request: Request) -> PreferencesService:
     return request.app.state.preferences
+
+
+def update_check(request: Request) -> UpdateCheck:
+    return request.app.state.updates
 
 
 def video_probe(request: Request) -> VideoProbe:
@@ -147,6 +152,7 @@ PreferencesServiceDependency = Annotated[PreferencesService, Depends(preferences
 PreviewsServiceDependency = Annotated[PreviewsService, Depends(previews_service)]
 RotationServiceDependency = Annotated[RotationService, Depends(rotation_service)]
 VideoProbeDependency = Annotated[VideoProbe, Depends(video_probe)]
+UpdateCheckDependency = Annotated[UpdateCheck, Depends(update_check)]
 SameMachineDependency = Annotated[SameMachine, Depends(same_machine)]
 SearchServiceDependency = Annotated[SearchService, Depends(search_service)]
 StorageServiceDependency = Annotated[StorageService, Depends(storage_service)]

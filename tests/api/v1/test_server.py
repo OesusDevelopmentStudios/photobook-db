@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import contextlib
+import io
+import json
 import sys
+import urllib.request
 from dataclasses import replace
 from pathlib import Path
 
@@ -37,6 +41,7 @@ def test_server_info_is_public_and_names_the_server(client: TestClient) -> None:
         "api_version": 1,
         "setup_required": True,
         "video_support": client.app.state.video_probe.available(),
+        "update": None,  # nothing checked yet
     }
 
 
@@ -74,3 +79,30 @@ def test_refuses_a_client_on_another_computer(client: TestClient, user_headers: 
 
     assert response.status_code == 404
     assert response.json()["code"] == "not_same_machine"
+
+
+def github_answers(monkeypatch: pytest.MonkeyPatch, tag: str) -> None:
+    release = json.dumps({"tag_name": tag, "html_url": f"https://github.com/example/releases/tag/{tag}"}).encode()
+    answer = contextlib.nullcontext(io.BytesIO(release))
+    monkeypatch.setattr(urllib.request, "urlopen", lambda _request, timeout: answer)
+
+
+def test_server_info_names_a_newer_release(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    github_answers(monkeypatch, "v99.0.0")
+
+    client.app.state.updates.check_now()
+
+    assert client.get("/api/v1/server/info").json()["update"] == {
+        "version": "99.0.0", "same_line": False, "url": "https://github.com/example/releases/tag/v99.0.0"
+    }
+
+
+def test_server_info_names_no_release_while_the_check_is_off(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github_answers(monkeypatch, "v99.0.0")
+    client.app.state.updates.check_now()
+
+    client.app.state.settings.set("update_check", False)
+
+    assert client.get("/api/v1/server/info").json()["update"] is None

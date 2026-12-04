@@ -3,6 +3,7 @@
 
 """Shared test fixtures: every test gets its own data folder, never the user's real one."""
 
+import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -14,6 +15,16 @@ from photobook_db.app import create_app
 from photobook_db.config import DEFAULT_HOST, DEFAULT_PORT, Config
 from photobook_db.db import DATABASE_FILE_NAME, Database, open_database
 from photobook_db.services.auth import _passwords
+
+
+@pytest.fixture(autouse=True)
+def no_requests_to_the_internet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The update check asks GitHub; tests give it fake answers instead, and nothing else may go out."""
+
+    def refuse(*_arguments: object, **_options: object) -> None:
+        raise AssertionError("a test tried to reach the internet")
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
 
 
 @pytest.fixture(autouse=True, scope="session")

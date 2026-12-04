@@ -12,6 +12,7 @@ from photobook_db.api.v1.dependencies import (
     CurrentAuthentication,
     VideoProbeDependency,
     SameMachineDependency,
+    UpdateCheckDependency,
 )
 from photobook_db.utils.problems import problem_responses
 
@@ -21,22 +22,41 @@ API_VERSION = 1
 router = APIRouter(prefix="/server", tags=["server"])
 
 
+class UpdateNotice(BaseModel):
+    version: str = Field(description="The newer release", examples=["0.3.1"])
+    same_line: bool = Field(
+        description="Of this server's 0.x line (or major version from 1.0): apps that connect now still can after it"
+    )
+    url: str = Field(description="The release's page")
+
+
 class ServerInfo(BaseModel):
     name: str
     version: str
     api_version: int
     setup_required: bool
     video_support: bool = Field(description="FFmpeg is installed: the server takes videos")
+    update: UpdateNotice | None = Field(
+        description="A newer photobook-db release, from the server's daily check; null if none or the check is off"
+    )
 
 
 @router.get("/info", summary="Server name and versions (public)")
-def server_info(auth: AuthServiceDependency, video_probe: VideoProbeDependency) -> ServerInfo:
+def server_info(
+    auth: AuthServiceDependency, video_probe: VideoProbeDependency, updates: UpdateCheckDependency
+) -> ServerInfo:
+    update = updates.available_update()
+    notice = None
+    if update is not None:
+        notice = UpdateNotice(version=update.version, same_line=update.same_line, url=update.url)
+
     return ServerInfo(
         name=SERVER_NAME,
         version=photobook_db.__version__,
         api_version=API_VERSION,
         setup_required=auth.is_setup_required(),
         video_support=video_probe.available(),
+        update=notice,
     )
 
 

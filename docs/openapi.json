@@ -3086,6 +3086,17 @@
             "type": "boolean",
             "title": "Video Support",
             "description": "FFmpeg is installed: the server takes videos"
+          },
+          "update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateNotice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A newer photobook-db release, from the server's daily check; null if none or the check is off"
           }
         },
         "type": "object",
@@ -3094,7 +3105,8 @@
           "version",
           "api_version",
           "setup_required",
-          "video_support"
+          "video_support",
+          "update"
         ],
         "title": "ServerInfo"
       },
@@ -3293,6 +3305,35 @@
           "media_count"
         ],
         "title": "TagWithCount"
+      },
+      "UpdateNotice": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "description": "The newer release",
+            "examples": [
+              "0.3.1"
+            ]
+          },
+          "same_line": {
+            "type": "boolean",
+            "title": "Same Line",
+            "description": "Of this server's 0.x line (or major version from 1.0): apps that connect now still can after it"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "The release's page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "same_line",
+          "url"
+        ],
+        "title": "UpdateNotice"
       },
       "UserDetails": {
         "properties": {
