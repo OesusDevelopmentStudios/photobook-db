@@ -4,7 +4,7 @@
 import io
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,8 +14,9 @@ from sqlalchemy import select
 from photobook_db.app import create_app
 from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, open_database
-from photobook_db.db.models import FileMove, Media, Namespace
+from photobook_db.db.models import FileMove, ImportFailure, Media, Namespace
 from photobook_db.services.auth import Role
+from photobook_db.utils.time import utc_now
 
 from .helpers import PASSWORD
 
@@ -118,3 +119,23 @@ def _png_bytes() -> bytes:
     buffer = io.BytesIO()
     PillowImage.new("RGB", (8, 8), "teal").save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def test_failed_imports_older_than_30_days_are_forgotten(config: Config) -> None:
+    """At the start, and later every few minutes, with the worker's other housekeeping."""
+    database = open_database(config.data_dir / DATABASE_FILE_NAME)
+    with database.session() as session:
+        for name, days in (("old.jpg", 31), ("new.jpg", 29)):
+            session.add(ImportFailure(
+                file_name=name, code="unsupported_media_type", title="Not a supported image",
+                created_at=utc_now() - timedelta(days=days),
+            ))
+        session.commit()
+    database.close()
+
+    with TestClient(create_app(config)) as client:
+        deadline = time.monotonic() + 10
+        while len(client.app.state.import_failures.list_failures()) > 1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+        assert [failure.file_name for failure in client.app.state.import_failures.list_failures()] == ["new.jpg"]

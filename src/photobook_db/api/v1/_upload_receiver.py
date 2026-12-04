@@ -20,9 +20,18 @@ _MULTIPART_OVERHEAD_BYTES = 64 * 1024  # boundaries and part headers on top of t
 
 
 @dataclass
+class UploadProgress:
+    """What is known of an upload while it arrives, and after it failed."""
+
+    file_name: str = ""  # from the file part's header; "" until it arrives or if it has none
+
+
+@dataclass
 class _UploadState:
     target: Path
     max_file_bytes: int
+    progress: UploadProgress
+    too_large_announced: bool = False
     header_field: bytearray = field(default_factory=bytearray)
     header_value: bytearray = field(default_factory=bytearray)
     content_disposition: bytes = b""
@@ -33,15 +42,19 @@ class _UploadState:
     metadata: bytearray = field(default_factory=bytearray)
 
 
-async def receive_upload(request: Request, target: Path, max_file_bytes: int) -> bytes:
-    """On any error `target` is deleted; raises 413 file_too_large or 422 validation_error."""
+async def receive_upload(request: Request, target: Path, max_file_bytes: int, progress: UploadProgress) -> bytes:
+    """On any error `target` is deleted; raises 413 file_too_large or 422 validation_error. An upload too large by
+    its announced size is refused once its file part begins, so that its name is known, without reading the file."""
     boundary = _boundary(request)
-    _refuse_announced_size(request, max_file_bytes)
-    state = _UploadState(target, max_file_bytes)
+    state = _UploadState(target, max_file_bytes, progress, _announced_too_large(request, max_file_bytes))
     parser = MultipartParser(boundary, _callbacks(state))
+    received = 0
     try:
         async for chunk in request.stream():
             parser.write(chunk)
+            received += len(chunk)
+            if state.too_large_announced and received > METADATA_MAX_BYTES + _MULTIPART_OVERHEAD_BYTES:
+                raise file_too_large(max_file_bytes)  # no file part after the metadata, where clients put it
 
         parser.finalize()
         _check_both_parts_arrived(state)
@@ -62,11 +75,10 @@ def _boundary(request: Request) -> bytes:
     return options[b"boundary"]
 
 
-def _refuse_announced_size(request: Request, max_file_bytes: int) -> None:
+def _announced_too_large(request: Request, max_file_bytes: int) -> bool:
     content_length = request.headers.get("content-length", "")
     largest_acceptable = max_file_bytes + METADATA_MAX_BYTES + _MULTIPART_OVERHEAD_BYTES
-    if content_length.isdigit() and int(content_length) > largest_acceptable:
-        raise file_too_large(max_file_bytes)
+    return content_length.isdigit() and int(content_length) > largest_acceptable
 
 
 def _callbacks(state: _UploadState) -> dict[str, object]:
@@ -95,6 +107,10 @@ def _callbacks(state: _UploadState) -> dict[str, object]:
         state.seen_parts.add(part_name)
         state.current_part = part_name
         if part_name == FILE_PART:
+            state.progress.file_name = options.get(b"filename", b"").decode("utf-8", errors="replace")
+            if state.too_large_announced:
+                raise file_too_large(state.max_file_bytes)
+
             state.file = state.target.open("wb")
 
     def on_part_data(data: bytes, start: int, end: int) -> None:

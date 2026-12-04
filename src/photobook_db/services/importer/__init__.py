@@ -7,6 +7,7 @@ from photobook_db.services.importer._inspection import (
     file_sha256,
     inspect_image,
 )
+from photobook_db.services.importer._failures import FAILURE_LIFETIME, ImportFailureInfo, ImportFailures
 from photobook_db.services.importer._meta_tags import image_meta_tags, video_meta_tags
 from photobook_db.services.importer._service import (
     DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
@@ -22,10 +23,13 @@ from photobook_db.services.importer._service import (
 
 __all__ = [
     "DEFAULT_MAX_IMAGE_UPLOAD_BYTES",
+    "FAILURE_LIFETIME",
     "DEFAULT_MAX_VIDEO_UPLOAD_BYTES",
     "IMAGE_UPLOAD_LIMIT_RANGE",
     "VIDEO_UPLOAD_LIMIT_RANGE",
     "FileType",
+    "ImportFailureInfo",
+    "ImportFailures",
     "ImporterService",
     "MediaFacts",
     "UploadMetadata",

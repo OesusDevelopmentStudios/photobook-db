@@ -159,6 +159,20 @@ class Deletion(Base):
     media_count: Mapped[int]  # of its media still deleted
 
 
+class ImportFailure(Base):
+    """An upload the server refused for the file itself, kept a while as a warning for the admins."""
+
+    __tablename__ = "import_failure"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"))  # None: user removed
+    file_name: Mapped[str]  # "" if the upload never said
+    code: Mapped[str]
+    title: Mapped[str]
+    detail: Mapped[str | None]
+    created_at: Mapped[datetime]
+
+
 class ApiToken(Base):
     """Only the token's SHA-256 is stored, so the database leaks no usable token."""
 

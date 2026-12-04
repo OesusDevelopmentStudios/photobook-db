@@ -14,7 +14,6 @@ from httpx2 import Response
 from PIL import Image
 from sqlalchemy import update
 
-from photobook_db.api.v1 import _upload_receiver
 from photobook_db.config import Config
 from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.access import Restrictions
@@ -175,32 +174,19 @@ def test_body_must_be_multipart(client: TestClient, user_headers: dict[str, str]
 
 
 @pytest.mark.parametrize(
-    ("image_size", "parsing_started"),
-    [((300, 200), True), ((1000, 800), False)],
-    ids=["found while receiving", "refused by its announced size"],
+    "image_size", [(300, 200), (1000, 800)], ids=["found while receiving", "refused by its announced size"]
 )
 def test_too_large_upload_is_refused(
-    client: TestClient,
-    user_headers: dict[str, str],
-    config: Config,
-    monkeypatch: pytest.MonkeyPatch,
-    image_size: tuple[int, int],
-    parsing_started: bool,
+    client: TestClient, user_headers: dict[str, str], config: Config, image_size: tuple[int, int]
 ) -> None:
+    """How much is read of an upload refused by its announced size: test_upload_receiver.py."""
     client.app.state.settings.set("max_image_upload_bytes", 1000)
     client.app.state.settings.set("max_video_upload_bytes", 1000)
-    content = noise_jpeg_bytes(image_size)
-    parsers_created = []
-    real_parser = _upload_receiver.MultipartParser
-    monkeypatch.setattr(
-        _upload_receiver, "MultipartParser", lambda *arguments: parsers_created.append(1) or real_parser(*arguments)
-    )
 
-    response = upload(client, user_headers, content)
+    response = upload(client, user_headers, noise_jpeg_bytes(image_size))
 
     assert response.status_code == 413
     assert (response.json()["code"], response.json()["limit_bytes"]) == ("file_too_large", 1000)
-    assert bool(parsers_created) is parsing_started
     assert incoming_files(config) == []
 
 

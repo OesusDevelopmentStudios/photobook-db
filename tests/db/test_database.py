@@ -509,3 +509,26 @@ def test_folder_import_jobs_go_and_the_others_stay(database_path: Path) -> None:
     migrate(database_path, ALBUM_ORDER, downgrade=True)
 
     assert rows(database_path, JOB_KINDS) == [(2, "relayout", "done")]
+
+
+IMPORT_FAILURES = "0007_import_failures"
+
+
+def test_import_failures_come_and_go(database_path: Path) -> None:
+    migrate(database_path, NO_FOLDER_IMPORTS)
+
+    migrate(database_path, IMPORT_FAILURES)
+
+    execute(
+        database_path,
+        "INSERT INTO user (id, username, password_hash, role, created_at, may_delete_media) "
+        "VALUES (5, 'sample_user', 'x', 'user', '2024-05-01 09:00:00', 0)",
+        "INSERT INTO import_failure (user_id, file_name, code, title, detail, created_at) "
+        "VALUES (5, 'notes.jpg', 'unsupported_media_type', 'Not a supported image', NULL, '2026-12-04 10:00:00')",
+    )
+    assert rows(database_path, "SELECT user_id, file_name FROM import_failure") == [(5, "notes.jpg")]
+
+    migrate(database_path, NO_FOLDER_IMPORTS, downgrade=True)
+
+    assert rows(database_path, "SELECT name FROM sqlite_master WHERE name = 'import_failure'") == []
+    assert rows(database_path, "SELECT id, username FROM user") == [(5, "sample_user")]

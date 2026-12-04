@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.auth import AuthService, Authentication, Role, StreamService, not_authenticated
 from photobook_db.services.media import MediaService, RotationService
-from photobook_db.services.importer import ImporterService
+from photobook_db.services.importer import ImportFailures, ImporterService
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.video_probe import VideoProbe
@@ -46,6 +46,10 @@ def tag_admin(request: Request) -> TagAdmin:
 
 def importer_service(request: Request) -> ImporterService:
     return request.app.state.importer
+
+
+def import_failures(request: Request) -> ImportFailures:
+    return request.app.state.import_failures
 
 
 def preferences_service(request: Request) -> PreferencesService:
@@ -133,6 +137,7 @@ AuthServiceDependency = Annotated[AuthService, Depends(auth_service)]
 TagsServiceDependency = Annotated[TagsService, Depends(tags_service)]
 MediaServiceDependency = Annotated[MediaService, Depends(media_service)]
 ImporterServiceDependency = Annotated[ImporterService, Depends(importer_service)]
+ImportFailuresDependency = Annotated[ImportFailures, Depends(import_failures)]
 PreferencesServiceDependency = Annotated[PreferencesService, Depends(preferences_service)]
 PreviewsServiceDependency = Annotated[PreviewsService, Depends(previews_service)]
 RotationServiceDependency = Annotated[RotationService, Depends(rotation_service)]
