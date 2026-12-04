@@ -14,9 +14,10 @@
     <dt>Path template</dt><dd><code>{{ settings.path_template }}</code></dd>
 </dl>
 
+<hr class="separator"/>
+
 <h2>Running</h2>
-<p class="hint">Long tasks, such as moving files to a new path template, run one at a time, in the background. Uploads
-show while the server receives and stores them.
+<p class="hint">
 {% if refresh_seconds %}This page reloads every {{ refresh_seconds }} seconds meanwhile.{% endif %}</p>
 {% if running_jobs %}
 <table>
@@ -87,6 +88,8 @@ show while the server receives and stores them.
     {% endfor %}
 </table>
 {% endif %}
+
+<hr class="separator"/>
 
 <div class="toolbar">
     <h2>Finished jobs</h2>

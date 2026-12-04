@@ -91,6 +91,9 @@ nav.menu-bar a.brand { justify-self: start; }
     .tabs { grid-row: 2; grid-column: 1 / -1; min-height: 2.9rem; }
 }
 
+/* --- Common elements */
+hr.separator {border-top: 3px sold var(--accent-text);}
+
 /* --- Forms */
 
 label { display: block; margin-top: 1rem; }
@@ -135,6 +138,7 @@ a.button.back {
     display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 1rem 0.45rem 0.75rem;
 }
 .title-row { display: flex; align-items: center; gap: 1.2rem; }
+
 /* With room beside the page, the back button moves out into the left margin and the heading lines up with the
    content below it. */
 @media (min-width: 84rem) {
