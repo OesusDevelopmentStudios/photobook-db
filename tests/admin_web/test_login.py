@@ -30,7 +30,7 @@ def admin(client: TestClient) -> None:
     "page",
     [
         "/admin",
-        "/admin/import",
+        "/admin/jobs/1",
         "/admin/namespaces",
         "/admin/namespaces/general/tags/summer/delete",
         "/admin/settings",

@@ -11,12 +11,12 @@
         ("/admin/users", "User Management"),
         ("/admin/namespaces", "Namespaces"),
         ("/admin/recovery", "Recovery"),
-        ("/admin/import", "Import"),
     ] %}
     <div class="tabs">
         {% for path, name in tabs %}
-        {# A section's own pages count too, e.g. /admin/users/3 for Users; the overview has none. #}
-        {% set current = request.url.path == path or (path != "/admin" and request.url.path.startswith(path + "/")) %}
+        {# A section's own pages count too, e.g. /admin/users/3 for Users; the overview's are the jobs' pages. #}
+        {% set own_pages = "/admin/jobs/" if path == "/admin" else path + "/" %}
+        {% set current = request.url.path == path or request.url.path.startswith(own_pages) %}
         <a href="{{ path }}"{% if current %} aria-current="page"{% endif %}>{{ name }}</a>
         {% endfor %}
     </div>

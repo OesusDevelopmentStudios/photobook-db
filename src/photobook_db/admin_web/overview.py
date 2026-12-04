@@ -7,18 +7,26 @@ from fastapi.responses import HTMLResponse
 import photobook_db
 from photobook_db.admin_web._session import AdminPage
 from photobook_db.admin_web._templates import templates
+from photobook_db.admin_web.jobs import REFRESH_SECONDS, UNFINISHED, usernames
+from photobook_db.services.jobs import SUCCESSFUL_JOB_LIFETIME
 
-RECENT_JOBS = 5
 
-
-def overview(request: Request, session: AdminPage) -> HTMLResponse:
+def overview(request: Request, session: AdminPage, removed: int | None = None) -> HTMLResponse:
+    """Reloads itself while a job is unfinished, as a job's page does."""
     state = request.app.state
+    jobs = state.jobs.list_jobs()
+    running = [job for job in jobs if job.status in UNFINISHED]
     context = {
         "session": session,
         "version": photobook_db.__version__,
         "media_count": state.media.media_count(),
         "user_count": len(state.auth.list_users()),
         "settings": state.server_settings.current(),
-        "recent_jobs": state.jobs.list_jobs()[:RECENT_JOBS],
+        "running_jobs": running,
+        "finished_jobs": [job for job in jobs if job.status not in UNFINISHED],
+        "usernames": usernames(request),
+        "refresh_seconds": REFRESH_SECONDS if running else None,
+        "lifetime_hours": int(SUCCESSFUL_JOB_LIFETIME.total_seconds() // 3600),
+        "removed": removed,
     }
     return templates.TemplateResponse(request, "overview.html", context)

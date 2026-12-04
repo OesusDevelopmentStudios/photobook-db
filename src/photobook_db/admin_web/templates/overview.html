@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_jobs.html" import job_title, job_status, job_progress %}
+{% from "_jobs.html" import job_title, job_status, job_progress, time %}
+{% block head %}{% if refresh_seconds %}<meta http-equiv="refresh" content="{{ refresh_seconds }}">{% endif %}{% endblock %}
 {% block title %}Overview{% endblock %}
 {% block heading %}Overview{% endblock %}
 {% block content %}
@@ -13,21 +14,61 @@
     <dt>Path template</dt><dd><code>{{ settings.path_template }}</code></dd>
 </dl>
 
-<h2>Latest jobs</h2>
-{% if recent_jobs %}
+<h2>Running</h2>
+<p class="hint">Long tasks, such as moving files to a new path template, run one at a time, in the background.
+{% if refresh_seconds %}This page reloads every {{ refresh_seconds }} seconds while one is unfinished.{% endif %}</p>
+{% if running_jobs %}
 <table>
-    <tr><th>Job</th><th>What</th><th>Status</th><th>Progress</th></tr>
-    {% for job in recent_jobs %}
+    <tr><th>Job</th><th>What</th><th>Status</th><th>Progress</th><th>Started</th><th>By</th></tr>
+    {% for job in running_jobs %}
     <tr>
-        <td><a href="/admin/import/{{ job.id }}">{{ job.id }}</a></td>
+        <td><a href="/admin/jobs/{{ job.id }}">{{ job.id }}</a></td>
         <td>{{ job_title(job) }}</td>
         <td>{{ job_status(job) }}</td>
         <td>{{ job_progress(job) }}</td>
+        <td>{{ time(job.created_at) }}</td>
+        <td>{{ usernames.get(job.created_by, "–") }}</td>
     </tr>
     {% endfor %}
 </table>
-<p><a href="/admin/import">All jobs</a></p>
 {% else %}
-<p class="hint">No jobs yet.</p>
+<p class="hint">Nothing is running.</p>
 {% endif %}
+
+<div class="toolbar">
+    <h2>Finished jobs</h2>
+    <div class="toolbar-actions">
+        {% if finished_jobs %}
+        <form method="post" action="/admin/jobs/remove-finished">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <button type="submit" class="secondary">Remove Finished Jobs</button>
+        </form>
+        {% else %}
+        <span class="disabled-reason" title="There are no finished jobs.">
+            <button type="button" disabled>Remove Finished Jobs</button>
+        </span>
+        {% endif %}
+    </div>
+</div>
+{% if removed is not none %}
+<p class="success" role="status">{{ removed }} finished job{% if removed != 1 %}s{% endif %} removed.</p>
+{% endif %}
+{% if finished_jobs %}
+<table>
+    <tr><th>Job</th><th>What</th><th>Status</th><th>Started</th><th>Finished</th><th>By</th></tr>
+    {% for job in finished_jobs %}
+    <tr>
+        <td><a href="/admin/jobs/{{ job.id }}">{{ job.id }}</a></td>
+        <td>{{ job_title(job) }}</td>
+        <td>{{ job_status(job) }}</td>
+        <td>{{ time(job.created_at) }}</td>
+        <td>{{ time(job.finished_at) }}</td>
+        <td>{{ usernames.get(job.created_by, "–") }}</td>
+    </tr>
+    {% endfor %}
+</table>
+{% else %}
+<p class="hint">No finished jobs.</p>
+{% endif %}
+<p class="hint">Successful jobs are removed {{ lifetime_hours }} hours after they finish.</p>
 {% endblock %}

@@ -24,12 +24,12 @@
 {% elif notes.renamed %}
 <p class="success" role="status">The photos and videos now have <code>{{ notes.renamed }}</code> instead of the old tag.
 {% if notes.relayout_job is not none %}
-<a href="/admin/import/{{ notes.relayout_job }}">Job {{ notes.relayout_job }}</a> moves the affected files to their
+<a href="/admin/jobs/{{ notes.relayout_job }}">Job {{ notes.relayout_job }}</a> moves the affected files to their
 new folders.{% endif %}</p>
 {% elif notes.deleted %}
 <p class="success" role="status">The {{ kind }} has been deleted.
 {% if notes.relayout_job is not none %}
-<a href="/admin/import/{{ notes.relayout_job }}">Job {{ notes.relayout_job }}</a> moves the affected files to their
+<a href="/admin/jobs/{{ notes.relayout_job }}">Job {{ notes.relayout_job }}</a> moves the affected files to their
 new folders.{% endif %}</p>
 {% endif %}
 

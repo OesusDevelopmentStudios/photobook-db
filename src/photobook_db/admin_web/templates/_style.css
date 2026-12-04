@@ -148,6 +148,9 @@ a.button.back {
 .toolbar button, .toolbar a.button { margin-top: 0; }
 .toolbar a.button { margin-left: auto; }
 .toolbar-actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+/* A heading with its buttons on the same line: the bar takes the heading's spacing. */
+.toolbar:has(> h2) { margin: 2rem 0 0.5rem; }
+.toolbar > h2 { margin: 0; }
 .toolbar-actions form { flex: none; }
 .toolbar-actions button, .toolbar-actions a.button { margin: 0; }
 
