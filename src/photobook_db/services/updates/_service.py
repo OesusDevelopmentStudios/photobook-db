@@ -46,13 +46,17 @@ class UpdateCheck:
         fetch: Callable[[], Release] = fetch_latest_release,
     ) -> None:
         self._settings = settings
-        self._current_version = current_version
+        self.current_version = current_version
         self._fetch = fetch
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def enabled(self) -> bool:
         return self._settings.get(UPDATE_CHECK_SETTING) is not False
+
+    def set_enabled(self, enabled: bool) -> None:
+        """Turned on again, the thread checks within the hour if the last check is a day old."""
+        self._settings.set(UPDATE_CHECK_SETTING, enabled)
 
     def last_check(self) -> LastCheck | None:
         stored = self._settings.get(LAST_CHECK_SETTING)
@@ -73,7 +77,7 @@ class UpdateCheck:
             return None
 
         latest = parse_version(last.latest_version)
-        current = parse_version(self._current_version)
+        current = parse_version(self.current_version)
         if latest is None or current is None or latest <= current:
             return None
 

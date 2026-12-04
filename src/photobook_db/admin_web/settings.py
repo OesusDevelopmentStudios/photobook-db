@@ -20,7 +20,7 @@ from photobook_db.utils.problems import Problem
 router = APIRouter(prefix="/settings")
 
 MIB = 1024 * 1024
-SECTIONS = {"general": "General", "uploads": "Uploads", "library": "Library"}  # in the sidebar's order
+SECTIONS = {"general": "General", "uploads": "Uploads", "library": "Library", "updates": "Updates"}  # sidebar order
 
 
 @dataclass(frozen=True)
@@ -102,6 +102,14 @@ def save_path_template(request: Request, session: AdminForm, path_template: Anno
     return RedirectResponse(target, status_code=303)
 
 
+@router.post("/updates")
+def save_update_check(
+    request: Request, _session: AdminForm, update_check: Annotated[bool, Form()] = False  # unticked: not sent
+) -> RedirectResponse:
+    request.app.state.updates.set_enabled(update_check)
+    return RedirectResponse("/admin/settings?section=updates&saved=true", status_code=303)
+
+
 def _changed_limit(entered_mib: int, stored_bytes: int) -> int | None:
     """The form shows whole MiB, so an untouched field keeps a limit the API set in bytes."""
     return None if entered_mib == stored_bytes // MIB else entered_mib * MIB
@@ -150,5 +158,8 @@ def _page(
         "video_upload_limit_mib": (VIDEO_UPLOAD_LIMIT_RANGE[0] // MIB, VIDEO_UPLOAD_LIMIT_RANGE[1] // MIB),
         "plasma_accent_colors": PLASMA_ACCENT_COLORS,
         "is_custom_accent": settings.web_accent_color not in dict(PLASMA_ACCENT_COLORS).values(),
+        "update_check": request.app.state.updates.enabled(),
+        "last_update_check": request.app.state.updates.last_check(),
+        "server_version": request.app.state.updates.current_version,
     }
     return templates.TemplateResponse(request, "settings.html", context, status_code=status_code)

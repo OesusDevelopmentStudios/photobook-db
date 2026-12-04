@@ -20,17 +20,25 @@
         <a href="{{ path }}"{% if current %} aria-current="page"{% endif %}>{{ name }}</a>
         {% endfor %}
     </div>
-    {# A <details> opens and closes the menu without JavaScript. #}
     {% set on_settings = request.url.path == "/admin/settings" or request.url.path.startswith("/admin/settings/") %}
-    <details class="user-menu">
-        <summary{% if on_settings %} class="current"{% endif %}>{{ session.user.username }}</summary>
-        <div class="menu">
-            <a href="/admin/settings"{% if on_settings %} aria-current="page"{% endif %}>Settings</a>
-            <form method="post" action="/admin/logout">
-                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-                <button type="submit">Log out</button>
-            </form>
-        </div>
-    </details>
+    <div class="bar-end">
+        {% if available_update is not none %}
+        <a class="update-notice" href="/admin/settings?section=updates#last-update-check"
+           title="photobook-db {{ available_update.version }} is available">
+            <span><span class="long">photobook-db </span>{{ available_update.version }} is available</span>
+        </a>
+        {% endif %}
+        {# A <details> opens and closes the menu without JavaScript. #}
+        <details class="user-menu">
+            <summary{% if on_settings %} class="current"{% endif %}>{{ session.user.username }}</summary>
+            <div class="menu">
+                <a href="/admin/settings"{% if on_settings %} aria-current="page"{% endif %}>Settings</a>
+                <form method="post" action="/admin/logout">
+                    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                    <button type="submit">Log out</button>
+                </form>
+            </div>
+        </details>
+    </div>
 </nav>
 {% endblock %}

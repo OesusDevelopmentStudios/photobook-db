@@ -39,6 +39,7 @@ FORMS = {
     "general": 'action="/admin/settings/accent"',
     "uploads": 'action="/admin/settings/uploads"',
     "library": 'action="/admin/settings/library"',
+    "updates": 'action="/admin/settings/updates"',
 }
 
 
@@ -46,7 +47,7 @@ FORMS = {
 def test_each_section_shows_its_own_form(admin_browser: TestClient, section: str) -> None:
     page = admin_browser.get(f"/admin/settings?section={section}").text
 
-    names = {"general": "General", "uploads": "Uploads", "library": "Library"}
+    names = {"general": "General", "uploads": "Uploads", "library": "Library", "updates": "Updates"}
     assert sidebar(page) == [(name, key == section) for key, name in names.items()]
     assert f"<h2>{names[section]}</h2>" in page
     assert [key for key, form in FORMS.items() if form in page] == [section]

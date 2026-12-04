@@ -13,6 +13,8 @@
     ("library", "path-template", "Path template", "folders layout structure placeholders year month relayout move"),
     ("library", "library-folder", "Library folder", "location directory path storage photobook_library_dir"),
     ("library", "rating-values", "Rating values", "ratings public private namespace tags"),
+    ("updates", "update-check", "Check for new versions", "update upgrade release github new version notice"),
+    ("updates", "last-update-check", "Last check", "update latest release version newer when github"),
 ] %}
 {% block content %}
 <div class="settings-layout">
@@ -119,6 +121,49 @@
         </div>
         <p class="hint setting" id="rating-values">Rating values are added, renamed and removed on the
             <a href="/admin/namespaces/rating/tags">rating</a> namespace's page.</p>
+
+        {% elif section == "updates" %}
+        <form method="post" action="/admin/settings/updates">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <div class="setting" id="update-check">
+                <label>
+                    <input type="checkbox" name="update_check" value="true"{% if update_check %} checked{% endif %}>
+                    Check for new photobook-db versions
+                </label>
+                <span class="hint">Once a day the server asks GitHub for photobook-db's latest release, sending only
+                    its own version. A newer one is shown at the top of these pages and to the app's users.</span>
+            </div>
+            <button type="submit">Save</button>
+        </form>
+        <div class="setting" id="last-update-check">
+            <dl>
+                <dt>This server</dt><dd>{{ server_version }}</dd>
+                <dt>Last check</dt>
+                <dd>
+                    {% if last_update_check is none %}
+                    {% if update_check %}Not yet: the first is a minute after the server starts.{% else %}None.{% endif %}
+                    {% else %}
+                    {{ last_update_check.checked_at.strftime("%Y-%m-%d %H:%M") }} UTC
+                    {% if last_update_check.error %}
+                    <span class="hint">· failed: {{ last_update_check.error }} It is tried again a day later.</span>
+                    {% endif %}
+                    {% endif %}
+                </dd>
+                {% if last_update_check is not none and last_update_check.latest_version %}
+                <dt>Latest release</dt>
+                <dd>
+                    <a href="{{ last_update_check.url }}">{{ last_update_check.latest_version }}</a>
+                    {% if available_update is not none %}
+                    <span class="hint">· newer than this server.
+                        {% if not available_update.same_line %}It starts a new 0.x line: the app's users need its
+                        new version too before they can connect again.{% endif %}</span>
+                    {% elif update_check %}
+                    <span class="hint">· this server is up to date.</span>
+                    {% endif %}
+                </dd>
+                {% endif %}
+            </dl>
+        </div>
         {% endif %}
     </div>
 </div>

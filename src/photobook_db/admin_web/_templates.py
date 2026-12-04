@@ -11,9 +11,14 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from photobook_db.admin_web._theme import readable_text_on
 
 
-def _accent(request: Request) -> dict[str, Any]:
+def _every_page(request: Request) -> dict[str, Any]:
+    """The accent colour, and a newer photobook-db for the notice in the top bar."""
     accent_color = request.app.state.server_settings.web_accent_color()
-    return {"accent_color": accent_color, "accent_text_color": readable_text_on(accent_color)}
+    return {
+        "accent_color": accent_color,
+        "accent_text_color": readable_text_on(accent_color),
+        "available_update": request.app.state.updates.available_update(),
+    }
 
 
 _environment = Environment(
@@ -21,4 +26,4 @@ _environment = Environment(
     autoescape=True,  # every value inserted is escaped, so user input cannot inject markup
     undefined=StrictUndefined,  # a misspelled or renamed variable fails the page instead of showing nothing
 )
-templates = Jinja2Templates(env=_environment, context_processors=[_accent])
+templates = Jinja2Templates(env=_environment, context_processors=[_every_page])
