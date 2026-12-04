@@ -64,11 +64,8 @@ template.
 </form>
 
 <h2>Folders</h2>
-<p class="hint">Set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code> and
-<code>PHOTOBOOK_IMPORT_DIR</code>), so they cannot be changed here.</p>
+<p class="hint">Set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>), so it cannot be changed here.</p>
 <dl>
     <dt>Library folder</dt><dd><code>{{ library_dir }}</code></dd>
-    <dt>Import folder</dt>
-    <dd>{% if import_dir %}<code>{{ import_dir }}</code>{% else %}not set: folder imports are off{% endif %}</dd>
 </dl>
 {% endblock %}

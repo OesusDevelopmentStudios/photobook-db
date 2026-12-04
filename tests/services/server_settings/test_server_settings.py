@@ -27,7 +27,6 @@ DEFAULTS = ServerSettingsInfo(
     max_video_upload_bytes=DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
     web_accent_color="#3daee9",
     library_dir=Path("/srv/library"),
-    import_dir=Path("/srv/import"),
 )
 
 
@@ -42,7 +41,7 @@ def server_settings(database: Database, tmp_path: Path) -> ServerSettings:
         images, tags, storage, PreviewsService(tmp_path / "thumbnails", VideoProbe()), settings, VideoProbe()
     )
     relayout = Relayout(JobsService(database), images)
-    return ServerSettings(storage, importer, relayout, settings, Path("/srv/import"))
+    return ServerSettings(storage, importer, relayout, settings)
 
 
 def test_shows_the_defaults(server_settings: ServerSettings) -> None:

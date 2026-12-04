@@ -21,7 +21,7 @@ from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.server_settings import ServerSettings
 from photobook_db.services.media import MediaService, RotationService
-from photobook_db.services.jobs import FolderImport, JobKind, JobsService, MetaTagging, Purge, Relayout
+from photobook_db.services.jobs import JobKind, JobsService, MetaTagging, Purge, Relayout
 from photobook_db.services.importer import ImporterService
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.settings import SettingsService
@@ -78,8 +78,6 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
             app.state.media, app.state.tags, app.state.storage, app.state.previews, settings, app.state.video_probe
         )
         app.state.jobs = JobsService(database)
-        app.state.folder_import = FolderImport(app.state.jobs, app.state.importer, app.state.tags, config.import_dir)
-        app.state.jobs.register(JobKind.FOLDER_IMPORT, app.state.folder_import.run)
         relayout = Relayout(app.state.jobs, app.state.media)
         app.state.jobs.register(JobKind.RELAYOUT, relayout.run)
         meta_tagging = MetaTagging(app.state.jobs, app.state.media, app.state.storage, app.state.importer)
@@ -87,9 +85,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         purge = Purge(app.state.jobs, app.state.media, app.state.storage, app.state.previews)
         app.state.jobs.register(JobKind.PURGE_DELETIONS, purge.run)
         app.state.jobs.add_housekeeping(purge.start_if_needed)  # also right after the start
-        app.state.server_settings = ServerSettings(
-            app.state.storage, app.state.importer, relayout, settings, config.import_dir
-        )
+        app.state.server_settings = ServerSettings(app.state.storage, app.state.importer, relayout, settings)
         app.state.tag_admin = TagAdmin(
             app.state.tags, app.state.media, app.state.access, app.state.preferences, app.state.storage, relayout
         )

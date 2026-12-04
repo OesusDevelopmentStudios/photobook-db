@@ -120,7 +120,6 @@ def _page(
         "saved": saved,
         "relayout_job": relayout_job,
         "library_dir": settings.library_dir,
-        "import_dir": settings.import_dir,
         "image_upload_limit_mib": (IMAGE_UPLOAD_LIMIT_RANGE[0] // MIB, IMAGE_UPLOAD_LIMIT_RANGE[1] // MIB),
         "video_upload_limit_mib": (VIDEO_UPLOAD_LIMIT_RANGE[0] // MIB, VIDEO_UPLOAD_LIMIT_RANGE[1] // MIB),
         "accent_error": accent_error,

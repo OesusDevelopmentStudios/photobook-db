@@ -82,14 +82,14 @@ def test_submit_says_queued_even_if_the_worker_is_quicker(
 
 def test_expected_error_is_kept_as_text(jobs: JobsService) -> None:
     def refuse(context: JobContext) -> dict[str, Any]:
-        raise Problem(422, "validation_error", "Folder not found", "The import folder has no 'trip'.")
+        raise Problem(422, "validation_error", "Invalid path template", "The template has no {year}.")
 
     jobs.register(TEST_KIND, refuse)
     jobs.start()
 
     finished = wait_for_job(jobs, jobs.submit(TEST_KIND, {}, None).id)
 
-    assert (finished.status, finished.error) == (JobStatus.FAILED, "Folder not found. The import folder has no 'trip'.")
+    assert (finished.status, finished.error) == (JobStatus.FAILED, "Invalid path template. The template has no {year}.")
 
 
 def test_unexpected_error_gives_a_trace_id_in_the_log(
@@ -112,7 +112,7 @@ def test_unexpected_error_gives_a_trace_id_in_the_log(
 def test_job_without_handler_fails(jobs: JobsService) -> None:
     jobs.start()
 
-    finished = wait_for_job(jobs, jobs.submit(JobKind.FOLDER_IMPORT, {}, None).id)
+    finished = wait_for_job(jobs, jobs.submit(JobKind.RELAYOUT, {}, None).id)
 
     assert finished.status == JobStatus.FAILED
     assert "No handler" in finished.error

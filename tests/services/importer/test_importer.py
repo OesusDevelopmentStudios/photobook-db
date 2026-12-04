@@ -238,34 +238,6 @@ def test_removes_the_stored_file_when_recording_fails(library: Library, monkeypa
     assert [path.name for path in library.library_dir.iterdir()] == [".incoming"]  # empty folders removed too
 
 
-def test_copy_leaves_the_source_alone(library: Library, tmp_path: Path) -> None:
-    source = tmp_path / "beach.jpg"
-    library.incoming_image().rename(source)
-    source_bytes = source.read_bytes()
-
-    record = library.importer.import_copy(source, UploadMetadata("beach.jpg"), None, NO_RESTRICTIONS)
-
-    assert source.read_bytes() == source_bytes
-    assert (library.library_dir / record.storage_path).read_bytes() == source_bytes
-    assert list((library.library_dir / ".incoming").iterdir()) == []
-
-
-def test_copy_of_a_duplicate_is_refused_before_copying(
-    library: Library, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    first = library.import_media(library.incoming_image(), UploadMetadata("a.jpg"), user_id=None)
-    source = tmp_path / "again.jpg"
-    library.incoming_image().rename(source)
-    monkeypatch.setattr(library.importer, "new_incoming_path", lambda: pytest.fail("copied a duplicate"))
-
-    problem = raised_problem(
-        lambda: library.importer.import_copy(source, UploadMetadata("b.jpg"), None, NO_RESTRICTIONS)
-    )
-
-    assert (problem.code, problem.extra["existing_media_id"]) == ("duplicate_media", first.id)
-    assert source.exists()
-
-
 def test_refuses_an_image_over_the_image_limit(library: Library) -> None:
     incoming = library.incoming_image()
     limit = incoming.stat().st_size - 1
@@ -283,54 +255,6 @@ def test_takes_an_image_of_exactly_the_limit(library: Library) -> None:
     library.settings.set("max_image_upload_bytes", incoming.stat().st_size)
 
     library.import_media(incoming, UploadMetadata("a.jpg"), None)
-
-
-def test_copy_over_both_limits_is_refused_before_reading_it(
-    library: Library, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    source = tmp_path / "large.jpg"
-    library.incoming_image().rename(source)
-    library.settings.set("max_image_upload_bytes", 100)
-    library.settings.set("max_video_upload_bytes", 200)
-    monkeypatch.setattr(
-        "photobook_db.services.importer._service.file_sha256", lambda _path: pytest.fail("hashed a file too large")
-    )
-    monkeypatch.setattr(library.importer, "new_incoming_path", lambda: pytest.fail("copied a file too large"))
-
-    problem = raised_problem(
-        lambda: library.importer.import_copy(source, UploadMetadata("a.jpg"), None, NO_RESTRICTIONS)
-    )
-
-    assert (problem.code, problem.extra["limit_bytes"]) == ("file_too_large", 200)
-    assert source.exists()
-    library.assert_nothing_stored()
-
-
-def test_copy_over_its_kinds_limit_is_refused(library: Library, tmp_path: Path) -> None:
-    source = tmp_path / "large.jpg"
-    library.incoming_image().rename(source)
-    library.settings.set("max_image_upload_bytes", 100)
-
-    problem = raised_problem(
-        lambda: library.importer.import_copy(source, UploadMetadata("a.jpg"), None, NO_RESTRICTIONS)
-    )
-
-    assert (problem.code, problem.extra["limit_bytes"]) == ("file_too_large", 100)
-    assert source.exists()
-    library.assert_nothing_stored()
-
-
-def test_copy_of_a_file_that_is_not_an_image_is_refused(library: Library, tmp_path: Path) -> None:
-    source = tmp_path / "notes.txt"
-    source.write_text("not an image")
-
-    problem = raised_problem(
-        lambda: library.importer.import_copy(source, UploadMetadata("notes.txt"), None, NO_RESTRICTIONS)
-    )
-
-    assert problem.code == "unsupported_media_type"
-    assert source.exists()
-    library.assert_nothing_stored()
 
 
 def test_upload_limits_have_defaults_and_can_be_changed(library: Library) -> None:

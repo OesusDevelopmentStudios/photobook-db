@@ -28,7 +28,6 @@ _logger = logging.getLogger(__name__)
 
 
 class JobKind(StrEnum):
-    FOLDER_IMPORT = "folder_import"
     RELAYOUT = "relayout"
     META_TAGS = "meta_tags"
     PURGE_DELETIONS = "purge_deletions"

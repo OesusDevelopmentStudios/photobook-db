@@ -11,6 +11,10 @@ DEFAULT_HOST = "127.0.0.1"  # only this computer; the container image sets 0.0.0
 DEFAULT_PORT = 8737
 DEFAULT_TRUSTED_PROXIES = ("127.0.0.1",)
 DEFAULT_HOST_MACHINE_ID_FILE = Path("/etc/machine-id")
+# Settings of earlier versions that do nothing now, with what the server says when one is still set.
+RETIRED_VARIABLES = {
+    "PHOTOBOOK_IMPORT_DIR": "photobook-db no longer imports from a folder; upload photos and videos with the app",
+}
 
 
 class ConfigError(Exception):
@@ -23,12 +27,12 @@ class Config:
     port: int
     data_dir: Path
     library_dir: Path
-    import_dir: Path | None = None
     # Proxies whose X-Forwarded-For and X-Forwarded-Proto are believed; "*" trusts every address.
     trusted_proxies: tuple[str, ...] = DEFAULT_TRUSTED_PROXIES
     # In a container, the host's machine ID and library folder differ from the container's own.
     host_machine_id_file: Path = DEFAULT_HOST_MACHINE_ID_FILE
     host_library_dir: Path | None = None  # None: library_dir
+    warnings: tuple[str, ...] = ()  # logged when the server starts
 
 
 def config_from_environment(environment: Mapping[str, str] = os.environ) -> Config:
@@ -37,10 +41,13 @@ def config_from_environment(environment: Mapping[str, str] = os.environ) -> Conf
         port=_parse_port(environment.get("PHOTOBOOK_PORT", str(DEFAULT_PORT))),
         data_dir=_data_dir(environment),
         library_dir=_library_dir(environment),
-        import_dir=_import_dir(environment),
         trusted_proxies=_trusted_proxies(environment.get("PHOTOBOOK_TRUSTED_PROXIES")),
         host_machine_id_file=_host_path(environment, "PHOTOBOOK_HOST_MACHINE_ID_FILE") or DEFAULT_HOST_MACHINE_ID_FILE,
         host_library_dir=_host_path(environment, "PHOTOBOOK_HOST_LIBRARY_DIR"),
+        warnings=tuple(
+            f"{variable} is ignored: {reason}" for variable, reason in RETIRED_VARIABLES.items()
+            if variable in environment
+        ),
     )
 
 
@@ -83,14 +90,6 @@ def _library_dir(environment: Mapping[str, str]) -> Path:
         return _folder_from(environment, "PHOTOBOOK_LIBRARY_DIR")
 
     return _home(environment) / "Pictures" / "photobook-library"
-
-
-def _import_dir(environment: Mapping[str, str]) -> Path | None:
-    """Unset: folder imports are off."""
-    if "PHOTOBOOK_IMPORT_DIR" in environment:
-        return _folder_from(environment, "PHOTOBOOK_IMPORT_DIR")
-
-    return None
 
 
 def _host_path(environment: Mapping[str, str], variable: str) -> Path | None:

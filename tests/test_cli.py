@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -62,3 +63,15 @@ def test_serve_trusts_the_configured_proxies(monkeypatch: pytest.MonkeyPatch) ->
     assert main(["serve"]) == 0
 
     assert (started["proxy_headers"], started["forwarded_allow_ips"]) == (True, ["*"])
+
+
+def test_serve_warns_about_a_setting_it_ignores(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("PHOTOBOOK_IMPORT_DIR", "/import")
+    monkeypatch.setattr("uvicorn.run", lambda app, **options: None)
+
+    with caplog.at_level(logging.WARNING):
+        assert main(["serve"]) == 0
+
+    assert "PHOTOBOOK_IMPORT_DIR is ignored" in caplog.text

@@ -6,7 +6,6 @@ test_deleted_media.py; restricted items in test_restrictions.py."""
 
 import json
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,9 +13,7 @@ from httpx2 import Response
 from sqlalchemy import select, update
 
 from photobook_db.db.models import Deletion
-from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, Role
-from photobook_db.services.importer import UploadMetadata
 from photobook_db.utils.time import utc_now
 
 from ...helpers import PASSWORD, jpeg_bytes
@@ -175,17 +172,3 @@ def test_an_expired_deletion_is_not_brought_back_halfway(
 
     assert (response.status_code, response.json()["code"]) == (409, "media_being_deleted")
     assert not exists(client, deleter, media_ids[0])
-
-
-def test_a_folder_import_brings_it_back_too(
-    client: TestClient, deleter: dict[str, str], media_ids: list[int], tmp_path: Path
-) -> None:
-    client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
-    source = tmp_path / "import" / "red.jpg"
-    source.parent.mkdir()
-    source.write_bytes(jpeg_bytes(COLOURS[0], (8, 8)))
-
-    record = client.app.state.importer.import_copy(source, UploadMetadata("red.jpg"), None, Restrictions([]))
-
-    assert record.id == media_ids[0]
-    assert exists(client, deleter, media_ids[0])

@@ -25,15 +25,23 @@ def test_reads_environment_variables() -> None:
         "PHOTOBOOK_PORT": "9000",
         "PHOTOBOOK_DATA_DIR": "/data",
         "PHOTOBOOK_LIBRARY_DIR": "/library",
-        "PHOTOBOOK_IMPORT_DIR": "/import",
     }
 
     assert config_from_environment(environment) == Config(
-        host="0.0.0.0", port=9000, data_dir=Path("/data"), library_dir=Path("/library"), import_dir=Path("/import")
+        host="0.0.0.0", port=9000, data_dir=Path("/data"), library_dir=Path("/library")
     )
 
 
-@pytest.mark.parametrize("variable", ["PHOTOBOOK_DATA_DIR", "PHOTOBOOK_LIBRARY_DIR", "PHOTOBOOK_IMPORT_DIR"])
+def test_an_import_folder_is_ignored_with_a_warning() -> None:
+    config = config_from_environment(HOME | {"PHOTOBOOK_IMPORT_DIR": "/import"})
+
+    assert config.warnings == (
+        "PHOTOBOOK_IMPORT_DIR is ignored: photobook-db no longer imports from a folder; "
+        "upload photos and videos with the app",
+    )
+
+
+@pytest.mark.parametrize("variable", ["PHOTOBOOK_DATA_DIR", "PHOTOBOOK_LIBRARY_DIR"])
 def test_relative_folders_become_absolute_without_dot_dot(
     variable: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -42,8 +50,7 @@ def test_relative_folders_become_absolute_without_dot_dot(
 
     config = config_from_environment(HOME | {variable: "../test/./library"})
 
-    folder = {"PHOTOBOOK_DATA_DIR": config.data_dir, "PHOTOBOOK_LIBRARY_DIR": config.library_dir,
-              "PHOTOBOOK_IMPORT_DIR": config.import_dir}[variable]
+    folder = {"PHOTOBOOK_DATA_DIR": config.data_dir, "PHOTOBOOK_LIBRARY_DIR": config.library_dir}[variable]
     assert folder == tmp_path.resolve() / "test" / "library"
 
 
@@ -90,7 +97,7 @@ def test_uses_this_computers_machine_id_and_library_by_default() -> None:
     ("variable", "text"),
     [
         *(pytest.param(variable, "", id=f"rejects_empty_folders-{variable}")
-          for variable in ["PHOTOBOOK_DATA_DIR", "PHOTOBOOK_LIBRARY_DIR", "PHOTOBOOK_IMPORT_DIR"]),
+          for variable in ["PHOTOBOOK_DATA_DIR", "PHOTOBOOK_LIBRARY_DIR"]),
         *(pytest.param("PHOTOBOOK_PORT", text, id=f"rejects_invalid_port-{text}")
           for text in ["", "http", "-1", "0", "65536", "80.5"]),
         *(pytest.param("PHOTOBOOK_TRUSTED_PROXIES", text, id=f"rejects_invalid_trusted_proxies-{text}")

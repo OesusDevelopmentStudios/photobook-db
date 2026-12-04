@@ -3,9 +3,7 @@
 {# How a job is shown, the same on every page. #}
 
 {% macro job_title(job) %}
-{%- if job.kind == "folder_import" -%}
-Import of {% if job.params.source_subdir %}<code>{{ job.params.source_subdir }}</code>{% else %}the whole import folder{% endif %}
-{%- elif job.kind == "relayout" -%}
+{%- if job.kind == "relayout" -%}
 Moving files to the path template
 {%- elif job.kind == "meta_tags" -%}
 Meta tags for the photos and videos stored before

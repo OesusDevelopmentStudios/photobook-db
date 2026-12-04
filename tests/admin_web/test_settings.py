@@ -37,7 +37,7 @@ def test_shows_the_settings_and_the_folders(admin_browser: TestClient) -> None:
     assert 'name="rating_values"' not in page  # managed on the rating namespace's page
     assert '<a href="/admin/namespaces/rating/tags">rating</a>' in page
     assert str(server_settings(admin_browser).current().library_dir) in page
-    assert "folder imports are off" in page
+    assert "Import folder" not in page
 
 
 def test_saves_the_upload_limit(admin_browser: TestClient) -> None:

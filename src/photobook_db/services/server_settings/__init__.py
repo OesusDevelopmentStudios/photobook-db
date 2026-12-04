@@ -23,7 +23,6 @@ class ServerSettingsInfo:
     max_video_upload_bytes: int
     web_accent_color: str  # "#rrggbb"
     library_dir: Path
-    import_dir: Path | None
 
 
 @dataclass(frozen=True)
@@ -43,13 +42,11 @@ class ServerSettings:
         importer: ImporterService,
         relayout: Relayout,
         settings: SettingsService,
-        import_dir: Path | None,
     ) -> None:
         self._storage = storage
         self._importer = importer
         self._relayout = relayout
         self._settings = settings
-        self._import_dir = import_dir
 
     def current(self) -> ServerSettingsInfo:
         return ServerSettingsInfo(
@@ -58,7 +55,6 @@ class ServerSettings:
             max_video_upload_bytes=self._importer.max_video_upload_bytes(),
             web_accent_color=self.web_accent_color(),
             library_dir=self._storage.library_dir,
-            import_dir=self._import_dir,
         )
 
     def change(self, changes: SettingsChanges, user_id: int | None) -> tuple[ServerSettingsInfo, JobInfo | None]:

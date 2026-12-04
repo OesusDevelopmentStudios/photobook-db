@@ -1,19 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import dataclasses
-import re
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from PIL import Image
 from sqlalchemy import update
 
-from photobook_db.config import Config
 from photobook_db.db.models import Job
-from photobook_db.services.jobs import JobKind, JobStatus
+from photobook_db.services.jobs import JobInfo, JobKind, JobStatus
 from photobook_db.services.server_settings import SettingsChanges
 
 from ..helpers import wait_for_job
@@ -22,146 +16,35 @@ from .conftest import csrf_token_in
 REFRESH = '<meta http-equiv="refresh" content="2">'
 
 
-@pytest.fixture
-def config(config: Config, tmp_path: Path) -> Config:
-    """A server with an import folder: holiday/beach.jpg and an empty holiday/day_2/."""
-    import_dir = tmp_path / "import"
-    (import_dir / "holiday" / "day_2").mkdir(parents=True)
-    Image.new("RGB", (8, 8), "teal").save(import_dir / "holiday" / "beach.jpg", format="JPEG")
-    return dataclasses.replace(config, import_dir=import_dir)
+def finished_job(browser: TestClient) -> JobInfo:
+    jobs = browser.app.state.jobs
+    return wait_for_job(jobs, jobs.submit(JobKind.META_TAGS, {}, None).id)
 
 
-def start_import(browser: TestClient, **fields: str) -> Response:
-    form = {"csrf_token": csrf_token_in(browser.get("/admin/import").text)} | fields
-    return browser.post("/admin/import/new", data=form, follow_redirects=False)
+def queued_job(browser: TestClient) -> JobInfo:
+    browser.app.state.jobs.stop()  # the job stays queued
+    return browser.app.state.jobs.submit(JobKind.META_TAGS, {}, None)
 
 
-def chosen_folder(page: str) -> list[str]:
-    return re.findall(r'<option value="([^"]*)" selected>', page.split('name="source_subdir"')[1].split("</select>")[0])
+def test_lists_the_jobs(admin_browser: TestClient) -> None:
+    job = finished_job(admin_browser)
 
+    page = admin_browser.get(f"/admin/import/{job.id}").text
 
-def test_import_page_lists_the_folders(admin_browser: TestClient) -> None:
-    page = admin_browser.get("/admin/import/new").text
-
-    assert re.findall(r'<option value="([^"]*)"', page.split('name="source_subdir"')[1].split("</select>")[0]) == [
-        "", "holiday", "holiday/day_2"
-    ]
-
-
-def test_rescan_finds_new_folders_and_keeps_what_was_entered(admin_browser: TestClient, config: Config) -> None:
-    assert config.import_dir is not None
-    (config.import_dir / "camera").mkdir()
-
-    response = start_import(
-        admin_browser, action="rescan", source_subdir="holiday", tag_general="summer", remove_originals="true"
-    )
-
-    assert response.status_code == 200
-    assert '<option value="camera">camera</option>' in response.text
-    assert chosen_folder(response.text) == ["holiday"]
-    assert ">summer</textarea>" in response.text and " checked>" in response.text
-    assert admin_browser.app.state.jobs.list_jobs() == []
-
-
-def test_import_page_has_a_tag_field_per_namespace(admin_browser: TestClient) -> None:
-    admin_browser.app.state.tags.create_namespace("weather", single_value=True)
-    location = start_import(admin_browser, source_subdir="holiday", tag_category="photo").headers["location"]
-    wait_for_job(admin_browser.app.state.jobs, int(location.rsplit("/", 1)[1]))  # so that an image has category:photo
-
-    page = admin_browser.get("/admin/import/new").text
-
-    assert re.findall(r'name="tag_(\w+)"', page) == [  # not "meta": the server sets those tags
-        "category", "author", "character", "rating", "album", "general", "weather"
-    ]
-    assert '<select id="tag_rating" name="tag_rating">' in page and '<option value="private">private</option>' in page
-    assert '<textarea id="tag_author" name="tag_author" rows="1"' in page  # several tags: a box that can grow
-    assert '<select id="tag_category" name="tag_category">' in page  # fixed values, like the ratings
-    assert '<option value="photo">photo</option>' in page
-    assert 'list="tag_weather-values"' in page  # every one-tag-per-image namespace gets suggestions
-
-
-def test_imports_a_folder_and_shows_the_result(admin_browser: TestClient) -> None:
-    response = start_import(
-        admin_browser,
-        source_subdir=" holiday ",
-        tag_author=" sample_artist,\n\n Other Artist ",
-        tag_rating="public",
-        tag_general="summer",
-        tag_album="",
-    )
-
-    job_id = int(response.headers["location"].removeprefix("/admin/import/"))
-    job = wait_for_job(admin_browser.app.state.jobs, job_id)
-    tags = ["author:sample_artist", "author:Other Artist", "rating:public", "general:summer"]
-    assert job.params == {"source_subdir": "holiday", "remove_originals": False, "tags": tags}
-    page = admin_browser.get(f"/admin/import/{job_id}").text
-    assert "Import of <code>holiday</code>" in page
     assert '<span class="status status-done">Done</span>' in page
-    assert "<dt>Imported</dt><dd>1</dd>" in page
     assert REFRESH not in page  # finished: nothing more to show
-    assert f'<a href="/admin/import/{job_id}">{job_id}</a>' in admin_browser.get("/admin/import").text
-    assert f'<a href="/admin/import/{job_id}">{job_id}</a>' in admin_browser.get("/admin").text
+    assert f'<a href="/admin/import/{job.id}">{job.id}</a>' in admin_browser.get("/admin/import").text
+    assert f'<a href="/admin/import/{job.id}">{job.id}</a>' in admin_browser.get("/admin").text
 
 
-def test_shows_files_over_the_upload_limits(admin_browser: TestClient) -> None:
-    admin_browser.app.state.settings.set("max_image_upload_bytes", 100)
-    admin_browser.app.state.settings.set("max_video_upload_bytes", 100)
-    job_id = int(start_import(admin_browser, source_subdir="holiday").headers["location"].rsplit("/", 1)[1])
-    wait_for_job(admin_browser.app.state.jobs, job_id)
+def test_offers_no_folder_import(admin_browser: TestClient) -> None:
+    page = admin_browser.get("/admin/import").text
 
-    page = admin_browser.get(f"/admin/import/{job_id}").text
-
-    assert "<dt>Imported</dt><dd>0</dd>" in page
-    assert "<dt>Too large</dt><dd>1 " in page
-    assert '<a href="/admin/settings">Settings</a>' in page
-
-
-def test_older_import_results_show_no_files_too_large(admin_browser: TestClient) -> None:
-    admin_browser.app.state.jobs.stop()
-    job_id = int(start_import(admin_browser, source_subdir="holiday").headers["location"].rsplit("/", 1)[1])
-    with admin_browser.app.state.database.session() as session:
-        older_result = {"imported": 1, "duplicates": 0, "unsupported": 0, "failed": []}
-        session.execute(update(Job).values(status=JobStatus.DONE, result=older_result))
-        session.commit()
-
-    page = admin_browser.get(f"/admin/import/{job_id}").text
-
-    assert "<dt>Too large</dt><dd>0 " in page
-
-
-# The form has no field for meta tags, so this one is sent by hand.
-def test_import_ignores_a_meta_field(admin_browser: TestClient) -> None:
-    response = start_import(admin_browser, source_subdir="holiday", tag_general="summer", tag_meta="video")
-
-    job = wait_for_job(admin_browser.app.state.jobs, int(response.headers["location"].rsplit("/", 1)[1]))
-    assert job.params["tags"] == ["general:summer"]
-
-
-@pytest.mark.parametrize(
-    "fields, message",
-    [
-        ({"source_subdir": "nowhere"}, "Folder not found. The import folder has no &#39;nowhere&#39;."),
-        ({"source_subdir": "../outside"}, "Invalid folder."),
-        ({"source_subdir": "holiday", "tag_general": "a|b"}, "Invalid tag."),
-        (
-            {"source_subdir": "holiday", "tag_category": "photo, artwork"},
-            "A photo or video has one category tag, so give one.",
-        ),
-    ],
-    ids=["missing folder", "outside the import folder", "invalid tag", "two tags in a one-tag field"],
-)
-def test_import_that_cannot_start_shows_why(admin_browser: TestClient, fields: dict[str, str], message: str) -> None:
-    response = start_import(admin_browser, remove_originals="true", **fields)
-
-    assert response.status_code == 422
-    assert message in response.text
-    assert chosen_folder(response.text) == [fields["source_subdir"]] and " checked>" in response.text
-    assert admin_browser.app.state.jobs.list_jobs() == []
+    assert "Import Folder" not in page and "/admin/import/new" not in page
 
 
 def test_unfinished_job_page_reloads_itself(admin_browser: TestClient) -> None:
-    admin_browser.app.state.jobs.stop()  # the job stays queued
-    job_id = int(start_import(admin_browser, source_subdir="holiday").headers["location"].rsplit("/", 1)[1])
+    job_id = queued_job(admin_browser).id
 
     page = admin_browser.get(f"/admin/import/{job_id}").text
 
@@ -171,8 +54,7 @@ def test_unfinished_job_page_reloads_itself(admin_browser: TestClient) -> None:
 
 
 def test_failed_job_shows_why(admin_browser: TestClient) -> None:
-    admin_browser.app.state.jobs.stop()
-    job_id = int(start_import(admin_browser, source_subdir="holiday").headers["location"].rsplit("/", 1)[1])
+    job_id = queued_job(admin_browser).id
     with admin_browser.app.state.database.session() as session:
         session.execute(update(Job).values(status=JobStatus.FAILED, error="The disk is full."))
         session.commit()
@@ -202,8 +84,7 @@ def start_removal(browser: TestClient) -> Response:
 
 
 def test_removes_the_finished_jobs(admin_browser: TestClient) -> None:
-    job_id = int(start_import(admin_browser, source_subdir="holiday").headers["location"].rsplit("/", 1)[1])
-    wait_for_job(admin_browser.app.state.jobs, job_id)
+    finished_job(admin_browser)
     assert "24 hours after they finish." in admin_browser.get("/admin/import").text
 
     response = start_removal(admin_browser)
@@ -226,7 +107,8 @@ def test_page_is_called_import(admin_browser: TestClient) -> None:
     [
         ("/admin/jobs", "/admin/import"),
         ("/admin/jobs/", "/admin/import"),
-        ("/admin/jobs/import", "/admin/import/new"),
+        ("/admin/jobs/import", "/admin/import"),  # the folder import form, gone
+        ("/admin/import/new", "/admin/import"),
         ("/admin/jobs/7", "/admin/import/7"),
         ("/admin/jobs//elsewhere.example", "/admin/import//elsewhere.example"),  # never leaves /admin/import
     ],
@@ -238,8 +120,7 @@ def test_old_addresses_lead_to_the_import_pages(client: TestClient, old_url: str
 
 
 def test_shows_a_meta_tags_job(admin_browser: TestClient) -> None:
-    job = admin_browser.app.state.jobs.submit(JobKind.META_TAGS, {}, None)
-    wait_for_job(admin_browser.app.state.jobs, job.id)
+    job = finished_job(admin_browser)
 
     page = admin_browser.get(f"/admin/import/{job.id}").text
 
@@ -248,8 +129,7 @@ def test_shows_a_meta_tags_job(admin_browser: TestClient) -> None:
 
 
 def test_shows_which_files_failed(admin_browser: TestClient) -> None:
-    job = admin_browser.app.state.jobs.submit(JobKind.META_TAGS, {}, None)
-    wait_for_job(admin_browser.app.state.jobs, job.id)
+    job = finished_job(admin_browser)
     with admin_browser.app.state.database.session() as session:
         failed = {"tagged": 0, "failed": [{"media_id": 7, "code": "unreadable"}]}
         session.execute(update(Job).where(Job.id == job.id).values(result=failed))
@@ -265,21 +145,3 @@ def test_unknown_job_is_a_404_page(admin_browser: TestClient) -> None:
 
     assert response.status_code == 404
     assert "This job does not exist." in response.text
-
-
-class TestWithoutAnImportFolder:
-    @pytest.fixture
-    def config(self, config: Config) -> Config:
-        return dataclasses.replace(config, import_dir=None)
-
-    def test_import_button_says_why_it_is_off(self, admin_browser: TestClient) -> None:
-        page = admin_browser.get("/admin/import").text
-
-        assert 'title="Folder imports are off. Set PHOTOBOOK_IMPORT_DIR on the server to turn them on."' in page
-        assert '<button type="button" disabled>+ Import Folder</button>' in page
-
-    def test_import_page_explains_how_to_turn_imports_on(self, admin_browser: TestClient) -> None:
-        page = admin_browser.get("/admin/import/new").text
-
-        assert "Folder imports are off." in page
-        assert 'name="source_subdir"' not in page

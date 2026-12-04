@@ -7,7 +7,7 @@
 {% block heading %}Import{% endblock %}
 {% block content %}
 <div class="toolbar">
-    <p class="hint">Folder imports, and other long tasks such as moving files, run here one at a time, in the
+    <p class="hint">Long tasks, such as moving files to a new path template, run here one at a time, in the
         background.</p>
     <div class="toolbar-actions">
         {% if has_finished_jobs %}
@@ -18,13 +18,6 @@
         {% else %}
         <span class="disabled-reason" title="There are no finished jobs.">
             <button type="button" disabled>Remove Finished Jobs</button>
-        </span>
-        {% endif %}
-        {% if import_dir %}
-        <a class="button" href="/admin/import/new">+ Import Folder</a>
-        {% else %}
-        <span class="disabled-reason" title="Folder imports are off. Set PHOTOBOOK_IMPORT_DIR on the server to turn them on.">
-            <button type="button" disabled>+ Import Folder</button>
         </span>
         {% endif %}
     </div>

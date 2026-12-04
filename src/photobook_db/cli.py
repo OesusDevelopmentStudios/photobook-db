@@ -39,6 +39,8 @@ def _serve(config: Config) -> int:
 
     # Our messages appear in the same style as Uvicorn's, e.g. "WARNING:  ..."
     logging.basicConfig(level=logging.INFO, format="%(levelname)-9s %(message)s")
+    for warning in config.warnings:
+        logging.getLogger("photobook_db").warning(warning)
 
     # One process: the database and the background jobs assume it.
     uvicorn.run(

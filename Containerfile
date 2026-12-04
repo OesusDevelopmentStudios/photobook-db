@@ -71,20 +71,19 @@ RUN pip install .
 # writes into mounted folders can belong to that user.
 RUN groupadd --gid 1000 photobook \
     && useradd --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin photobook \
-    && mkdir /data /library /import \
-    && chown photobook:photobook /data /library /import
+    && mkdir /data /library \
+    && chown photobook:photobook /data /library
 USER photobook
 
 # Listen on all interfaces inside the container; publish the port with -p 8737:8737.
 # Mount volumes at /data and /library, or the database and the images are lost when the container
-# is removed. Folders to import from can be mounted at /import. The host's /etc/machine-id, mounted at
-# /run/host/machine-id, tells a desktop app on the same computer where the library is (see the README);
-# without it the container's own machine ID never matches.
+# is removed. The host's /etc/machine-id, mounted at /run/host/machine-id, tells a desktop app on
+# the same computer where the library is (see the README); without it the container's own machine
+# ID never matches.
 ENV PHOTOBOOK_HOST=0.0.0.0 \
     PHOTOBOOK_PORT=8737 \
     PHOTOBOOK_DATA_DIR=/data \
     PHOTOBOOK_LIBRARY_DIR=/library \
-    PHOTOBOOK_IMPORT_DIR=/import \
     PHOTOBOOK_HOST_MACHINE_ID_FILE=/run/host/machine-id
 EXPOSE 8737
 

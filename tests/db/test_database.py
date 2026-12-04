@@ -486,3 +486,26 @@ def test_albums_get_positions_in_their_old_order_and_lose_them_on_the_way_back(d
     migrate(database_path, DELETIONS, downgrade=True)
 
     assert rows(database_path, links) == before
+
+
+NO_FOLDER_IMPORTS = "0006_no_folder_imports"
+JOB_KINDS = "SELECT id, kind, status FROM job ORDER BY id"
+
+
+def test_folder_import_jobs_go_and_the_others_stay(database_path: Path) -> None:
+    migrate(database_path, ALBUM_ORDER)
+    execute(
+        database_path,
+        "INSERT INTO job (id, kind, status, params, progress_done, created_at) VALUES "
+        "(1, 'folder_import', 'done', '{\"source_subdir\": \"trip\"}', 3, '2026-11-01 10:00:00'), "
+        "(2, 'relayout', 'done', '{}', 0, '2026-11-02 10:00:00'), "
+        "(3, 'folder_import', 'queued', '{\"source_subdir\": \"\"}', 0, '2026-11-03 10:00:00')",
+    )
+
+    migrate(database_path, NO_FOLDER_IMPORTS)
+
+    assert rows(database_path, JOB_KINDS) == [(2, "relayout", "done")]
+
+    migrate(database_path, ALBUM_ORDER, downgrade=True)
+
+    assert rows(database_path, JOB_KINDS) == [(2, "relayout", "done")]

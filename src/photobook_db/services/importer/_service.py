@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import shutil
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -131,30 +130,6 @@ class ImporterService:
                 self._previews.delete_thumbnails(sha256)
 
             raise
-
-    def import_copy(
-        self, source: Path, metadata: UploadMetadata, user_id: int | None, restrictions: Restrictions
-    ) -> MediaRecord:
-        """Raises like import_media()."""
-        largest = self.largest_upload_bytes()
-        if source.stat().st_size > largest:  # too large whatever it is: not worth hashing or copying
-            raise file_too_large(largest)
-
-        sha256 = file_sha256(source)
-        try:
-            self._check_not_duplicate(sha256, restrictions)  # before copying: a repeated import is mostly duplicates
-        except _DeletedCopy as deleted:
-            return self._bring_back(deleted.media_id, metadata, restrictions)
-
-        incoming = self.new_incoming_path()
-        try:
-            shutil.copyfile(source, incoming)
-        except Exception:
-            incoming.unlink(missing_ok=True)
-            raise
-
-        # The checksum finds a source that changed while it was copied.
-        return self.import_media(incoming, replace(metadata, client_sha256=sha256), user_id, restrictions)
 
     def meta_tags_of(self, path: Path) -> list[TagName]:
         """Raises 415 unsupported_media_type."""
