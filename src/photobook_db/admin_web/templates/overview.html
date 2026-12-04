@@ -16,7 +16,7 @@
 
 <hr class="separator"/>
 
-<h2>Running</h2>
+<h2>Running jobs</h2>
 <p class="hint">
 {% if refresh_seconds %}This page reloads every {{ refresh_seconds }} seconds meanwhile.{% endif %}</p>
 {% if running_jobs %}
@@ -51,7 +51,7 @@
 </table>
 {% endif %}
 {% if not running_jobs and not uploads %}
-<p class="hint">Nothing is running.</p>
+<p class="hint">No running jobs.</p>
 {% endif %}
 
 {% if import_failures %}

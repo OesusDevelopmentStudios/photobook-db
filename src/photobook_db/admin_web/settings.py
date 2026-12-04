@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+"""The server's settings, a section at a time (`?section=`), each with a form of its own."""
+
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -8,66 +10,43 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from photobook_db.admin_web._messages import problem_message
-from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession
+from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web._theme import PLASMA_ACCENT_COLORS
 from photobook_db.services.importer import IMAGE_UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
 from photobook_db.services.server_settings import ServerSettings, SettingsChanges
 from photobook_db.utils.problems import Problem
 
-router = APIRouter()
+router = APIRouter(prefix="/settings")
 
 MIB = 1024 * 1024
+SECTIONS = {"general": "General", "uploads": "Uploads", "library": "Library"}  # in the sidebar's order
 
 
 @dataclass(frozen=True)
 class SettingsForm:
+    """What the forms show: the stored settings, or what was entered and refused."""
+
     path_template: str
     max_image_upload_mib: int
     max_video_upload_mib: int
 
 
-@router.get("/settings", response_class=HTMLResponse)
+@router.get("", response_class=HTMLResponse)
 def settings_page(
     request: Request,
     session: AdminPage,
+    section: str = "general",
     saved: bool = False,
     relayout_job: int | None = None,
-    accent_saved: bool = False,
 ) -> HTMLResponse:
-    return _page(request, session, _stored_form(request), saved=saved, relayout_job=relayout_job,
-                 accent_saved=accent_saved)
+    if section not in SECTIONS:
+        raise PageError(404, "There are no such settings.")
+
+    return _page(request, session, section, _stored_form(request), saved=saved, relayout_job=relayout_job)
 
 
-@router.post("/settings", response_class=HTMLResponse)
-def save_settings(
-    request: Request,
-    session: AdminForm,
-    path_template: Annotated[str, Form()],
-    max_image_upload_mib: Annotated[int, Form()],
-    max_video_upload_mib: Annotated[int, Form()],
-) -> Response:
-    server_settings = _server_settings(request)
-    stored = server_settings.current()
-    changes = SettingsChanges(
-        path_template=path_template,
-        max_image_upload_bytes=_changed_limit(max_image_upload_mib, stored.max_image_upload_bytes),
-        max_video_upload_bytes=_changed_limit(max_video_upload_mib, stored.max_video_upload_bytes),
-    )
-    try:
-        _settings, relayout_job = server_settings.change(changes, session.user.id)
-    except Problem as problem:
-        form = SettingsForm(path_template, max_image_upload_mib, max_video_upload_mib)
-        return _page(request, session, form, error=problem_message(problem), status_code=problem.status)
-
-    target = "/admin/settings?saved=true"
-    if relayout_job is not None:
-        target += f"&relayout_job={relayout_job.id}"
-
-    return RedirectResponse(target, status_code=303)
-
-
-@router.post("/settings/accent", response_class=HTMLResponse)
+@router.post("/accent", response_class=HTMLResponse)
 def save_accent_color(
     request: Request,
     session: AdminForm,
@@ -79,10 +58,48 @@ def save_accent_color(
     try:
         _server_settings(request).change(SettingsChanges(web_accent_color=color), session.user.id)
     except Problem as problem:
-        return _page(request, session, _stored_form(request), accent_error=problem_message(problem),
-                     status_code=problem.status)
+        return _refused(request, session, "general", _stored_form(request), problem)
 
-    return RedirectResponse("/admin/settings?accent_saved=true#appearance", status_code=303)
+    return RedirectResponse("/admin/settings?section=general&saved=true", status_code=303)
+
+
+@router.post("/uploads", response_class=HTMLResponse)
+def save_upload_limits(
+    request: Request,
+    session: AdminForm,
+    max_image_upload_mib: Annotated[int, Form()],
+    max_video_upload_mib: Annotated[int, Form()],
+) -> Response:
+    server_settings = _server_settings(request)
+    stored = server_settings.current()
+    changes = SettingsChanges(
+        max_image_upload_bytes=_changed_limit(max_image_upload_mib, stored.max_image_upload_bytes),
+        max_video_upload_bytes=_changed_limit(max_video_upload_mib, stored.max_video_upload_bytes),
+    )
+    try:
+        server_settings.change(changes, session.user.id)
+    except Problem as problem:
+        form = SettingsForm(stored.path_template, max_image_upload_mib, max_video_upload_mib)
+        return _refused(request, session, "uploads", form, problem)
+
+    return RedirectResponse("/admin/settings?section=uploads&saved=true", status_code=303)
+
+
+@router.post("/library", response_class=HTMLResponse)
+def save_path_template(request: Request, session: AdminForm, path_template: Annotated[str, Form()]) -> Response:
+    try:
+        _settings, relayout_job = _server_settings(request).change(
+            SettingsChanges(path_template=path_template), session.user.id
+        )
+    except Problem as problem:
+        form = SettingsForm(path_template, *_stored_limits_mib(request))
+        return _refused(request, session, "library", form, problem)
+
+    target = "/admin/settings?section=library&saved=true"
+    if relayout_job is not None:
+        target += f"&relayout_job={relayout_job.id}"
+
+    return RedirectResponse(target, status_code=303)
 
 
 def _changed_limit(entered_mib: int, stored_bytes: int) -> int | None:
@@ -94,27 +111,36 @@ def _server_settings(request: Request) -> ServerSettings:
     return request.app.state.server_settings
 
 
-def _stored_form(request: Request) -> SettingsForm:
+def _stored_limits_mib(request: Request) -> tuple[int, int]:
     settings = _server_settings(request).current()
-    return SettingsForm(
-        settings.path_template, settings.max_image_upload_bytes // MIB, settings.max_video_upload_bytes // MIB
-    )
+    return settings.max_image_upload_bytes // MIB, settings.max_video_upload_bytes // MIB
+
+
+def _stored_form(request: Request) -> SettingsForm:
+    return SettingsForm(_server_settings(request).current().path_template, *_stored_limits_mib(request))
+
+
+def _refused(
+    request: Request, session: AdminSession, section: str, form: SettingsForm, problem: Problem
+) -> HTMLResponse:
+    return _page(request, session, section, form, error=problem_message(problem), status_code=problem.status)
 
 
 def _page(
     request: Request,
     session: AdminSession,
+    section: str,
     form: SettingsForm,
     error: str | None = None,
     saved: bool = False,
     relayout_job: int | None = None,
-    accent_error: str | None = None,
-    accent_saved: bool = False,
     status_code: int = 200,
 ) -> HTMLResponse:
     settings = _server_settings(request).current()
     context = {
         "session": session,
+        "sections": SECTIONS,
+        "section": section,
         "form": form,
         "error": error,
         "saved": saved,
@@ -122,8 +148,6 @@ def _page(
         "library_dir": settings.library_dir,
         "image_upload_limit_mib": (IMAGE_UPLOAD_LIMIT_RANGE[0] // MIB, IMAGE_UPLOAD_LIMIT_RANGE[1] // MIB),
         "video_upload_limit_mib": (VIDEO_UPLOAD_LIMIT_RANGE[0] // MIB, VIDEO_UPLOAD_LIMIT_RANGE[1] // MIB),
-        "accent_error": accent_error,
-        "accent_saved": accent_saved,
         "plasma_accent_colors": PLASMA_ACCENT_COLORS,
         "is_custom_accent": settings.web_accent_color not in dict(PLASMA_ACCENT_COLORS).values(),
     }

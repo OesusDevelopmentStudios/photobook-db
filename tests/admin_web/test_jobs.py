@@ -42,8 +42,8 @@ def test_overview_lists_running_and_finished_jobs_apart(admin_browser: TestClien
     page = admin_browser.get("/admin").text
 
     link = '<a href="/admin/jobs/{}">{}</a>'
-    assert link.format(running.id, running.id) in section(page, "Running")
-    assert link.format(finished.id, finished.id) not in section(page, "Running")
+    assert link.format(running.id, running.id) in section(page, "Running jobs")
+    assert link.format(finished.id, finished.id) not in section(page, "Running jobs")
     assert link.format(finished.id, finished.id) in section(page, "Finished jobs")
     assert link.format(running.id, running.id) not in section(page, "Finished jobs")
 
@@ -51,7 +51,7 @@ def test_overview_lists_running_and_finished_jobs_apart(admin_browser: TestClien
 def test_overview_without_jobs(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin").text
 
-    assert "Nothing is running." in page and "No finished jobs." in page
+    assert "No running jobs." in page and "No finished jobs." in page
     assert REFRESH not in page
 
 

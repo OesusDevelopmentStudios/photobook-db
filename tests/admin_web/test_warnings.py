@@ -50,7 +50,7 @@ def test_lists_the_warnings_newest_first(admin_browser: TestClient) -> None:
     assert re.fullmatch(f"{when} sample_user waves.mp4 {too_large} Dismiss", first)
     damaged = "Not a supported image The image data is damaged."
     assert re.fullmatch(f"{when} sample_user notes.jpg {damaged} Dismiss", second)
-    assert page.index("<h2>Running</h2>") < page.index("<h2>Warnings</h2>") < page.index("<h2>Finished jobs</h2>")
+    assert page.index("<h2>Running jobs</h2>") < page.index("<h2>Warnings</h2>") < page.index("<h2>Finished jobs</h2>")
     assert "Each is forgotten 30 days later." in page
 
 

@@ -15,7 +15,7 @@ REFRESH = '<meta http-equiv="refresh" content="2">'
 
 
 def running_section(page: str) -> str:
-    return page.split("<h2>Running</h2>")[1].split("<h2>")[0]
+    return page.split("<h2>Running jobs</h2>")[1].split("<h2>")[0]
 
 
 def upload_rows(page: str) -> list[str]:
@@ -39,7 +39,7 @@ def test_lists_the_uploads_and_reloads_meanwhile(admin_browser: TestClient) -> N
     assert re.fullmatch(f"waves.mp4 Receiving 3.0 MiB {when} sample_user", first)
     assert re.fullmatch(f"beach.jpg Storing 2.0 KiB {when} sample_user", second)
     assert re.fullmatch(f"no name yet Receiving 0 Bytes {when} sample_user", third)
-    assert "Nothing is running." not in page
+    assert "No running jobs." not in page
     assert REFRESH in page
     assert REFRESH not in admin_browser.get("/admin").text  # all done
 
@@ -47,5 +47,5 @@ def test_lists_the_uploads_and_reloads_meanwhile(admin_browser: TestClient) -> N
 def test_without_uploads_or_jobs_nothing_is_running(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin").text
 
-    assert "Nothing is running." in running_section(page)
+    assert "No running jobs." in running_section(page)
     assert 'class="uploads"' not in page

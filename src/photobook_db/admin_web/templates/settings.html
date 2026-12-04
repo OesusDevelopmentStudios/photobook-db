@@ -4,68 +4,83 @@
 {% block title %}Settings{% endblock %}
 {% block heading %}Settings{% endblock %}
 {% block content %}
-{% if error %}
-<p class="error" role="alert">{{ error }}</p>
-{% elif saved %}
-<p class="success" role="status">The settings have been saved.
-{% if relayout_job is not none %}
-<a href="/admin/jobs/{{ relayout_job }}">Job {{ relayout_job }}</a> now moves the files to match the new path
-template.
-{% endif %}
-</p>
-{% endif %}
-
-<form method="post" action="/admin/settings">
-    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-    <label>Path template
-        <input name="path_template" required spellcheck="false" value="{{ form.path_template }}">
-    </label>
-    <span class="hint">The folders each photo or video is stored in, e.g. <code>{category}/{author}/{year}</code>.
-        Placeholders are namespaces, <code>{year}</code> and <code>{month}</code>.
-        A change moves every file in the background.</span>
-    <label>Image upload limit (MiB)
-        <input name="max_image_upload_mib" type="number" required step="1" value="{{ form.max_image_upload_mib }}"
-               min="{{ image_upload_limit_mib[0] }}" max="{{ image_upload_limit_mib[1] }}">
-    </label>
-    <span class="hint">The largest image that can be uploaded or imported, from {{ image_upload_limit_mib[0] }} to
-        {{ image_upload_limit_mib[1] }} MiB.</span>
-    <label>Video upload limit (MiB)
-        <input name="max_video_upload_mib" type="number" required step="1" value="{{ form.max_video_upload_mib }}"
-               min="{{ video_upload_limit_mib[0] }}" max="{{ video_upload_limit_mib[1] }}">
-    </label>
-    <span class="hint">The largest video that can be uploaded or imported, from {{ video_upload_limit_mib[0] }} to
-        {{ video_upload_limit_mib[1] }} MiB.</span>
-    <span class="hint">Rating values are added, renamed and removed on the
-        <a href="/admin/namespaces/rating/tags">rating</a> namespace's page.</span>
-    <button type="submit">Save</button>
-</form>
-
-<h2 id="appearance">Appearance</h2>
-{% if accent_error %}
-<p class="error" role="alert">{{ accent_error }}</p>
-{% elif accent_saved %}
-<p class="success" role="status">The accent colour has been saved.</p>
-{% endif %}
-<p class="hint">The accent colour of these pages. Pick the one your Plasma desktop uses to match it.</p>
-<form method="post" action="/admin/settings/accent">
-    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-    <div class="swatches">
-        {% for name, color in plasma_accent_colors %}
-        <button type="submit" class="swatch" name="accent_color" value="{{ color }}" style="--swatch: {{ color }}"
-                title="{{ name }}" aria-label="{{ name }}"
-                aria-pressed="{{ 'true' if color == accent_color else 'false' }}"></button>
+<div class="settings-layout">
+    <nav class="settings-sidebar" aria-label="Settings">
+        {% for key, name in sections.items() %}
+        <a href="/admin/settings?section={{ key }}"{% if key == section %} aria-current="page"{% endif %}>{{ name }}</a>
         {% endfor %}
-    </div>
-    <div class="custom-color">
-        <input type="color" name="custom_color" value="{{ accent_color }}" aria-label="Custom colour">
-        <button type="submit" class="secondary" name="accent_color" value="custom">Use custom colour</button>
-        {% if is_custom_accent %}<span class="hint">In use: <code>{{ accent_color }}</code></span>{% endif %}
-    </div>
-</form>
+    </nav>
 
-<h2>Folders</h2>
-<p class="hint">Set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>), so it cannot be changed here.</p>
-<dl>
-    <dt>Library folder</dt><dd><code>{{ library_dir }}</code></dd>
-</dl>
+    <div class="settings-content">
+        <h2>{{ sections[section] }}</h2>
+        {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+        {% elif saved %}
+        <p class="success" role="status">Saved.
+            {% if relayout_job is not none %}
+            <a href="/admin/jobs/{{ relayout_job }}">Job {{ relayout_job }}</a> now moves the files to match the new
+            path template.
+            {% endif %}
+        </p>
+        {% endif %}
+
+        {% if section == "general" %}
+        <form method="post" action="/admin/settings/accent">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <span class="hint">The accent colour of these pages. Pick the one your Plasma desktop uses to match it.</span>
+            <div class="swatches" role="group" aria-label="Accent colour">
+                {% for name, color in plasma_accent_colors %}
+                <button type="submit" class="swatch" name="accent_color" value="{{ color }}" style="--swatch: {{ color }}"
+                        title="{{ name }}" aria-label="{{ name }}"
+                        aria-pressed="{{ 'true' if color == accent_color else 'false' }}"></button>
+                {% endfor %}
+            </div>
+            <div class="custom-color">
+                <input type="color" name="custom_color" value="{{ accent_color }}" aria-label="Custom colour">
+                <button type="submit" class="secondary" name="accent_color" value="custom">Use custom colour</button>
+                {% if is_custom_accent %}<span class="hint">In use: <code>{{ accent_color }}</code></span>{% endif %}
+            </div>
+        </form>
+
+        {% elif section == "uploads" %}
+        <form method="post" action="/admin/settings/uploads">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <label>Image upload limit (MiB)
+                <input name="max_image_upload_mib" type="number" required step="1"
+                       value="{{ form.max_image_upload_mib }}"
+                       min="{{ image_upload_limit_mib[0] }}" max="{{ image_upload_limit_mib[1] }}">
+            </label>
+            <span class="hint">The largest image that can be uploaded, from {{ image_upload_limit_mib[0] }} to
+                {{ image_upload_limit_mib[1] }} MiB.</span>
+            <label>Video upload limit (MiB)
+                <input name="max_video_upload_mib" type="number" required step="1"
+                       value="{{ form.max_video_upload_mib }}"
+                       min="{{ video_upload_limit_mib[0] }}" max="{{ video_upload_limit_mib[1] }}">
+            </label>
+            <span class="hint">The largest video that can be uploaded, from {{ video_upload_limit_mib[0] }} to
+                {{ video_upload_limit_mib[1] }} MiB.</span>
+            <button type="submit">Save</button>
+        </form>
+
+        {% elif section == "library" %}
+        <form method="post" action="/admin/settings/library">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <label>Path template
+                <input name="path_template" required spellcheck="false" value="{{ form.path_template }}">
+            </label>
+            <span class="hint">The folders each photo or video is stored in, e.g. <code>{category}/{author}/{year}</code>.
+                Placeholders are namespaces, <code>{year}</code> and <code>{month}</code>.
+                A change moves every file in the background.</span>
+            <button type="submit">Save</button>
+        </form>
+        <dl>
+            <dt>Library folder</dt><dd><code>{{ library_dir }}</code></dd>
+        </dl>
+        <p class="hint">The library folder is set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>), so it
+            cannot be changed here.</p>
+        <p class="hint">Rating values are added, renamed and removed on the
+            <a href="/admin/namespaces/rating/tags">rating</a> namespace's page.</p>
+        {% endif %}
+    </div>
+</div>
 {% endblock %}
