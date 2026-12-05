@@ -16,6 +16,20 @@
     ("updates", "update-check", "Check for new versions", "update upgrade release github new version notice"),
     ("updates", "last-update-check", "Last check", "update latest release version newer when github"),
 ] %}
+{# Server Management: its settings while the host helper can carry out changes, else what it needs. #}
+{% set manageable = server.available and server.status.unit is not none %}
+{% if manageable %}
+{% set searchable = searchable + [
+    ("server", "server-port", "Port", "address url network listen restart management"),
+    ("server", "server-library-folder", "Library folder", "move location directory disk drive photos videos"),
+    ("server", "server-database-folder", "Database folder", "move data thumbnails location directory disk"),
+    ("server", "server-last-change", "Last change", "helper outcome log image management container"),
+] %}
+{% else %}
+{% set searchable = searchable + [
+    ("server", "server-helper", "Server Management", "port folders move host helper install.sh container"),
+] %}
+{% endif %}
 {% block content %}
 <div class="settings-layout">
     <div class="settings-sidebar-column">
@@ -116,8 +130,8 @@
             <dl>
                 <dt>Library folder</dt><dd><code>{{ library_dir }}</code></dd>
             </dl>
-            <p class="hint">The library folder is set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>), so
-                it cannot be changed here.</p>
+            <p class="hint">The library folder is set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>). In
+                the container install.sh sets up, <a href="/admin/settings?section=server">Server</a> moves it.</p>
         </div>
         <p class="hint setting" id="rating-values">Rating values are added, renamed and removed on the
             <a href="/admin/namespaces/rating/tags">rating</a> namespace's page.</p>
@@ -164,6 +178,138 @@
                 {% endif %}
             </dl>
         </div>
+
+        {% elif section == "server" %}
+        {% set status = server.status %}
+        {% if sent is not none %}
+        <p class="success" role="status">
+            {% if sent.kind == "port" %}
+            Sent to the host helper. The server restarts on port {{ sent.value }} in a few seconds{% if sent.new_address %}:
+            continue at <a href="{{ sent.new_address }}">{{ sent.new_address }}</a>{% else %}; a reverse proxy in
+            front of it needs the new port too{% endif %}.
+            The apps connect to the new port from now on: change the address saved in them.
+            {% else %}
+            Sent to the host helper. The server stops while the
+            {{ "library" if sent.kind == "library_dir" else "database" }} moves to <code>{{ sent.value }}</code>, so
+            these pages and the apps cannot reach it meanwhile: a moment on the same disk; to another disk, as long as
+            copying and checking every file takes. Reload this page afterwards to see how it went.
+            {% endif %}
+        </p>
+        {% endif %}
+
+        {% if not manageable %}
+        <div class="setting" id="server-helper">
+            {% if not server.configured %}
+            <p>Server Management is unavailable</p>
+            {% else %}
+            <p>Server management component is missing. Ti fix please run install.sh agaian</p>
+            <pre><code>curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh -s -- --replace</code></pre>
+            {% endif %}
+        </div>
+        {% else %}
+        {% set unit = status.unit %}
+        {% if server.waiting is not none and server.waiting.timed_out %}
+        <p class="error" role="alert">A change has waited for the host helper since
+            {{ server.waiting.written_at.strftime("%Y-%m-%d %H:%M") }} UTC without being taken. Is the helper running?
+            On the computer the server runs on: <code>systemctl --user status photobook-db-manage.path</code></p>
+        {% elif server.busy and sent is none %}
+        <p class="hint" role="status">The host helper is working on a change
+            {%- if status.working and status.phase %} ({{ status.phase }}
+            {%- if status.progress is not none and status.progress.total > 0 %},
+            {{ (100 * status.progress.done / status.progress.total) | round | int }}%{% endif %}){% endif %}.
+            The forms wait until it is done: reload this page to see how it went.</p>
+        {% endif %}
+
+        <div class="setting" id="server-port">
+            <form method="post" action="/admin/settings/server/port">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <fieldset{% if server.busy %} disabled{% endif %}>
+                    <legend>Port</legend>
+                    <label>Port on the computer the server runs on
+                        <input name="port" type="number" required min="1024" max="65535" step="1"
+                               value="{{ server_form.port }}">
+                    </label>
+                    <span class="hint">
+                        {% if unit.address == "" %}Other devices in the network can connect.
+                        {% else %}Only this computer can connect ({{ unit.address }}).{% endif %}
+                        A new port restarts the server, and the apps need the new address.</span>
+                    <label>Your password
+                        <input name="password" type="password" required autocomplete="current-password">
+                    </label>
+                    <button type="submit">Change Port</button>
+                </fieldset>
+            </form>
+        </div>
+
+        <div class="setting" id="server-library-folder">
+            <form method="post" action="/admin/settings/server/library">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <fieldset{% if server.busy %} disabled{% endif %}>
+                    <legend>Library folder</legend>
+                    <label>Folder for the photos and videos
+                        <input name="folder" required spellcheck="false" value="{{ server_form.library_dir }}">
+                    </label>
+                    <span class="hint">On the computer the server runs on: an empty or new folder in your home
+                        folder or under /mnt, /media, /run/media or /srv.
+                        {% if unit.data_dir and unit.library_dir and unit.data_dir.startswith(unit.library_dir ~ "/") %}
+                        The database inside it moves along.{% endif %}
+                        The server stops while the files move: a moment on the same disk; to another disk, as long as
+                        copying and checking every file takes.</span>
+                    <label>Your password
+                        <input name="password" type="password" required autocomplete="current-password">
+                    </label>
+                    <button type="submit">Move Library</button>
+                </fieldset>
+            </form>
+        </div>
+
+        <div class="setting" id="server-database-folder">
+            {% if unit.data_dir and not unit.data_dir.startswith("/") %}
+            <dl>
+                <dt>Database folder</dt><dd>The Podman volume <code>{{ unit.data_dir }}</code></dd>
+            </dl>
+            <p class="hint">A database in a Podman volume is moved by hand, not here.</p>
+            {% else %}
+            <form method="post" action="/admin/settings/server/database">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <fieldset{% if server.busy %} disabled{% endif %}>
+                    <legend>Database folder</legend>
+                    <label>Folder for the database and the thumbnails
+                        <input name="folder" required spellcheck="false" value="{{ server_form.data_dir }}">
+                    </label>
+                    <span class="hint">An empty or new folder, as for the library. The server stops while it
+                        moves.</span>
+                    <label>Your password
+                        <input name="password" type="password" required autocomplete="current-password">
+                    </label>
+                    <button type="submit">Move Database</button>
+                </fieldset>
+            </form>
+            {% endif %}
+        </div>
+
+        <div class="setting" id="server-last-change">
+            <dl>
+                <dt>Image</dt><dd><code>{{ unit.image or "unknown" }}</code></dd>
+                <dt>Last change</dt>
+                <dd>
+                    {% if status.outcome is none %}None yet.
+                    {% else %}
+                    {{ status.message }}
+                    {% if status.finished_at is not none %}
+                    <span class="hint">· {{ status.finished_at.strftime("%Y-%m-%d %H:%M") }} UTC</span>
+                    {% endif %}
+                    {% endif %}
+                </dd>
+            </dl>
+            {% if status.log %}
+            <details class="helper-log">
+                <summary>Helper log</summary>
+                <pre>{{ status.log | join("\n") }}</pre>
+            </details>
+            {% endif %}
+        </div>
+        {% endif %}
         {% endif %}
     </div>
 </div>

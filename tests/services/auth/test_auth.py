@@ -384,6 +384,24 @@ def test_new_password_must_be_long_enough(auth: AuthService) -> None:
     assert raised_problem(lambda: auth.update_user(restricted_user.id, password="short")).code == "validation_error"
 
 
+def test_confirms_a_password_asked_again(auth: AuthService) -> None:
+    admin = auth.create_user("admin_user", PASSWORD, Role.ADMIN)
+
+    auth.confirm_password(admin.id, PASSWORD)
+
+    problem = raised_problem(lambda: auth.confirm_password(admin.id, "not the password"))
+    assert (problem.status, problem.code) == (403, "wrong_password")
+
+
+def test_a_password_asked_again_counts_towards_the_login_limit(auth: AuthService) -> None:
+    admin = auth.create_user("admin_user", PASSWORD, Role.ADMIN)
+    for _ in range(10):
+        raised_problem(lambda: auth.confirm_password(admin.id, "not the password"))
+
+    assert raised_problem(lambda: auth.confirm_password(admin.id, PASSWORD)).code == "too_many_attempts"
+    assert raised_problem(lambda: auth.create_token("admin_user", PASSWORD, "laptop")).code == "too_many_attempts"
+
+
 def test_changing_your_own_password_keeps_only_the_current_login(auth: AuthService) -> None:
     restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
     laptop = auth.create_token("restricted_user", PASSWORD, "laptop")

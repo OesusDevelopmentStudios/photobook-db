@@ -1,0 +1,244 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""Settings → Server: Server Management through the host helper, whose shared folder is a temporary one here."""
+
+import json
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx2 import Response
+
+from photobook_db.services.server_management import ServerManagement
+
+from ..helpers import PASSWORD
+from .conftest import csrf_token_in
+from .test_settings import search_index
+
+SERVER = "/admin/settings?section=server"
+LIBRARY = "/home/kid/Pictures/photobook-library"
+
+
+def helper_status(**changes: Any) -> dict[str, Any]:
+    """An idle helper after its first port change, as deploy/host/manage.sh writes it."""
+    return {
+        "helper_version": 1,
+        "state": "idle",
+        "unit": {
+            "port": 8737,
+            "address": "127.0.0.1",
+            "image": "ghcr.io/oesusdevelopmentstudios/photobook-db:latest",
+            "library_dir": LIBRARY,
+            "data_dir": f"{LIBRARY}/.photobook",
+        },
+        "request": {"id": "4f1c", "kind": "port", "value": "8737"},
+        "phase": None,
+        "progress": None,
+        "outcome": "done",
+        "message": "The server now listens on port 8737.",
+        "finished_at": "2026-12-05T10:15:00Z",
+        "log": ["2026-12-05T10:14:58Z changing the port from 9000 to 8737", "2026-12-05T10:15:00Z done: <ok>"],
+    } | changes
+
+
+@pytest.fixture
+def shared(admin_browser: TestClient, tmp_path: Path) -> Path:
+    """The folder shared with the host helper, as /manage is in the container."""
+    folder = tmp_path / "manage"
+    folder.mkdir()
+    admin_browser.app.state.server_management = ServerManagement(folder)
+    return folder
+
+
+def helper_says(shared: Path, **changes: Any) -> None:
+    (shared / "status.json").write_text(json.dumps(helper_status(**changes)))
+
+
+def send(browser: TestClient, form: str, url: str = "http://testserver", **fields: str) -> Response:
+    data = {"csrf_token": csrf_token_in(browser.get(SERVER).text)} | fields
+    return browser.post(f"{url}/admin/settings/server/{form}", data=data, follow_redirects=False)
+
+
+def request_lines(shared: Path) -> list[str]:
+    return [line for line in (shared / "request").read_text().splitlines() if not line.startswith("id=")]
+
+
+def text_of(page: str) -> str:
+    content = page.split('<div class="settings-content">')[1]
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", content)).strip()
+
+
+def field_value(page: str, form: str, name: str) -> str:
+    form_html = page.split(f'action="/admin/settings/server/{form}"')[1].split("</form>")[0]
+    found = re.search(rf'name="{name}"[^>]*value="([^"]*)"', form_html)
+    assert found is not None
+    return found.group(1)
+
+
+def test_a_server_outside_the_container_has_no_server_management(admin_browser: TestClient) -> None:
+    page = admin_browser.get(SERVER).text
+
+    assert "This server runs otherwise: change them where it is started" in text_of(page)
+    assert "/admin/settings/server/" not in page
+
+
+def test_without_the_helper_says_how_to_add_it(admin_browser: TestClient, shared: Path) -> None:
+    page = admin_browser.get(SERVER).text
+
+    assert "Server Management needs the host helper" in text_of(page)
+    assert "install.sh | sh -s -- --replace" in page
+    assert "/admin/settings/server/" not in page
+
+
+def test_a_helper_without_a_unit_says_so(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared, unit=None)
+
+    page = admin_browser.get(SERVER).text
+
+    assert "The host helper finds no photobook-db unit to change" in text_of(page)
+    assert "/admin/settings/server/" not in page
+
+
+def test_shows_what_the_helper_reports(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+
+    page = admin_browser.get(SERVER).text
+
+    assert field_value(page, "port", "port") == "8737"
+    assert field_value(page, "library", "folder") == LIBRARY
+    assert field_value(page, "database", "folder") == f"{LIBRARY}/.photobook"
+    text = text_of(page)
+    assert "Only this computer can connect (127.0.0.1)." in text
+    assert "The database inside it moves along." in text
+    assert "Image ghcr.io/oesusdevelopmentstudios/photobook-db:latest" in text
+    assert "Last change The server now listens on port 8737. · 2026-12-05 10:15 UTC" in text
+    assert "done: &lt;ok&gt;" in page  # the log, escaped
+    assert " disabled" not in page
+
+
+def test_a_server_for_other_devices_and_a_database_in_a_volume(admin_browser: TestClient, shared: Path) -> None:
+    status = helper_status()
+    status["unit"] |= {"address": "", "data_dir": "photobook-data"}
+    (shared / "status.json").write_text(json.dumps(status))
+
+    page = admin_browser.get(SERVER).text
+
+    text = text_of(page)
+    assert "Other devices in the network can connect." in text
+    assert "The database inside it moves along." not in text
+    assert "Database folder The Podman volume photobook-data" in text
+    assert 'action="/admin/settings/server/database"' not in page
+
+
+def test_changes_the_port(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+
+    response = send(admin_browser, "port", url="http://testserver:8737", port="9000", password=PASSWORD)
+
+    assert response.status_code == 200  # the page itself: the server may be gone before a redirect is followed
+    assert request_lines(shared) == ["kind=port", "value=9000"]
+    text = text_of(response.text)
+    assert "The server restarts on port 9000 in a few seconds: continue at" in text
+    assert '<a href="http://testserver:9000/admin/settings?section=server">' in response.text
+    assert "The apps connect to the new port from now on" in text
+
+
+def test_a_port_change_through_a_proxy_has_no_new_address_to_offer(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+
+    response = send(admin_browser, "port", url="http://testserver:8080", port="9000", password=PASSWORD)  # a proxy
+
+    assert "a reverse proxy in front of it needs the new port too" in text_of(response.text)
+    assert "continue at" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("form", "kind", "noun"), [("library", "library_dir", "library"), ("database", "data_dir", "database")]
+)
+def test_moves_a_folder(admin_browser: TestClient, shared: Path, form: str, kind: str, noun: str) -> None:
+    helper_says(shared)
+
+    response = send(admin_browser, form, folder="/home/kid/Photos", password=PASSWORD)
+
+    assert response.status_code == 200
+    assert request_lines(shared) == [f"kind={kind}", "value=/home/kid/Photos"]
+    assert f"The server stops while the {noun} moves to /home/kid/Photos" in text_of(response.text)
+
+
+def test_needs_the_password_again(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+
+    response = send(admin_browser, "port", port="9000", password="not the password")
+
+    assert response.status_code == 403
+    assert "Wrong password." in response.text
+    assert field_value(response.text, "port", "port") == "9000"  # kept for another try
+    assert not (shared / "request").exists()
+
+
+@pytest.mark.parametrize(
+    ("form", "fields", "message"),
+    [
+        pytest.param("port", {"port": "80"}, "Port: A port from 1024 to 65535.", id="port"),
+        pytest.param("library", {"folder": "Photos"}, "Folder: A full path from /", id="folder"),
+    ],
+)
+def test_a_refused_value_stays_in_its_form(
+    admin_browser: TestClient, shared: Path, form: str, fields: dict[str, str], message: str
+) -> None:
+    helper_says(shared)
+
+    response = send(admin_browser, form, password=PASSWORD, **fields)
+
+    assert response.status_code == 422
+    assert message in response.text
+    assert field_value(response.text, form, next(iter(fields))) == next(iter(fields.values()))
+    assert not (shared / "request").exists()
+
+
+def test_waits_while_the_helper_works(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared, state="working", phase="copying", progress={"done": 250, "total": 1000}, outcome=None)
+
+    page = admin_browser.get(SERVER).text
+
+    assert "The host helper is working on a change (copying, 25%)." in text_of(page)
+    assert page.count("<fieldset disabled>") == 3
+    response = send(admin_browser, "port", port="9000", password=PASSWORD)
+    assert response.status_code == 409
+    assert "Server Management is busy." in response.text
+    assert not (shared / "request").exists()
+
+
+def test_says_when_the_helper_has_not_taken_a_request(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+    send(admin_browser, "port", port="9000", password=PASSWORD)
+    assert "The host helper is working on a change." in text_of(admin_browser.get(SERVER).text)
+    eleven_minutes_ago = time.time() - 11 * 60
+    os.utime(shared / "request", (eleven_minutes_ago, eleven_minutes_ago))
+
+    page = admin_browser.get(SERVER).text
+
+    assert "without being taken. Is the helper running?" in text_of(page)
+    assert "systemctl --user status photobook-db-manage.path" in page
+    assert "<fieldset disabled>" not in page  # a new request may replace it
+
+
+def test_every_setting_can_be_searched_for_with_a_helper(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+
+    page = admin_browser.get(SERVER).text
+
+    on_the_page = re.findall(r'class="(?:[\w-]+ )?setting" id="([\w-]+)"', page)
+    assert on_the_page == ["server-port", "server-library-folder", "server-database-folder", "server-last-change"]
+    assert on_the_page == [setting_id for key, setting_id, _keywords, _label in search_index(page) if key == "server"]
+
+
+def test_the_library_section_leads_to_server_management(admin_browser: TestClient) -> None:
+    page = admin_browser.get("/admin/settings?section=library").text
+
+    assert '<a href="/admin/settings?section=server">Server</a> moves it.' in page

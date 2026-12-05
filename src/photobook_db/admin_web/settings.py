@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The server's settings, a section at a time (`?section=`), each with a form of its own."""
+"""The server's settings, a section at a time (`?section=`), each with a form of its own; Server is Server
+Management, carried out by the host helper."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -14,13 +16,15 @@ from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, 
 from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web._theme import PLASMA_ACCENT_COLORS
 from photobook_db.services.importer import IMAGE_UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
+from photobook_db.services.server_management import ManagementState, RequestKind, ServerManagement
 from photobook_db.services.server_settings import ServerSettings, SettingsChanges
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/settings")
 
 MIB = 1024 * 1024
-SECTIONS = {"general": "General", "uploads": "Uploads", "library": "Library", "updates": "Updates"}  # sidebar order
+# The sidebar's order
+SECTIONS = {"general": "General", "uploads": "Uploads", "library": "Library", "updates": "Updates", "server": "Server"}
 
 
 @dataclass(frozen=True)
@@ -30,6 +34,22 @@ class SettingsForm:
     path_template: str
     max_image_upload_mib: int
     max_video_upload_mib: int
+
+
+@dataclass(frozen=True)
+class ServerForm:
+    """The Server section's fields: what the host helper reports, or what was entered and refused."""
+
+    port: str
+    library_dir: str
+    data_dir: str
+
+
+@dataclass(frozen=True)
+class SentRequest:
+    kind: RequestKind
+    value: str
+    new_address: str | None  # after a port change: this page at the new port, when the browser reaches it directly
 
 
 @router.get("", response_class=HTMLResponse)
@@ -110,6 +130,86 @@ def save_update_check(
     return RedirectResponse("/admin/settings?section=updates&saved=true", status_code=303)
 
 
+@router.post("/server/port", response_class=HTMLResponse)
+def change_port(
+    request: Request, session: AdminForm, port: Annotated[int, Form()], password: Annotated[str, Form()]
+) -> HTMLResponse:
+    stored = _stored_server_form(_server_management(request).current())
+    entered = ServerForm(str(port), stored.library_dir, stored.data_dir)
+    return _send_to_helper(
+        request, session, password, entered, RequestKind.PORT, str(port), lambda helper: helper.request_port(port)
+    )
+
+
+@router.post("/server/library", response_class=HTMLResponse)
+def move_library(
+    request: Request, session: AdminForm, folder: Annotated[str, Form()], password: Annotated[str, Form()]
+) -> HTMLResponse:
+    stored = _stored_server_form(_server_management(request).current())
+    entered = ServerForm(stored.port, folder, stored.data_dir)
+    return _send_to_helper(
+        request, session, password, entered, RequestKind.LIBRARY_DIR, folder.strip(),
+        lambda helper: helper.request_folder(RequestKind.LIBRARY_DIR, folder),
+    )
+
+
+@router.post("/server/database", response_class=HTMLResponse)
+def move_database(
+    request: Request, session: AdminForm, folder: Annotated[str, Form()], password: Annotated[str, Form()]
+) -> HTMLResponse:
+    stored = _stored_server_form(_server_management(request).current())
+    entered = ServerForm(stored.port, stored.library_dir, folder)
+    return _send_to_helper(
+        request, session, password, entered, RequestKind.DATA_DIR, folder.strip(),
+        lambda helper: helper.request_folder(RequestKind.DATA_DIR, folder),
+    )
+
+
+def _send_to_helper(
+    request: Request,
+    session: AdminSession,
+    password: str,
+    entered: ServerForm,
+    kind: RequestKind,
+    value: str,
+    send: Callable[[ServerManagement], str],
+) -> HTMLResponse:
+    """Answered with the page itself, not a redirect: the server may restart before a browser could follow one."""
+    management = _server_management(request)
+    port_before = _unit_port(management.current())
+    try:
+        request.app.state.auth.confirm_password(session.user.id, password)
+        send(management)
+    except Problem as problem:
+        return _page(
+            request, session, "server", _stored_form(request), error=problem_message(problem), server_form=entered,
+            status_code=problem.status,
+        )
+
+    new_address = None
+    browser_port = request.url.port or (443 if request.url.scheme == "https" else 80)
+    if kind == RequestKind.PORT and browser_port == port_before:  # not through a proxy on another port
+        new_address = str(request.url.replace(port=int(value), path="/admin/settings", query="section=server"))
+    return _page(request, session, "server", _stored_form(request), sent=SentRequest(kind, value, new_address))
+
+
+def _server_management(request: Request) -> ServerManagement:
+    return request.app.state.server_management
+
+
+def _unit_port(state: ManagementState) -> int | None:
+    unit = state.status.unit if state.status is not None else None
+    return None if unit is None else unit.port
+
+
+def _stored_server_form(state: ManagementState) -> ServerForm:
+    unit = state.status.unit if state.status is not None else None
+    if unit is None:
+        return ServerForm("", "", "")
+
+    return ServerForm("" if unit.port is None else str(unit.port), unit.library_dir or "", unit.data_dir or "")
+
+
 def _changed_limit(entered_mib: int, stored_bytes: int) -> int | None:
     """The form shows whole MiB, so an untouched field keeps a limit the API set in bytes."""
     return None if entered_mib == stored_bytes // MIB else entered_mib * MIB
@@ -142,9 +242,12 @@ def _page(
     error: str | None = None,
     saved: bool = False,
     relayout_job: int | None = None,
+    server_form: ServerForm | None = None,
+    sent: SentRequest | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
     settings = _server_settings(request).current()
+    server_management = _server_management(request).current()
     context = {
         "session": session,
         "sections": SECTIONS,
@@ -161,5 +264,8 @@ def _page(
         "update_check": request.app.state.updates.enabled(),
         "last_update_check": request.app.state.updates.last_check(),
         "server_version": request.app.state.updates.current_version,
+        "server": server_management,
+        "server_form": server_form or _stored_server_form(server_management),
+        "sent": sent,
     }
     return templates.TemplateResponse(request, "settings.html", context, status_code=status_code)

@@ -256,6 +256,11 @@ dd { margin: 0; }
     100% { outline: 3px solid transparent; }
 }
 .settings-content > h2:first-child { margin-top: 0; }
+/* Server Management: the host helper's last lines, opened on request */
+.helper-log { margin-top: 0.8rem; }
+.helper-log summary { cursor: pointer; color: var(--muted-text); font-size: 0.9rem; }
+.helper-log pre { overflow-x: auto; white-space: pre-wrap; font-size: 0.85rem; }
+.setting pre { white-space: pre-wrap; overflow-wrap: anywhere; }  /* a command, whole when copied */
 @media (max-width: 44rem) {
     .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
     .settings-sidebar-column { position: static; }
