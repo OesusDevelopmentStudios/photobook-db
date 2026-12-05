@@ -385,86 +385,28 @@ def test_undoing_0_2_0_refuses_while_videos_are_stored(database: Database, datab
     assert rows(database_path, "SELECT COUNT(*) FROM media") == [(1,)]
 
 
-DELETE_PERMISSION = "0003_delete_permission"
+RELEASE_0_3_0 = "0003_release_0_3_0"
 USER_ROWS = "SELECT id, username, password_hash, role, created_at FROM user ORDER BY id"
+MEDIA_0_2_0_ROWS = (
+    "SELECT id, sha256, storage_path, original_filename, mime_type, width, height, file_size, taken_at, "
+    "taken_at_source, imported_at, updated_at, imported_by_user_id, revision, media_kind FROM media ORDER BY id"
+)
+LINK_0_2_0_ROWS = "SELECT media_id, tag_id, added_at FROM media_tag ORDER BY tag_id, media_id"
+JOB_KINDS = "SELECT id, kind, status FROM job ORDER BY id"
 
 
-def test_the_delete_permission_starts_off_and_goes_without_losing_users(database_path: Path) -> None:
-    migrate(database_path, RELEASE_0_2_0)
+def add_0_2_0_rows(database_path: Path, folder_imports: bool = True) -> None:
+    """Two users, four photos, an album and a general tag on some of them, and jobs, as 0.2.0 stored them."""
     execute(
         database_path,
         "INSERT INTO user (id, username, password_hash, role, created_at) "
         "VALUES (5, 'sample_user', 'x', 'user', '2024-05-01 09:00:00'), "
         "(6, 'admin_user', 'y', 'admin', '2024-05-01 09:00:00')",
-    )
-    users = rows(database_path, USER_ROWS)
-
-    migrate(database_path, DELETE_PERMISSION)
-
-    assert rows(database_path, "SELECT id, may_delete_media FROM user ORDER BY id") == [(5, 0), (6, 0)]
-    execute(database_path, "UPDATE user SET may_delete_media = 1 WHERE id = 5")
-
-    migrate(database_path, RELEASE_0_2_0, downgrade=True)
-
-    engine = create_sqlite_engine(database_path)
-    columns = {column["name"] for column in inspect(engine).get_columns("user")}
-    engine.dispose()
-    assert "may_delete_media" not in columns
-    assert rows(database_path, USER_ROWS) == users
-
-
-DELETIONS = "0004_deletions"
-MEDIA_0_2_0_ROWS = (
-    "SELECT id, sha256, storage_path, original_filename, mime_type, width, height, file_size, taken_at, "
-    "taken_at_source, imported_at, updated_at, imported_by_user_id, revision, media_kind FROM media ORDER BY id"
-)
-
-
-def test_deletions_come_and_go_without_losing_media(database_path: Path) -> None:
-    """Undoing it brings deleted media back: without the column, nothing says they were deleted."""
-    migrate(database_path, DELETE_PERMISSION)
-    execute(
-        database_path,
-        "INSERT INTO user (id, username, password_hash, role, created_at, may_delete_media) "
-        "VALUES (5, 'sample_user', 'x', 'user', '2024-05-01 09:00:00', 1)",
         "INSERT INTO media (id, sha256, storage_path, original_filename, mime_type, width, height, file_size, "
         "taken_at, taken_at_source, imported_at, updated_at, imported_by_user_id, revision, media_kind) VALUES "
-        f"(3, '{'ab' * 32}', 'photo/beach.jpg', 'beach.jpg', 'image/jpeg', 40, 30, 1234, '2024-05-01 10:00:00', "
-        "'exif', '2024-05-02 10:00:00', '2024-05-03 10:00:00', 5, 0, 'image'), "
-        f"(8, '{'cd' * 32}', 'photo/dunes.png', 'dunes.png', 'image/png', 64, 48, 987, '2024-06-01 10:00:00', "
-        "'file_mtime', '2024-06-02 11:00:00', '2024-06-02 11:00:00', NULL, 1, 'image')",
-    )
-    media = rows(database_path, MEDIA_0_2_0_ROWS)
-
-    migrate(database_path, DELETIONS)
-
-    assert rows(database_path, MEDIA_0_2_0_ROWS) == media
-    assert rows(database_path, "SELECT id, deletion_id FROM media ORDER BY id") == [(3, None), (8, None)]
-    execute(
-        database_path,
-        "INSERT INTO deletion (id, user_id, created_at, media_count) VALUES (1, 5, '2026-12-01 10:00:00', 1)",
-        "UPDATE media SET deletion_id = 1 WHERE id = 8",
-    )
-
-    migrate(database_path, DELETE_PERMISSION, downgrade=True)
-
-    assert rows(database_path, MEDIA_0_2_0_ROWS) == media
-    assert rows(database_path, "SELECT name FROM sqlite_master WHERE name = 'deletion'") == []
-
-
-ALBUM_ORDER = "0005_album_order"
-
-
-def test_albums_get_positions_in_their_old_order_and_lose_them_on_the_way_back(database_path: Path) -> None:
-    """0.2's order: when each item was added, then its file name. Other tags get no position."""
-    migrate(database_path, DELETIONS)
-    execute(
-        database_path,
-        "INSERT INTO media (id, sha256, storage_path, original_filename, mime_type, width, height, file_size, "
-        "taken_at, taken_at_source, imported_at, updated_at, revision, media_kind) VALUES "
         + ", ".join(
             f"({media_id}, '{media_id:064x}', 'photo/{name}', '{name}', 'image/jpeg', 4, 3, 10, '2024-05-01 10:00:00', "
-            "'exif', '2024-05-02 10:00:00', '2024-05-02 10:00:00', 0, 'image')"
+            "'exif', '2024-05-02 10:00:00', '2024-05-02 10:00:00', 5, 0, 'image')"
             for media_id, name in ((1, "lake.jpg"), (2, "hills.jpg"), (3, "beach.jpg"), (4, "city.jpg"))
         ),
         "INSERT INTO tag (id, namespace_id, name) SELECT 40, id, 'trip' FROM namespace WHERE name = 'album'",
@@ -472,63 +414,59 @@ def test_albums_get_positions_in_their_old_order_and_lose_them_on_the_way_back(d
         "INSERT INTO media_tag (media_id, tag_id, added_at) VALUES "
         "(1, 40, '2025-02-01 00:00:00'), (2, 40, '2025-01-01 00:00:00'), (3, 40, '2025-02-01 00:00:00'), "
         "(1, 41, '2025-03-01 00:00:00'), (4, 41, '2025-03-01 00:00:00')",
+        "INSERT INTO job (id, kind, status, params, progress_done, created_at) VALUES "
+        "(2, 'relayout', 'done', '{}', 0, '2026-11-02 10:00:00')"
+        + (
+            ", (1, 'folder_import', 'done', '{\"source_subdir\": \"trip\"}', 3, '2026-11-01 10:00:00'), "
+            "(3, 'folder_import', 'queued', '{\"source_subdir\": \"\"}', 0, '2026-11-03 10:00:00')"
+            if folder_imports else ""
+        ),
     )
-    links = "SELECT media_id, tag_id, added_at FROM media_tag ORDER BY tag_id, media_id"
-    before = rows(database_path, links)
 
-    migrate(database_path, ALBUM_ORDER)
 
+def test_upgrade_from_0_2_0_keeps_every_row(database_path: Path) -> None:
+    migrate(database_path, RELEASE_0_2_0)
+    add_0_2_0_rows(database_path)
+    before = [rows(database_path, query) for query in (USER_ROWS, MEDIA_0_2_0_ROWS, LINK_0_2_0_ROWS, TAG_ROWS)]
+
+    migrate(database_path, RELEASE_0_3_0)
+
+    assert [rows(database_path, query) for query in (USER_ROWS, MEDIA_0_2_0_ROWS, LINK_0_2_0_ROWS, TAG_ROWS)] == before
+    # Nobody may delete at first, and nothing is deleted
+    assert rows(database_path, "SELECT id, may_delete_media FROM user ORDER BY id") == [(5, 0), (6, 0)]
+    assert rows(database_path, "SELECT DISTINCT deletion_id FROM media") == [(None,)]
+    assert rows(database_path, "SELECT COUNT(*) FROM deletion") == [(0,)]
+    # An album keeps 0.2's order: when each item was added, then its file name. Other tags get no position.
     assert rows(database_path, "SELECT media_id, position FROM media_tag WHERE tag_id = 40 ORDER BY position") == [
         (2, 1024), (3, 2048), (1, 3072)  # hills first; then beach and lake, added at the same moment, by name
     ]
     assert rows(database_path, "SELECT position FROM media_tag WHERE tag_id = 41") == [(None,), (None,)]
-
-    migrate(database_path, DELETIONS, downgrade=True)
-
-    assert rows(database_path, links) == before
-
-
-NO_FOLDER_IMPORTS = "0006_no_folder_imports"
-JOB_KINDS = "SELECT id, kind, status FROM job ORDER BY id"
+    # Folder imports are gone with their jobs; the others stay
+    assert rows(database_path, JOB_KINDS) == [(2, "relayout", "done")]
+    assert rows(database_path, "SELECT COUNT(*) FROM import_failure") == [(0,)]
 
 
-def test_folder_import_jobs_go_and_the_others_stay(database_path: Path) -> None:
-    migrate(database_path, ALBUM_ORDER)
+def test_undoing_0_3_0_gives_back_the_0_2_0_database(database_path: Path, tmp_path: Path) -> None:
+    """Deleted media come back: without the column, nothing says they were deleted."""
+    migrate(database_path, RELEASE_0_2_0)
+    add_0_2_0_rows(database_path, folder_imports=False)  # those cannot come back
+    queries = (USER_ROWS, MEDIA_0_2_0_ROWS, LINK_0_2_0_ROWS, TAG_ROWS, JOB_KINDS)
+    before = [rows(database_path, query) for query in queries]
+    migrate(database_path, RELEASE_0_3_0)
     execute(
         database_path,
-        "INSERT INTO job (id, kind, status, params, progress_done, created_at) VALUES "
-        "(1, 'folder_import', 'done', '{\"source_subdir\": \"trip\"}', 3, '2026-11-01 10:00:00'), "
-        "(2, 'relayout', 'done', '{}', 0, '2026-11-02 10:00:00'), "
-        "(3, 'folder_import', 'queued', '{\"source_subdir\": \"\"}', 0, '2026-11-03 10:00:00')",
-    )
-
-    migrate(database_path, NO_FOLDER_IMPORTS)
-
-    assert rows(database_path, JOB_KINDS) == [(2, "relayout", "done")]
-
-    migrate(database_path, ALBUM_ORDER, downgrade=True)
-
-    assert rows(database_path, JOB_KINDS) == [(2, "relayout", "done")]
-
-
-IMPORT_FAILURES = "0007_import_failures"
-
-
-def test_import_failures_come_and_go(database_path: Path) -> None:
-    migrate(database_path, NO_FOLDER_IMPORTS)
-
-    migrate(database_path, IMPORT_FAILURES)
-
-    execute(
-        database_path,
-        "INSERT INTO user (id, username, password_hash, role, created_at, may_delete_media) "
-        "VALUES (5, 'sample_user', 'x', 'user', '2024-05-01 09:00:00', 0)",
+        "UPDATE user SET may_delete_media = 1 WHERE id = 5",
+        "INSERT INTO deletion (id, user_id, created_at, media_count) VALUES (1, 5, '2026-12-01 10:00:00', 1)",
+        "UPDATE media SET deletion_id = 1 WHERE id = 4",
+        "UPDATE media_tag SET position = 512 WHERE media_id = 1 AND tag_id = 40",
         "INSERT INTO import_failure (user_id, file_name, code, title, detail, created_at) "
         "VALUES (5, 'notes.jpg', 'unsupported_media_type', 'Not a supported image', NULL, '2026-12-04 10:00:00')",
     )
-    assert rows(database_path, "SELECT user_id, file_name FROM import_failure") == [(5, "notes.jpg")]
 
-    migrate(database_path, NO_FOLDER_IMPORTS, downgrade=True)
+    migrate(database_path, RELEASE_0_2_0, downgrade=True)
 
-    assert rows(database_path, "SELECT name FROM sqlite_master WHERE name = 'import_failure'") == []
-    assert rows(database_path, "SELECT id, username FROM user") == [(5, "sample_user")]
+    assert [rows(database_path, query) for query in queries] == before
+    # The same tables, indexes and constraints as 0.2.0 made
+    fresh_0_2_0 = tmp_path / "fresh.sqlite3"
+    migrate(fresh_0_2_0, RELEASE_0_2_0)
+    assert comparable(schema(database_path)) == comparable(schema(fresh_0_2_0))
