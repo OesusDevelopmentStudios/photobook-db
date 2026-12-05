@@ -143,6 +143,15 @@ if [ "$assume_defaults" = no ] && ! { true </dev/tty; } 2>/dev/null; then
     fail "no terminal to ask in: give the options and --yes (see --help)"
 fi
 
+# The service of a pipx install (before 0.3.0) has the container's name, and a unit file of the user's own wins over
+# the one Quadlet makes: the old server would go on running instead of the container.
+if [ -e "$SYSTEMD_USER_DIR/photobook-db.service" ]; then
+    fail "an older photobook-db service is set up ($SYSTEMD_USER_DIR/photobook-db.service) and would run instead of
+the container. Stop and remove it first:
+  systemctl --user disable --now photobook-db
+  rm $SYSTEMD_USER_DIR/photobook-db.service"
+fi
+
 if [ -e "$UNIT_FILE" ] && [ "$replace" = no ]; then
     [ "$assume_defaults" = no ] || fail "$UNIT_FILE exists already; add --replace to replace it"
     [ "$(ask_yes_no "photobook-db is set up already. Replace its unit file? The photos, videos and database stay" no)" = yes ] \

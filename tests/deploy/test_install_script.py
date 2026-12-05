@@ -295,6 +295,21 @@ def test_accepts_podman_4_6(machine: Machine) -> None:
     assert machine.unit_file.exists()
 
 
+def test_refuses_while_an_older_service_would_run_instead(machine: Machine) -> None:
+    """A pipx install's photobook-db.service, which hides the one Quadlet makes."""
+    machine.systemd_user_dir.mkdir(parents=True)
+    old_service = machine.systemd_user_dir / "photobook-db.service"
+    old_service.write_text("[Service]\nExecStart=%h/.local/bin/photobook-db serve\n")
+
+    result = install(machine, "--yes")
+
+    assert result.returncode != 0
+    assert "an older photobook-db service is set up" in result.stderr
+    assert "systemctl --user disable --now photobook-db" in result.stderr
+    assert not machine.unit_file.exists()
+    assert not any(call.startswith(("systemctl --user restart", "podman run")) for call in machine.calls())
+
+
 def test_keeps_an_existing_unit_unless_asked_to_replace_it(machine: Machine) -> None:
     machine.unit_file.parent.mkdir(parents=True)
     machine.unit_file.write_text("[Container]\nImage=localhost/photobook-db:latest\n")
