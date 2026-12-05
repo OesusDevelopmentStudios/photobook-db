@@ -3,8 +3,8 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 #
 # Installs photobook-db on this computer: a Podman container that systemd runs as a service of your user,
-# never as root. It asks where things go, each with a default, writes the Quadlet unit, starts the server
-# and tells you how to create the admin account.
+# never as root. It asks where things go, each with a default, writes the Quadlet unit, starts the server,
+# adds the host helper for the web admin's Server Management and tells you how to create the admin account.
 #
 #   curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh
 #   curl -fsSL …/install.sh | sh -s -- --version 0.2.0     # a fixed release instead of the latest
@@ -17,6 +17,12 @@ SERVER_PORT=8737  # inside the container
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd"
 UNIT_FILE="$UNIT_DIR/photobook-db.container"
 START_TIMEOUT=900  # seconds; the first start downloads the image
+# The host helper: the server asks it through MANAGE_DIR (/manage inside) for what a container cannot change itself.
+# The paths are fixed: the helper and its units use them too.
+MANAGE_DIR="$HOME/.local/share/photobook-db/manage"
+HELPER="$HOME/.local/libexec/photobook-db/manage.sh"
+SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+HELPER_IN_IMAGE=/usr/share/photobook-db/host
 
 usage() {
     cat <<'EOF'
@@ -158,14 +164,18 @@ fi
 [ -n "$lan" ] || lan=$(ask_yes_no "Can other devices in the network connect too?" no)
 [ -n "$boot" ] || boot=$(ask_yes_no "Start the server at boot, also before you log in?" yes)
 
-mkdir -p "$library" "$database" "$UNIT_DIR"
+manage_dir=$(folder "$MANAGE_DIR")
+mkdir -p "$library" "$database" "$manage_dir" "$UNIT_DIR"
 
 if [ -n "$version" ]; then
-    image_lines="Image=$IMAGE:$version"
+    image="$IMAGE:$version"
+    image_lines="Image=$image"
 else
-    image_lines="Image=$IMAGE:latest
+    image="$IMAGE:latest"
+    image_lines="Image=$image
 AutoUpdate=registry"
 fi
+health_command="python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:$SERVER_PORT/api/v1/server/info', timeout=5)\""
 
 if [ "$lan" = yes ]; then
     publish="PublishPort=$port:$SERVER_PORT"
@@ -192,11 +202,16 @@ ContainerName=photobook-db
 $publish
 Volume=$library:/library:Z
 Volume=$database:/data:Z
+# Server Management in the web admin asks the host helper through this folder
+Volume=$manage_dir:/manage:Z
 $machine_lines
 # Files the server writes belong to you
 UserNS=keep-id:uid=1000,gid=1000
-HealthCmd=python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$SERVER_PORT/api/v1/server/info', timeout=5)"
+HealthCmd=$health_command
 HealthInterval=1m
+# Checked every 2 seconds until the server first answers: a restart is known to have worked within seconds
+HealthStartupCmd=$health_command
+HealthStartupInterval=2s
 
 [Service]
 Restart=on-failure
@@ -221,6 +236,30 @@ if command -v curl >/dev/null 2>&1; then
         sleep 2
         waited=$((waited + 2))
     done
+fi
+
+# One file of the image's host helper, replaced only once it is complete.
+copy_from_image() {  # name, where it goes
+    if podman run --rm --entrypoint cat "$image" "$HELPER_IN_IMAGE/$1" >"$2.new" 2>/dev/null && [ -s "$2.new" ]; then
+        mv -f "$2.new" "$2"
+    else
+        rm -f "$2.new"
+        return 1
+    fi
+}
+
+# From the image, so the helper always matches the server; releases before 0.3.0 have none.
+mkdir -p "$(dirname "$HELPER")" "$SYSTEMD_USER_DIR"
+if copy_from_image manage.sh "$HELPER" \
+    && copy_from_image photobook-db-manage.path "$SYSTEMD_USER_DIR/photobook-db-manage.path" \
+    && copy_from_image photobook-db-manage.service "$SYSTEMD_USER_DIR/photobook-db-manage.service"; then
+    chmod 755 "$HELPER"
+    systemctl --user daemon-reload
+    systemctl --user enable --now photobook-db-manage.path
+    systemctl --user start photobook-db-manage.service  # its first status, so the server sees the helper
+    echo "Added the host helper for Server Management in the web admin: $HELPER"
+else
+    echo "This version of photobook-db has no helper for Server Management in the web admin."
 fi
 
 echo

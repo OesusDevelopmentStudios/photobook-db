@@ -7,6 +7,7 @@ folder: what it asks, the unit file it writes and what it starts. Nothing here t
 import fcntl
 import os
 import pty
+import shutil
 import subprocess
 import termios
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "install.sh"
+HOST_FILES = SCRIPT.parent / "host"  # the host helper, as the image carries it
 SETUP_CODE = "k7Qx2m"
 # As the server writes it on its first start
 SETUP_LOG_LINE = (
@@ -26,6 +28,10 @@ FAKE_COMMANDS = {
 case $1 in
     --version) echo "podman version ${{FAKE_PODMAN_VERSION:-5.6.0}}" ;;
     logs) echo "{SETUP_LOG_LINE}" ;;
+    run)  # run --rm --entrypoint cat <image> <file of the host helper>
+        [ -z "${{FAKE_IMAGE_WITHOUT_HELPER:-}}" ] || exit 1
+        for file; do :; done
+        cat "{HOST_FILES}/$(basename "$file")" ;;
 esac
 """,
     # is-failed: the service has not failed
@@ -51,6 +57,14 @@ class Machine:
     @property
     def unit_file(self) -> Path:
         return self.home / ".config" / "containers" / "systemd" / "photobook-db.container"
+
+    @property
+    def helper(self) -> Path:
+        return self.home / ".local" / "libexec" / "photobook-db" / "manage.sh"
+
+    @property
+    def systemd_user_dir(self) -> Path:
+        return self.home / ".config" / "systemd" / "user"
 
     def unit_lines(self) -> list[str]:
         return [line for line in self.unit_file.read_text().splitlines() if line and not line.startswith("#")]
@@ -142,6 +156,74 @@ def test_installs_with_the_defaults(machine: Machine) -> None:
     assert calls.index("systemctl --user daemon-reload") < calls.index("systemctl --user restart photobook-db")
     assert "loginctl enable-linger" in calls  # starts at boot
     assert f"http://localhost:8737/admin/setup with the setup code {SETUP_CODE}" in result.stdout
+
+
+def test_adds_the_host_helper(machine: Machine) -> None:
+    result = install(machine, "--yes")
+
+    assert result.returncode == 0, result.stderr
+    lines = machine.unit_lines()
+    manage_dir = machine.home / ".local" / "share" / "photobook-db" / "manage"
+    assert f"Volume={manage_dir}:/manage:Z" in lines
+    assert manage_dir.is_dir()
+    # The startup check is the usual one, made every 2 seconds until the first answer.
+    health = next(line.removeprefix("HealthCmd=") for line in lines if line.startswith("HealthCmd="))
+    assert f"HealthStartupCmd={health}" in lines
+    assert "HealthStartupInterval=2s" in lines
+
+    assert machine.helper.read_text() == (HOST_FILES / "manage.sh").read_text()
+    assert os.access(machine.helper, os.X_OK)
+    for unit in ["photobook-db-manage.path", "photobook-db-manage.service"]:
+        assert (machine.systemd_user_dir / unit).read_text() == (HOST_FILES / unit).read_text()
+    assert not list(machine.home.rglob("*.new"))
+
+    calls = machine.calls()
+    copy = "podman run --rm --entrypoint cat ghcr.io/oesusdevelopmentstudios/photobook-db:latest"
+    assert f"{copy} /usr/share/photobook-db/host/manage.sh" in calls
+    started = calls.index("systemctl --user restart photobook-db")  # the image is there once the server started
+    enabled = calls.index("systemctl --user enable --now photobook-db-manage.path")
+    assert started < calls.index(f"{copy} /usr/share/photobook-db/host/manage.sh") < enabled
+    assert "systemctl --user daemon-reload" in calls[started:enabled]  # the new units
+    assert calls[enabled + 1] == "systemctl --user start photobook-db-manage.service"  # its first status
+    assert f"Added the host helper for Server Management in the web admin: {machine.helper}" in result.stdout
+
+
+def test_installs_a_release_without_the_helper(machine: Machine) -> None:
+    machine.environment["FAKE_IMAGE_WITHOUT_HELPER"] = "1"
+
+    result = install(machine, "--yes", "--version", "0.2.0")
+
+    assert result.returncode == 0, result.stderr
+    assert "Image=ghcr.io/oesusdevelopmentstudios/photobook-db:0.2.0" in machine.unit_lines()
+    assert not machine.helper.exists()
+    assert not machine.systemd_user_dir.exists() or not any(machine.systemd_user_dir.iterdir())
+    assert not any("photobook-db-manage" in call for call in machine.calls())
+    assert "has no helper for Server Management" in result.stdout
+    assert "photobook-db runs at http://localhost:8737" in result.stdout
+
+
+QUADLET = shutil.which("quadlet") or next(
+    (path for path in ["/usr/libexec/podman/quadlet", "/usr/lib/podman/quadlet"] if os.access(path, os.X_OK)), None
+)
+
+
+@pytest.mark.skipif(QUADLET is None, reason="Podman's quadlet is not installed")
+def test_quadlet_accepts_the_unit(machine: Machine) -> None:
+    install(machine, "--yes", "--lan")
+
+    # Only reads the unit and prints the service it would make.
+    generated = subprocess.run(
+        [QUADLET, "-dryrun", "-user"],
+        env={**machine.environment, "QUADLET_UNIT_DIRS": str(machine.unit_file.parent)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert generated.returncode == 0, generated.stderr
+    assert "---photobook-db.service---" in generated.stdout
+    assert "--health-startup-interval 2s" in generated.stdout
+    assert ":/manage:Z" in generated.stdout
 
 
 def test_takes_every_answer_as_an_option(machine: Machine, tmp_path: Path) -> None:
