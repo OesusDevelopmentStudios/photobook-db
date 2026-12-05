@@ -31,4 +31,4 @@ jobs:
       - run: pip install -e '.[dev]'
       - run: pytest
       - run: flake8
-      - run: shellcheck deploy/install.sh  # tests/deploy run it with sh, which is dash here
+      - run: shellcheck deploy/install.sh deploy/host/manage.sh  # tests/deploy run them with sh, which is dash here

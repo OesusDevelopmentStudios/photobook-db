@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+#
+# Carries out one request from the web admin's Server Management page; photobook-db-manage.path starts it.
+
+[Unit]
+Description=photobook-db: carry out a request from Server Management
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/libexec/photobook-db/manage.sh

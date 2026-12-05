@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+#
+# Starts photobook-db-manage.service when the server asks the host helper for something: the web admin's Server
+# Management page writes a request into the folder the container shares with this computer. install.sh installs
+# this unit for your user.
+
+[Unit]
+Description=photobook-db: wait for a request to the host helper
+
+[Path]
+PathExists=%h/.local/share/photobook-db/manage/request
+
+[Install]
+WantedBy=default.target

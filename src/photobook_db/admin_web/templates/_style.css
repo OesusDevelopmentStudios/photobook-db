@@ -56,7 +56,7 @@ nav a { display: flex; align-items: center; padding: 0 1rem; color: var(--text);
 nav a:hover { background: var(--hover); color: var(--text); }
 nav a[aria-current="page"] { background: var(--hover); box-shadow: inset 0 -3px 0 var(--accent); }
 nav a.brand {
-    gap: 0.5rem; padding: 0 1.1rem; margin-right: 0.5rem; font-weight: 700;
+    gap: 0.5rem; padding: 001.1rem; margin-right: 0.5rem; font-weight: 700;
     background: var(--accent); color: var(--accent-text);
 }
 

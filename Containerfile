@@ -67,6 +67,10 @@ COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip install .
 
+# The host helper and its systemd units, for install.sh to copy out (podman run … cat): Server Management in the
+# web admin asks it for what the container cannot do itself, such as publishing the server on another port.
+COPY deploy/host /usr/share/photobook-db/host
+
 # The server does not need root. UID 1000 is the first user account on most systems, so files it
 # writes into mounted folders can belong to that user.
 RUN groupadd --gid 1000 photobook \
