@@ -17,6 +17,10 @@ from photobook_db.utils.time import utc_now
 
 NEEDED_HELPER_VERSION = 1  # the first with port and folder requests
 REQUEST_TIMEOUT = timedelta(minutes=10)  # a request the helper has not taken by then counts as failed
+# How long the server is away during a move, when the folder is copied to another disk and every file checked: the
+# pace of a USB hard disk, and time to stop and start. A rename on the same disk takes seconds instead.
+MOVE_BYTES_PER_SECOND = 50_000_000
+MOVE_RESTART_TIME = timedelta(seconds=30)
 PORT_RANGE = range(1024, 65536)
 # Podman's volume syntax, systemd's specifiers and the helper's own rules leave these out of a folder name.
 _FORBIDDEN_IN_FOLDERS = re.compile(r"[\s\x00-\x1f\x7f:%\\\"'$`]")
@@ -59,8 +63,16 @@ class ServerManagement:
     """Server Management through the host helper: what it reports in the shared folder, and requests to it (one at a
     time). Values are checked here as far as the server can; the helper checks them again against the host."""
 
-    def __init__(self, manage_dir: Path | None, now: Callable[[], datetime] = utc_now) -> None:
+    def __init__(
+        self,
+        manage_dir: Path | None,
+        library_dir: Path,
+        data_dir: Path,
+        now: Callable[[], datetime] = utc_now,
+    ) -> None:
+        """library_dir and data_dir: the folders as the server sees them, to measure what a move takes."""
         self._dir = manage_dir
+        self._folders = {RequestKind.LIBRARY_DIR: library_dir, RequestKind.DATA_DIR: data_dir}
         self._now = now
         self._lock = threading.Lock()  # between looking whether the helper is free and writing the request
 
@@ -104,6 +116,18 @@ class ServerManagement:
                 raise _invalid("folder", "It is there already")
 
             return self._write(kind, folder)
+
+    def move_estimate(self, kind: RequestKind) -> timedelta:
+        """How long the server will be away while the library (with a database inside it) or the database moves."""
+        size = 0
+        for folder, _subfolders, files in os.walk(self._folders[kind]):
+            for name in files:
+                try:
+                    size += os.lstat(os.path.join(folder, name)).st_size
+                except OSError:  # gone meanwhile
+                    pass
+
+        return MOVE_RESTART_TIME + timedelta(seconds=size / MOVE_BYTES_PER_SECOND)
 
     def _ready(self) -> ManagementState:
         state = self.current()

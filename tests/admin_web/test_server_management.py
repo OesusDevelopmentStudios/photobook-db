@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
+from photobook_db.admin_web.settings import _rough_duration
 from photobook_db.services.server_management import ServerManagement
 
 from ..helpers import PASSWORD
@@ -51,7 +53,11 @@ def shared(admin_browser: TestClient, tmp_path: Path) -> Path:
     """The folder shared with the host helper, as /manage is in the container."""
     folder = tmp_path / "manage"
     folder.mkdir()
-    admin_browser.app.state.server_management = ServerManagement(folder)
+    library = tmp_path / "measured-library"  # what a move would take; the app's own library is elsewhere
+    library.mkdir()
+    with (library / "clip.mp4").open("wb") as clip:
+        clip.truncate(6_000_000_000)  # sparse; 2 minutes at 50 MB/s, with the restart 2 minutes 30 seconds
+    admin_browser.app.state.server_management = ServerManagement(folder, library, tmp_path / "data")
     return folder
 
 
@@ -83,14 +89,15 @@ def field_value(page: str, form: str, name: str) -> str:
 def test_a_server_outside_the_container_has_no_server_management(admin_browser: TestClient) -> None:
     page = admin_browser.get(SERVER).text
 
-    assert "This server runs otherwise: change them where it is started" in text_of(page)
+    assert "Server Management is unavailable" in text_of(page)
+    assert "sh -s -- --replace" not in page  # nothing to add here
     assert "/admin/settings/server/" not in page
 
 
 def test_without_the_helper_says_how_to_add_it(admin_browser: TestClient, shared: Path) -> None:
     page = admin_browser.get(SERVER).text
 
-    assert "Server Management needs the host helper" in text_of(page)
+    assert "Server management component is missing." in text_of(page)
     assert "install.sh | sh -s -- --replace" in page
     assert "/admin/settings/server/" not in page
 
@@ -100,7 +107,8 @@ def test_a_helper_without_a_unit_says_so(admin_browser: TestClient, shared: Path
 
     page = admin_browser.get(SERVER).text
 
-    assert "The host helper finds no photobook-db unit to change" in text_of(page)
+    assert "Server management component is missing." in text_of(page)  # install.sh sets the unit up too
+    assert "install.sh | sh -s -- --replace" in page
     assert "/admin/settings/server/" not in page
 
 
@@ -158,16 +166,30 @@ def test_a_port_change_through_a_proxy_has_no_new_address_to_offer(admin_browser
 
 
 @pytest.mark.parametrize(
-    ("form", "kind", "noun"), [("library", "library_dir", "library"), ("database", "data_dir", "database")]
+    ("form", "kind", "noun", "back_in"),
+    [("library", "library_dir", "library", "3 minutes"), ("database", "data_dir", "database", "1 minute")],
 )
-def test_moves_a_folder(admin_browser: TestClient, shared: Path, form: str, kind: str, noun: str) -> None:
+def test_moves_a_folder(admin_browser: TestClient, shared: Path, form: str, kind: str, noun: str, back_in: str) -> None:
     helper_says(shared)
 
     response = send(admin_browser, form, folder="/home/kid/Photos", password=PASSWORD)
 
     assert response.status_code == 200
     assert request_lines(shared) == [f"kind={kind}", "value=/home/kid/Photos"]
-    assert f"The server stops while the {noun} moves to /home/kid/Photos" in text_of(response.text)
+    assert (
+        f"The server stops while the {noun} moves to /home/kid/Photos . "
+        f"The server should come back online in around {back_in}. "
+        "Please do not restart the host machine during this time."
+    ) in text_of(response.text)
+
+
+@pytest.mark.parametrize(
+    ("minutes", "shown"),
+    [(0, "1 minute"), (1.02, "2 minutes"), (59, "59 minutes"), (60, "1 hour"), (61, "1 hour 5 minutes"),
+     (120, "2 hours"), (122, "2 hours 5 minutes")],
+)
+def test_rounds_the_time_a_move_takes_up(minutes: float, shown: str) -> None:
+    assert _rough_duration(timedelta(minutes=minutes)) == shown
 
 
 def test_needs_the_password_again(admin_browser: TestClient, shared: Path) -> None:

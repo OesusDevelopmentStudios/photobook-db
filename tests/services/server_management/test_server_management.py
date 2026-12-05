@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from photobook_db.services.server_management import (
+    MOVE_RESTART_TIME,
     HelperRequest,
     Progress,
     RequestKind,
@@ -47,6 +48,11 @@ def helper_status(**changes: Any) -> dict[str, Any]:
     } | changes
 
 
+def managing(shared: Path | None) -> ServerManagement:
+    """Its library and database folders matter only to the move estimate, which has tests of its own."""
+    return ServerManagement(shared, Path("/nowhere/library"), Path("/nowhere/data"))
+
+
 @pytest.fixture
 def shared(tmp_path: Path) -> Path:
     folder = tmp_path / "manage"
@@ -63,7 +69,7 @@ def request_lines(shared: Path) -> list[str]:
 
 
 def test_without_a_shared_folder_there_is_nothing_to_manage() -> None:
-    management = ServerManagement(None)
+    management = managing(None)
 
     state = management.current()
 
@@ -75,7 +81,7 @@ def test_without_a_shared_folder_there_is_nothing_to_manage() -> None:
 
 
 def test_without_a_status_there_is_no_helper(shared: Path) -> None:
-    management = ServerManagement(shared)
+    management = managing(shared)
 
     state = management.current()
 
@@ -91,7 +97,7 @@ def test_without_a_status_there_is_no_helper(shared: Path) -> None:
 def test_reads_the_helpers_status(shared: Path) -> None:
     write_status(shared, helper_status())
 
-    state = ServerManagement(shared).current()
+    state = managing(shared).current()
 
     assert state.available
     assert not state.busy
@@ -119,7 +125,7 @@ def test_reads_a_move_in_progress(shared: Path) -> None:
         progress={"done": 1500, "total": 6000}, outcome=None, message=None, finished_at=None,
     ))
 
-    state = ServerManagement(shared).current()
+    state = managing(shared).current()
 
     assert state.busy
     assert state.status is not None
@@ -133,7 +139,7 @@ def test_reads_a_move_in_progress(shared: Path) -> None:
 def test_reads_a_status_without_a_unit(shared: Path) -> None:
     write_status(shared, helper_status(unit=None, request=None, outcome=None, message=None, finished_at=None, log=[]))
 
-    status = ServerManagement(shared).current().status
+    status = managing(shared).current().status
 
     assert status is not None
     assert status.unit is None
@@ -155,7 +161,7 @@ def test_reads_a_status_without_a_unit(shared: Path) -> None:
 def test_an_unreadable_status_counts_as_no_helper(shared: Path, status: str) -> None:
     write_status(shared, status)
 
-    state = ServerManagement(shared).current()
+    state = managing(shared).current()
 
     assert state.status is None
     assert not state.available
@@ -164,12 +170,12 @@ def test_an_unreadable_status_counts_as_no_helper(shared: Path, status: str) -> 
 def test_a_helper_older_than_needed_is_not_available(shared: Path) -> None:
     write_status(shared, helper_status(helper_version=0))
 
-    assert not ServerManagement(shared).current().available
+    assert not managing(shared).current().available
 
 
 def test_requests_a_port(shared: Path) -> None:
     write_status(shared, helper_status())
-    management = ServerManagement(shared)
+    management = managing(shared)
 
     request_id = management.request_port(9000)
 
@@ -195,14 +201,14 @@ def test_requests_a_port(shared: Path) -> None:
 def test_requests_a_folder(shared: Path, kind: RequestKind, folder: str, written: str) -> None:
     write_status(shared, helper_status())
 
-    request_id = ServerManagement(shared).request_folder(kind, folder)
+    request_id = managing(shared).request_folder(kind, folder)
 
     assert request_lines(shared) == [f"id={request_id}", f"kind={kind}", f"value={written}"]
 
 
 def test_one_request_at_a_time(shared: Path) -> None:
     write_status(shared, helper_status())
-    management = ServerManagement(shared)
+    management = managing(shared)
     management.request_port(9000)
 
     with pytest.raises(Problem) as refused:
@@ -216,7 +222,7 @@ def test_not_while_the_helper_works(shared: Path) -> None:
     write_status(shared, helper_status(state="working", outcome=None))
 
     with pytest.raises(Problem) as refused:
-        ServerManagement(shared).request_port(9000)
+        managing(shared).request_port(9000)
 
     assert refused.value.code == "server_management_busy"
     assert not (shared / "request").exists()
@@ -224,7 +230,7 @@ def test_not_while_the_helper_works(shared: Path) -> None:
 
 def test_a_request_not_taken_in_ten_minutes_counts_as_failed(shared: Path) -> None:
     write_status(shared, helper_status())
-    management = ServerManagement(shared)
+    management = managing(shared)
     management.request_port(9000)
     eleven_minutes_ago = time.time() - 11 * 60
     os.utime(shared / "request", (eleven_minutes_ago, eleven_minutes_ago))
@@ -250,7 +256,7 @@ def test_refuses_a_port(shared: Path, port: int, message: str) -> None:
     write_status(shared, helper_status())
 
     with pytest.raises(Problem) as refused:
-        ServerManagement(shared).request_port(port)
+        managing(shared).request_port(port)
 
     assert refused.value.code == "validation_error"
     assert refused.value.extra["errors"] == [{"field": "port", "message": message}]
@@ -274,7 +280,7 @@ def test_refuses_a_folder(shared: Path, kind: RequestKind, folder: str, message:
     write_status(shared, helper_status())
 
     with pytest.raises(Problem) as refused:
-        ServerManagement(shared).request_folder(kind, folder)
+        managing(shared).request_folder(kind, folder)
 
     assert refused.value.code == "validation_error"
     assert message in refused.value.extra["errors"][0]["message"]
@@ -287,6 +293,23 @@ def test_refuses_to_move_a_database_in_a_podman_volume(shared: Path) -> None:
     write_status(shared, status)
 
     with pytest.raises(Problem) as refused:
-        ServerManagement(shared).request_folder(RequestKind.DATA_DIR, "/home/kid/database")
+        managing(shared).request_folder(RequestKind.DATA_DIR, "/home/kid/database")
 
     assert "Podman volume photobook-data" in refused.value.extra["errors"][0]["message"]
+
+
+def test_estimates_how_long_a_move_takes(tmp_path: Path) -> None:
+    library = tmp_path / "library"
+    (library / "trip").mkdir(parents=True)
+    (library / "trip" / "clip.mp4").write_bytes(b"")
+    with (library / "trip" / "clip.mp4").open("r+b") as clip:
+        clip.truncate(4_000_000_000)  # sparse: counted as it is, 4 GB
+    data = library / ".photobook"  # inside the library, as install.sh sets it up
+    data.mkdir()
+    (data / "photobook.sqlite3").write_bytes(b"x" * 1_000_000)
+    (library / "elsewhere").symlink_to("/usr")  # a link is not followed
+    management = ServerManagement(None, library, data)
+
+    # At 50 MB/s, with 30 seconds to stop and start
+    assert management.move_estimate(RequestKind.LIBRARY_DIR) == MOVE_RESTART_TIME + timedelta(seconds=80.02)
+    assert management.move_estimate(RequestKind.DATA_DIR) == MOVE_RESTART_TIME + timedelta(seconds=0.02)

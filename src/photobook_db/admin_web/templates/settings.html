@@ -190,9 +190,9 @@
             The apps connect to the new port from now on: change the address saved in them.
             {% else %}
             Sent to the host helper. The server stops while the
-            {{ "library" if sent.kind == "library_dir" else "database" }} moves to <code>{{ sent.value }}</code>, so
-            these pages and the apps cannot reach it meanwhile: a moment on the same disk; to another disk, as long as
-            copying and checking every file takes. Reload this page afterwards to see how it went.
+            {{ "library" if sent.kind == "library_dir" else "database" }} moves to <code>{{ sent.value }}</code>.
+            The server should come back online in around {{ sent.back_in }}. Please do not restart the host machine
+            during this time. Reload this page afterwards to see how it went.
             {% endif %}
         </p>
         {% endif %}
@@ -202,7 +202,7 @@
             {% if not server.configured %}
             <p>Server Management is unavailable</p>
             {% else %}
-            <p>Server management component is missing. Ti fix please run install.sh agaian</p>
+            <p>Server management component is missing. To fix please run install.sh again</p>
             <pre><code>curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh -s -- --replace</code></pre>
             {% endif %}
         </div>

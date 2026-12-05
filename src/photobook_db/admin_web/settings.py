@@ -4,8 +4,10 @@
 """The server's settings, a section at a time (`?section=`), each with a form of its own; Server is Server
 Management, carried out by the host helper."""
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
@@ -50,6 +52,7 @@ class SentRequest:
     kind: RequestKind
     value: str
     new_address: str | None  # after a port change: this page at the new port, when the browser reaches it directly
+    back_in: str | None  # after a move request: about how long the server is away, e.g. "25 minutes"
 
 
 @router.get("", response_class=HTMLResponse)
@@ -177,6 +180,7 @@ def _send_to_helper(
     """Answered with the page itself, not a redirect: the server may restart before a browser could follow one."""
     management = _server_management(request)
     port_before = _unit_port(management.current())
+    back_in = None if kind == RequestKind.PORT else _rough_duration(management.move_estimate(kind))  # before it moves
     try:
         request.app.state.auth.confirm_password(session.user.id, password)
         send(management)
@@ -190,7 +194,19 @@ def _send_to_helper(
     browser_port = request.url.port or (443 if request.url.scheme == "https" else 80)
     if kind == RequestKind.PORT and browser_port == port_before:  # not through a proxy on another port
         new_address = str(request.url.replace(port=int(value), path="/admin/settings", query="section=server"))
-    return _page(request, session, "server", _stored_form(request), sent=SentRequest(kind, value, new_address))
+    sent = SentRequest(kind, value, new_address, back_in)
+    return _page(request, session, "server", _stored_form(request), sent=sent)
+
+
+def _rough_duration(duration: timedelta) -> str:
+    """Rounded up: whole minutes, above an hour 5 minutes at a time."""
+    minutes = max(1, math.ceil(duration.total_seconds() / 60))
+    if minutes < 60:
+        return "1 minute" if minutes == 1 else f"{minutes} minutes"
+
+    hours, rest = divmod(5 * math.ceil(minutes / 5), 60)
+    text = "1 hour" if hours == 1 else f"{hours} hours"
+    return text if rest == 0 else f"{text} {rest} minutes"
 
 
 def _server_management(request: Request) -> ServerManagement:

@@ -99,7 +99,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         )
         meta_tagging.start_if_needed()
         app.state.jobs.start()
-        app.state.server_management = ServerManagement(config.manage_dir)
+        app.state.server_management = ServerManagement(config.manage_dir, config.library_dir, config.data_dir)
         app.state.updates = UpdateCheck(settings, photobook_db.__version__)
         app.state.updates.start()
         _announce_setup_code(app.state.auth)
