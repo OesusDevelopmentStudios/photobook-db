@@ -1,0 +1,292 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""ServerManagement against a temporary shared folder, with status.json written as the host helper writes it."""
+
+import json
+import os
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from photobook_db.services.server_management import (
+    HelperRequest,
+    Progress,
+    RequestKind,
+    ServerManagement,
+    UnitValues,
+)
+from photobook_db.utils.problems import Problem
+from photobook_db.utils.time import utc_now
+
+LIBRARY = "/home/kid/Pictures/photobook-library"
+
+
+def helper_status(**changes: Any) -> dict[str, Any]:
+    """An idle helper after a port change, as deploy/host/manage.sh writes it."""
+    return {
+        "helper_version": 1,
+        "state": "idle",
+        "unit": {
+            "port": 8737,
+            "address": "127.0.0.1",
+            "image": "ghcr.io/oesusdevelopmentstudios/photobook-db:latest",
+            "library_dir": LIBRARY,
+            "data_dir": f"{LIBRARY}/.photobook",
+        },
+        "request": {"id": "4f1c", "kind": "port", "value": "8737"},
+        "phase": None,
+        "progress": None,
+        "outcome": "done",
+        "message": "The server now listens on port 8737.",
+        "finished_at": "2026-12-05T10:15:00Z",
+        "log": ["2026-12-05T10:14:58Z changing the port from 9000 to 8737", "2026-12-05T10:15:00Z done: …"],
+    } | changes
+
+
+@pytest.fixture
+def shared(tmp_path: Path) -> Path:
+    folder = tmp_path / "manage"
+    folder.mkdir()
+    return folder
+
+
+def write_status(shared: Path, status: dict[str, Any] | str) -> None:
+    (shared / "status.json").write_text(status if isinstance(status, str) else json.dumps(status))
+
+
+def request_lines(shared: Path) -> list[str]:
+    return (shared / "request").read_text().splitlines()
+
+
+def test_without_a_shared_folder_there_is_nothing_to_manage() -> None:
+    management = ServerManagement(None)
+
+    state = management.current()
+
+    assert not state.configured
+    assert not state.available
+    with pytest.raises(Problem) as refused:
+        management.request_port(9000)
+    assert refused.value.code == "server_management_unavailable"
+
+
+def test_without_a_status_there_is_no_helper(shared: Path) -> None:
+    management = ServerManagement(shared)
+
+    state = management.current()
+
+    assert state.configured
+    assert state.status is None
+    assert not state.available
+    with pytest.raises(Problem) as refused:
+        management.request_folder(RequestKind.LIBRARY_DIR, "/home/kid/Photos")
+    assert refused.value.code == "server_management_unavailable"
+    assert not (shared / "request").exists()
+
+
+def test_reads_the_helpers_status(shared: Path) -> None:
+    write_status(shared, helper_status())
+
+    state = ServerManagement(shared).current()
+
+    assert state.available
+    assert not state.busy
+    status = state.status
+    assert status is not None
+    assert status.helper_version == 1
+    assert not status.working
+    assert status.unit == UnitValues(
+        port=8737,
+        address="127.0.0.1",
+        image="ghcr.io/oesusdevelopmentstudios/photobook-db:latest",
+        library_dir=LIBRARY,
+        data_dir=f"{LIBRARY}/.photobook",
+    )
+    assert status.request == HelperRequest(id="4f1c", kind="port", value="8737")
+    assert status.outcome == "done"
+    assert status.message == "The server now listens on port 8737."
+    assert status.finished_at == datetime(2026, 12, 5, 10, 15)  # UTC, naive
+    assert status.log[0].endswith("changing the port from 9000 to 8737")
+
+
+def test_reads_a_move_in_progress(shared: Path) -> None:
+    write_status(shared, helper_status(
+        state="working", request={"id": None, "kind": "library_dir", "value": "/mnt/photos"}, phase="copying",
+        progress={"done": 1500, "total": 6000}, outcome=None, message=None, finished_at=None,
+    ))
+
+    state = ServerManagement(shared).current()
+
+    assert state.busy
+    assert state.status is not None
+    assert state.status.working
+    assert state.status.request == HelperRequest(id=None, kind="library_dir", value="/mnt/photos")
+    assert state.status.phase == "copying"
+    assert state.status.progress == Progress(done=1500, total=6000)
+    assert state.status.finished_at is None
+
+
+def test_reads_a_status_without_a_unit(shared: Path) -> None:
+    write_status(shared, helper_status(unit=None, request=None, outcome=None, message=None, finished_at=None, log=[]))
+
+    status = ServerManagement(shared).current().status
+
+    assert status is not None
+    assert status.unit is None
+    assert status.request is None
+    assert status.log == ()
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        pytest.param("not JSON", id="not_json"),
+        pytest.param("[]", id="not_an_object"),
+        pytest.param(json.dumps(helper_status(helper_version=None)), id="no_version"),
+        pytest.param(json.dumps(helper_status(helper_version="1")), id="version_as_text"),
+        pytest.param(json.dumps(helper_status(unit="8737")), id="unit_not_an_object"),
+        pytest.param(json.dumps(helper_status(finished_at="yesterday")), id="no_time"),
+    ],
+)
+def test_an_unreadable_status_counts_as_no_helper(shared: Path, status: str) -> None:
+    write_status(shared, status)
+
+    state = ServerManagement(shared).current()
+
+    assert state.status is None
+    assert not state.available
+
+
+def test_a_helper_older_than_needed_is_not_available(shared: Path) -> None:
+    write_status(shared, helper_status(helper_version=0))
+
+    assert not ServerManagement(shared).current().available
+
+
+def test_requests_a_port(shared: Path) -> None:
+    write_status(shared, helper_status())
+    management = ServerManagement(shared)
+
+    request_id = management.request_port(9000)
+
+    assert request_lines(shared) == [f"id={request_id}", "kind=port", "value=9000"]
+    assert sorted(path.name for path in shared.iterdir()) == ["request", "status.json"]  # nothing half written
+    state = management.current()
+    assert state.waiting is not None
+    assert state.waiting.id == request_id
+    assert state.waiting.kind == "port"
+    assert state.waiting.value == "9000"
+    assert abs(state.waiting.written_at - utc_now()) < timedelta(seconds=5)
+    assert not state.waiting.timed_out
+    assert state.busy
+
+
+@pytest.mark.parametrize(
+    ("kind", "folder", "written"),
+    [
+        pytest.param(RequestKind.LIBRARY_DIR, "/home/kid/Photos", "/home/kid/Photos", id="library"),
+        pytest.param(RequestKind.DATA_DIR, " /mnt/disk/photobook/ ", "/mnt/disk/photobook", id="database_tidied"),
+    ],
+)
+def test_requests_a_folder(shared: Path, kind: RequestKind, folder: str, written: str) -> None:
+    write_status(shared, helper_status())
+
+    request_id = ServerManagement(shared).request_folder(kind, folder)
+
+    assert request_lines(shared) == [f"id={request_id}", f"kind={kind}", f"value={written}"]
+
+
+def test_one_request_at_a_time(shared: Path) -> None:
+    write_status(shared, helper_status())
+    management = ServerManagement(shared)
+    management.request_port(9000)
+
+    with pytest.raises(Problem) as refused:
+        management.request_port(9001)
+
+    assert refused.value.code == "server_management_busy"
+    assert "value=9000" in request_lines(shared)
+
+
+def test_not_while_the_helper_works(shared: Path) -> None:
+    write_status(shared, helper_status(state="working", outcome=None))
+
+    with pytest.raises(Problem) as refused:
+        ServerManagement(shared).request_port(9000)
+
+    assert refused.value.code == "server_management_busy"
+    assert not (shared / "request").exists()
+
+
+def test_a_request_not_taken_in_ten_minutes_counts_as_failed(shared: Path) -> None:
+    write_status(shared, helper_status())
+    management = ServerManagement(shared)
+    management.request_port(9000)
+    eleven_minutes_ago = time.time() - 11 * 60
+    os.utime(shared / "request", (eleven_minutes_ago, eleven_minutes_ago))
+
+    state = management.current()
+
+    assert state.waiting is not None
+    assert state.waiting.timed_out
+    assert not state.busy
+    request_id = management.request_port(9001)  # replaces it
+    assert request_lines(shared) == [f"id={request_id}", "kind=port", "value=9001"]
+
+
+@pytest.mark.parametrize(
+    ("port", "message"),
+    [
+        pytest.param(80, "A port from 1024 to 65535", id="below_1024"),
+        pytest.param(65536, "A port from 1024 to 65535", id="above_65535"),
+        pytest.param(8737, "The server uses port 8737 already", id="the_same"),
+    ],
+)
+def test_refuses_a_port(shared: Path, port: int, message: str) -> None:
+    write_status(shared, helper_status())
+
+    with pytest.raises(Problem) as refused:
+        ServerManagement(shared).request_port(port)
+
+    assert refused.value.code == "validation_error"
+    assert refused.value.extra["errors"] == [{"field": "port", "message": message}]
+    assert not (shared / "request").exists()
+
+
+@pytest.mark.parametrize(
+    ("kind", "folder", "message"),
+    [
+        pytest.param(RequestKind.LIBRARY_DIR, "Pictures/photos", "A full path from /", id="relative"),
+        pytest.param(RequestKind.LIBRARY_DIR, "", "A full path from /", id="empty"),
+        *(pytest.param(RequestKind.LIBRARY_DIR, f"/home/kid/{name}", "cannot contain spaces",
+                       id=f"forbidden-{index}")
+          for index, name in enumerate(["my photos", "a:b", "100%", "it's", 'say"', "a\\b", "$HOME", "a`b",
+                                        "line\nkind=port", "tab\there"])),
+        pytest.param(RequestKind.LIBRARY_DIR, f"{LIBRARY}/", "It is there already", id="the_same_library"),
+        pytest.param(RequestKind.DATA_DIR, f"{LIBRARY}/.photobook", "It is there already", id="the_same_database"),
+    ],
+)
+def test_refuses_a_folder(shared: Path, kind: RequestKind, folder: str, message: str) -> None:
+    write_status(shared, helper_status())
+
+    with pytest.raises(Problem) as refused:
+        ServerManagement(shared).request_folder(kind, folder)
+
+    assert refused.value.code == "validation_error"
+    assert message in refused.value.extra["errors"][0]["message"]
+    assert not (shared / "request").exists()
+
+
+def test_refuses_to_move_a_database_in_a_podman_volume(shared: Path) -> None:
+    status = helper_status()
+    status["unit"]["data_dir"] = "photobook-data"
+    write_status(shared, status)
+
+    with pytest.raises(Problem) as refused:
+        ServerManagement(shared).request_folder(RequestKind.DATA_DIR, "/home/kid/database")
+
+    assert "Podman volume photobook-data" in refused.value.extra["errors"][0]["message"]

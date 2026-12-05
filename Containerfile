@@ -83,12 +83,13 @@ USER photobook
 # Mount volumes at /data and /library, or the database and the images are lost when the container
 # is removed. The host's /etc/machine-id, mounted at /run/host/machine-id, tells a desktop app on
 # the same computer where the library is (see the README); without it the container's own machine
-# ID never matches.
+# ID never matches. The host helper that install.sh adds shares /manage with the server for Server Management.
 ENV PHOTOBOOK_HOST=0.0.0.0 \
     PHOTOBOOK_PORT=8737 \
     PHOTOBOOK_DATA_DIR=/data \
     PHOTOBOOK_LIBRARY_DIR=/library \
-    PHOTOBOOK_HOST_MACHINE_ID_FILE=/run/host/machine-id
+    PHOTOBOOK_HOST_MACHINE_ID_FILE=/run/host/machine-id \
+    PHOTOBOOK_MANAGE_DIR=/manage
 EXPOSE 8737
 
 CMD ["photobook-db", "serve"]

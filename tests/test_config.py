@@ -93,6 +93,11 @@ def test_uses_this_computers_machine_id_and_library_by_default() -> None:
     assert config.host_library_dir is None
 
 
+def test_reads_the_folder_shared_with_the_host_helper() -> None:
+    assert config_from_environment(HOME | {"PHOTOBOOK_MANAGE_DIR": "/manage"}).manage_dir == Path("/manage")
+    assert config_from_environment(HOME).manage_dir is None  # not in a container install.sh sets up
+
+
 @pytest.mark.parametrize(
     ("variable", "text"),
     [
@@ -103,7 +108,7 @@ def test_uses_this_computers_machine_id_and_library_by_default() -> None:
         *(pytest.param("PHOTOBOOK_TRUSTED_PROXIES", text, id=f"rejects_invalid_trusted_proxies-{text}")
           for text in ["", " , ", "localhost", "10.0.0.0/33"]),
         *(pytest.param(variable, "Pictures/photobook-library", id=f"host_paths_must_be_absolute-{variable}")
-          for variable in ["PHOTOBOOK_HOST_MACHINE_ID_FILE", "PHOTOBOOK_HOST_LIBRARY_DIR"]),
+          for variable in ["PHOTOBOOK_HOST_MACHINE_ID_FILE", "PHOTOBOOK_HOST_LIBRARY_DIR", "PHOTOBOOK_MANAGE_DIR"]),
     ],
 )
 def test_rejects_invalid_values(variable: str, text: str) -> None:

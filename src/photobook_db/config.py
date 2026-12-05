@@ -32,6 +32,8 @@ class Config:
     # In a container, the host's machine ID and library folder differ from the container's own.
     host_machine_id_file: Path = DEFAULT_HOST_MACHINE_ID_FILE
     host_library_dir: Path | None = None  # None: library_dir
+    # The folder shared with the host helper for Server Management (/manage in the container); None: no helper
+    manage_dir: Path | None = None
     warnings: tuple[str, ...] = ()  # logged when the server starts
 
 
@@ -42,8 +44,10 @@ def config_from_environment(environment: Mapping[str, str] = os.environ) -> Conf
         data_dir=_data_dir(environment),
         library_dir=_library_dir(environment),
         trusted_proxies=_trusted_proxies(environment.get("PHOTOBOOK_TRUSTED_PROXIES")),
-        host_machine_id_file=_host_path(environment, "PHOTOBOOK_HOST_MACHINE_ID_FILE") or DEFAULT_HOST_MACHINE_ID_FILE,
-        host_library_dir=_host_path(environment, "PHOTOBOOK_HOST_LIBRARY_DIR"),
+        host_machine_id_file=_absolute_path(environment, "PHOTOBOOK_HOST_MACHINE_ID_FILE")
+        or DEFAULT_HOST_MACHINE_ID_FILE,
+        host_library_dir=_absolute_path(environment, "PHOTOBOOK_HOST_LIBRARY_DIR"),
+        manage_dir=_absolute_path(environment, "PHOTOBOOK_MANAGE_DIR"),
         warnings=tuple(
             f"{variable} is ignored: {reason}" for variable, reason in RETIRED_VARIABLES.items()
             if variable in environment
@@ -92,8 +96,8 @@ def _library_dir(environment: Mapping[str, str]) -> Path:
     return _home(environment) / "Pictures" / "photobook-library"
 
 
-def _host_path(environment: Mapping[str, str], variable: str) -> Path | None:
-    """A path on the computer the server runs on, taken as written: in a container it need not exist."""
+def _absolute_path(environment: Mapping[str, str], variable: str) -> Path | None:
+    """Taken as written: a path on the computer a container runs on need not exist inside it."""
     if variable not in environment:
         return None
 

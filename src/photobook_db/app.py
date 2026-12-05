@@ -28,6 +28,7 @@ from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
+from photobook_db.services.server_management import ServerManagement
 from photobook_db.services.updates import UpdateCheck
 from photobook_db.utils.access_log import hide_signatures_in_access_log
 from photobook_db.utils.problems import install_problem_handlers
@@ -98,6 +99,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         )
         meta_tagging.start_if_needed()
         app.state.jobs.start()
+        app.state.server_management = ServerManagement(config.manage_dir)
         app.state.updates = UpdateCheck(settings, photobook_db.__version__)
         app.state.updates.start()
         _announce_setup_code(app.state.auth)
