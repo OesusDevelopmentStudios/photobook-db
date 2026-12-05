@@ -14,8 +14,13 @@ The install script does all of this for you. It asks where things go, each with 
 curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh
 ```
 
-Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.2.0` for a fixed release. To do it by
-hand instead, follow the steps below.
+Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.2.0` for a fixed release.
+
+The script also adds a small helper next to the container. With it, the web admin changes the server's port and
+folders and installs updates: see [Server Management](#server-management).
+
+To do it by hand instead, follow the steps below. A server set up by hand works the same, without the helper;
+running the script later with `--replace` adds it.
 
 ## What you need
 
@@ -129,11 +134,36 @@ In photobook, choose **Use a Local Server…** on the Welcome page, set the port
 and log in with your account. The app warns that the connection is not encrypted (plain HTTP): on your own
 computer that is fine.
 
+## Server Management
+
+With the helper the install script adds, the web admin's **Settings** change the server itself. Each change asks for
+your password again.
+
+- **Settings → Server → Port:** the server restarts on the new port within seconds. The desktop app, and any other
+  device, then needs the new address.
+- **Settings → Server → Library folder** and **Database folder:** the photos and videos, or the database with the
+  thumbnails, move to an empty or new folder in your home folder or under `/mnt`, `/media`, `/run/media` or `/srv`.
+  A database inside the library folder moves with it. On the same disk the folder is only renamed, which takes seconds. To another disk everything is copied and checked
+  first, and the old copy is removed once the server runs with the new one. The server is stopped while the files
+  move, and the page says about how long that takes. Don't restart the computer meanwhile.
+- **Settings → Updates → Update**, when a newer release is out: it is downloaded while the server runs, the
+  database is backed up to `.photobook/backups/` (the last 3 backups are kept), and the server restarts. If the new
+  version does not start, the old one comes back with its database. A release of a new 0.x line needs the new
+  desktop app too, so the page asks a second time.
+
+If anything goes wrong, the server stays as it was and the page says why. The helper is
+`~/.local/libexec/photobook-db/manage.sh`, started by `photobook-db-manage.path`; it logs to
+`~/.local/state/photobook-db/manage.log`.
+
 ## Later
 
-- **Updates:** to install new releases by themselves, once a day:
-  `systemctl --user enable --now podman-auto-update.timer`.
+- **Updates:** with one click in the web admin (see [Server Management](#server-management)), or by themselves
+  once a day: `systemctl --user enable --now podman-auto-update.timer`.
 - **Stop or start it:** `systemctl --user stop photobook-db`, `systemctl --user start photobook-db`.
-- **Backups:** copy the library folder, with `.photobook` in it. Stop the server first, so that the copy of the database is complete.
+- **Backups:** copy the library folder, with `.photobook` in it. Stop the server first, so that the copy of the
+  database is complete. An update from the web admin also backs up the database to `.photobook/backups/` first.
 - **Remove it:** `systemctl --user stop photobook-db`, remove the unit file, then
-  `systemctl --user daemon-reload`. The library folder stays; delete it yourself if you want to.
+  `systemctl --user daemon-reload`. The library folder stays; delete it yourself if you want to. To remove the
+  helper too: `systemctl --user disable --now photobook-db-manage.path`, then delete
+  `~/.config/systemd/user/photobook-db-manage.path` and `.service`, `~/.local/libexec/photobook-db`,
+  `~/.local/share/photobook-db` and `~/.local/state/photobook-db`.

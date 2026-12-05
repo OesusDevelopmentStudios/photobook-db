@@ -60,4 +60,5 @@ In photobook, choose **Use a Remote Server…** on the Welcome page, enter the s
 ## Later
 
 Updates, backups and removing the server work as on the computer where you use the app: see the
-[install guide](install-guide.md#later).
+[install guide](install-guide.md#later). So does [Server Management](install-guide.md#server-management) in the web
+admin. After a port change there, a reverse proxy in front of the server needs the new port too.
