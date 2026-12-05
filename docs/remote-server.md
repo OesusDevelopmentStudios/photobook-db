@@ -9,7 +9,7 @@ The server runs in a container with Podman; the container image brings everythin
 ## What you need
 
 - A Linux computer with systemd. The container image is for amd64 and arm64 (a 64-bit Raspberry Pi OS).
-- **Podman 4.4 or newer**.
+- **Podman 4.6 or newer**.
 - A name or address under which your other devices reach it, e.g. `raspberrypi.local`.
 
 ## Install

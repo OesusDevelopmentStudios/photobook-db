@@ -122,11 +122,13 @@ done
 [ "$(id -u)" -ne 0 ] || fail "run this as your own user, not as root: the server runs as a service of yours"
 command -v podman >/dev/null 2>&1 \
     || fail "Podman is needed: sudo dnf install podman (Ubuntu, Debian: sudo apt install podman)"
+# The unit below needs Quadlet's UserNS=keep-id:uid=…,gid=… and Health* keys (4.5) and AutoUpdate= (4.6); an older
+# Quadlet refuses unknown keys, and the server would never start.
 podman_version=$(podman --version | sed -n 's/^podman version \([0-9]*\)\.\([0-9]*\).*/\1 \2/p')
 # shellcheck disable=SC2086  # the two numbers
 set -- $podman_version
-if [ $# -ne 2 ] || [ "$1" -lt 4 ] || { [ "$1" -eq 4 ] && [ "$2" -lt 4 ]; }; then
-    fail "Podman 4.4 or newer is needed; this is $(podman --version)"
+if [ $# -ne 2 ] || [ "$1" -lt 4 ] || { [ "$1" -eq 4 ] && [ "$2" -lt 6 ]; }; then
+    fail "Podman 4.6 or newer is needed; this is $(podman --version)"
 fi
 systemctl --user show-environment >/dev/null 2>&1 \
     || fail "systemd does not run for your user; log in to a desktop first"

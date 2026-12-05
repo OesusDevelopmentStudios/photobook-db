@@ -182,7 +182,8 @@ def test_asks_in_the_terminal(machine: Machine, tmp_path: Path) -> None:
     [
         pytest.param({}, (), "--yes", id="needs_a_terminal_or_yes"),
         pytest.param({"FAKE_UID": "0"}, ("--yes",), "not as root", id="refuses_root"),
-        pytest.param({"FAKE_PODMAN_VERSION": "4.3.1"}, ("--yes",), "Podman 4.4", id="needs_podman_4_4"),
+        # Quadlet in 4.5 knows no AutoUpdate=, which the unit has by default
+        pytest.param({"FAKE_PODMAN_VERSION": "4.5.1"}, ("--yes",), "Podman 4.6", id="needs_podman_4_6"),
         *(pytest.param({}, ("--yes", "--library", library), "cannot contain",
                        id=f"refuses_a_folder_podman_cannot_mount-{library}")
           for library in ["/tmp/my photos", "/tmp/a:b", "/tmp/100%"]),
@@ -201,6 +202,15 @@ def test_refuses_and_writes_no_unit(
     assert result.returncode != 0
     assert message in result.stderr
     assert not machine.unit_file.exists()
+
+
+def test_accepts_podman_4_6(machine: Machine) -> None:
+    machine.environment["FAKE_PODMAN_VERSION"] = "4.6.0"
+
+    result = install(machine, "--yes")
+
+    assert result.returncode == 0, result.stderr
+    assert machine.unit_file.exists()
 
 
 def test_keeps_an_existing_unit_unless_asked_to_replace_it(machine: Machine) -> None:
