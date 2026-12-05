@@ -21,8 +21,10 @@ from photobook_db.services.server_management import ServerManagement
 from ..helpers import PASSWORD
 from .conftest import csrf_token_in
 from .test_settings import search_index
+from .test_updates import github_says
 
 SERVER = "/admin/settings?section=server"
+UPDATES = "/admin/settings?section=updates"
 LIBRARY = "/home/kid/Pictures/photobook-library"
 
 
@@ -264,3 +266,101 @@ def test_the_library_section_leads_to_server_management(admin_browser: TestClien
     page = admin_browser.get("/admin/settings?section=library").text
 
     assert '<a href="/admin/settings?section=server">Server</a> moves it.' in page
+
+
+# Settings → Updates: the Update button
+
+def update(browser: TestClient, **fields: str) -> Response:
+    data = {"csrf_token": csrf_token_in(browser.get(UPDATES).text)} | fields
+    return browser.post("/admin/settings/updates/update", data=data, follow_redirects=False)
+
+
+def test_no_update_without_a_newer_release(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+    github_says(admin_browser, "v0.3.0")
+
+    page = admin_browser.get(UPDATES).text
+
+    assert 'id="update-server"' not in page
+    response = update(admin_browser, password=PASSWORD)
+    assert response.status_code == 409
+    assert "No newer release." in response.text
+    assert not (shared / "request").exists()
+
+
+def test_updates_to_the_newer_release(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+    github_says(admin_browser, "v0.3.1")
+
+    page = admin_browser.get(UPDATES).text
+    assert "Update to 0.3.1" in page
+    assert 'name="new_line_confirmed"' not in page  # the same line
+    response = update(admin_browser, password=PASSWORD, version="9.9.9")  # a version the form names is not used
+
+    assert response.status_code == 200
+    assert request_lines(shared) == ["kind=update", "value=0.3.1"]
+    text = text_of(response.text)
+    assert "Sent to the host helper. It downloads photobook-db 0.3.1 while the server runs" in text
+    assert "The server should come back online in a few minutes. Please do not restart the host machine" in text
+
+
+def test_needs_the_password_again_to_update(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+    github_says(admin_browser, "v0.3.1")
+
+    response = update(admin_browser, password="not the password")
+
+    assert response.status_code == 403
+    assert not (shared / "request").exists()
+
+
+def test_a_new_line_is_confirmed_a_second_time(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+    github_says(admin_browser, "v0.4.0")
+
+    page = admin_browser.get(UPDATES).text
+    assert re.search(r'<input type="checkbox" name="new_line_confirmed" value="true" required>', page)
+    assert "0.4.0 starts a new 0.x line: the apps of this line cannot connect to it until they are updated too." in (
+        text_of(page)
+    )
+    unconfirmed = update(admin_browser, password=PASSWORD)  # a browser checks the box too; this one did not
+
+    assert unconfirmed.status_code == 422
+    assert "Confirmation: Tick that the apps need their new version too." in unconfirmed.text
+    assert not (shared / "request").exists()
+    assert update(admin_browser, password=PASSWORD, new_line_confirmed="true").status_code == 200
+    assert request_lines(shared) == ["kind=update", "value=0.4.0"]
+
+
+def test_the_update_waits_while_the_helper_works(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared, state="working", outcome=None)
+    github_says(admin_browser, "v0.3.1")
+
+    page = admin_browser.get(UPDATES).text
+
+    form = page.split('action="/admin/settings/updates/update"')[1].split("</form>")[0]
+    assert "<fieldset disabled>" in form
+
+
+def test_without_server_management_says_how_to_update(admin_browser: TestClient) -> None:
+    github_says(admin_browser, "v0.3.1")
+
+    page = admin_browser.get(UPDATES).text
+
+    assert 'action="/admin/settings/updates/update"' not in page
+    assert "update the server the way it was installed" in text_of(page)
+    assert update(admin_browser, password=PASSWORD).status_code == 409  # server_management_unavailable
+
+
+@pytest.mark.parametrize("newer", [False, True])
+def test_the_update_can_be_searched_for_while_there_is_one(
+    admin_browser: TestClient, shared: Path, newer: bool
+) -> None:
+    helper_says(shared)
+    github_says(admin_browser, "v0.3.1" if newer else "v0.3.0")
+
+    page = admin_browser.get(UPDATES).text
+
+    on_the_page = re.findall(r'class="(?:[\w-]+ )?setting" id="([\w-]+)"', page)
+    assert on_the_page == [setting_id for key, setting_id, _keywords, _label in search_index(page) if key == "updates"]
+    assert ("update-server" in on_the_page) == newer

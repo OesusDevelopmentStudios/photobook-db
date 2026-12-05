@@ -313,3 +313,31 @@ def test_estimates_how_long_a_move_takes(tmp_path: Path) -> None:
     # At 50 MB/s, with 30 seconds to stop and start
     assert management.move_estimate(RequestKind.LIBRARY_DIR) == MOVE_RESTART_TIME + timedelta(seconds=80.02)
     assert management.move_estimate(RequestKind.DATA_DIR) == MOVE_RESTART_TIME + timedelta(seconds=0.02)
+
+
+def test_requests_an_update(shared: Path) -> None:
+    write_status(shared, helper_status())
+
+    request_id = managing(shared).request_update("0.3.1")
+
+    assert request_lines(shared) == [f"id={request_id}", "kind=update", "value=0.3.1"]
+
+
+@pytest.mark.parametrize("version", ["v0.3.1", "0.3", "latest", "0.3.1;reboot", "0.3.1\nkind=port", ""])
+def test_refuses_an_update_to_something_not_a_release(shared: Path, version: str) -> None:
+    write_status(shared, helper_status())
+
+    with pytest.raises(Problem) as refused:
+        managing(shared).request_update(version)
+
+    assert refused.value.extra["errors"] == [{"field": "version", "message": "A release such as 0.3.1"}]
+    assert not (shared / "request").exists()
+
+
+def test_an_update_waits_like_any_change(shared: Path) -> None:
+    write_status(shared, helper_status(state="working", outcome=None))
+
+    with pytest.raises(Problem) as refused:
+        managing(shared).request_update("0.3.1")
+
+    assert refused.value.code == "server_management_busy"

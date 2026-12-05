@@ -133,6 +133,37 @@ def save_update_check(
     return RedirectResponse("/admin/settings?section=updates&saved=true", status_code=303)
 
 
+@router.post("/updates/update", response_class=HTMLResponse)
+def update_server(
+    request: Request,
+    session: AdminForm,
+    password: Annotated[str, Form()],
+    new_line_confirmed: Annotated[bool, Form()] = False,  # unticked: not sent
+) -> HTMLResponse:
+    """To the release the update check found, never to one a form names."""
+    available = request.app.state.updates.available_update()
+    try:
+        if available is None:
+            raise Problem(
+                409, "no_update_available", "No newer release", "The update check knows of no newer photobook-db."
+            )
+        if not available.same_line and not new_line_confirmed:
+            raise Problem(
+                422,
+                "validation_error",
+                "Invalid request",
+                "The request body or parameters are invalid.",
+                errors=[{"field": "confirmation", "message": "Tick that the apps need their new version too"}],
+            )
+        request.app.state.auth.confirm_password(session.user.id, password)
+        _server_management(request).request_update(available.version)
+    except Problem as problem:
+        return _refused(request, session, "updates", _stored_form(request), problem)
+
+    sent = SentRequest(RequestKind.UPDATE, available.version, None, None)
+    return _page(request, session, "updates", _stored_form(request), sent=sent)
+
+
 @router.post("/server/port", response_class=HTMLResponse)
 def change_port(
     request: Request, session: AdminForm, port: Annotated[int, Form()], password: Annotated[str, Form()]

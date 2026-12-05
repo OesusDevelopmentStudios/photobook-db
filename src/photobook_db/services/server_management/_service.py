@@ -24,12 +24,14 @@ MOVE_RESTART_TIME = timedelta(seconds=30)
 PORT_RANGE = range(1024, 65536)
 # Podman's volume syntax, systemd's specifiers and the helper's own rules leave these out of a folder name.
 _FORBIDDEN_IN_FOLDERS = re.compile(r"[\s\x00-\x1f\x7f:%\\\"'$`]")
+_RELEASE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[.-][0-9A-Za-z.-]+)?")  # as the helper takes them
 
 
 class RequestKind(StrEnum):
     PORT = "port"
     LIBRARY_DIR = "library_dir"
     DATA_DIR = "data_dir"
+    UPDATE = "update"
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,16 @@ class ServerManagement:
                 raise _invalid("folder", "It is there already")
 
             return self._write(kind, folder)
+
+    def request_update(self, version: str) -> str:
+        """Updates the server to that release (as the update check names it, e.g. "0.3.1"); the request's id. Raises
+        like request_port."""
+        with self._lock:
+            self._ready()
+            if not _RELEASE_VERSION.fullmatch(version):
+                raise _invalid("version", "A release such as 0.3.1")
+
+            return self._write(RequestKind.UPDATE, version)
 
     def move_estimate(self, kind: RequestKind) -> timedelta:
         """How long the server will be away while the library (with a database inside it) or the database moves."""
