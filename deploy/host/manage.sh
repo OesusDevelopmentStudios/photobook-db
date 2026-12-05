@@ -10,6 +10,9 @@
 # The request is a file "request" of key=value lines; anything not listed here is refused:
 #   id=<letters, digits, ->   repeated in status.json, so the server knows which request an outcome answers
 #   kind=port, value=<1024…65535>   publish the server on another port of this computer
+#   kind=library_dir or data_dir, value=<folder>   move the library or the database there: an empty or new folder
+#       in your home folder, /mnt, /media, /run/media or /srv. On the same file system it is renamed; otherwise
+#       copied, compared file by file, and the old copy removed once the server runs with the new one.
 # The outcome and what the unit says now go to status.json next to it; the log stays on this computer.
 # Without a request it only writes status.json, so the server sees that a helper is there.
 #
@@ -25,6 +28,7 @@ MANAGE="$HOME/.local/share/photobook-db/manage"
 UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd/photobook-db.container"
 LOG="$HOME/.local/state/photobook-db/manage.log"
 PORT_WAIT=180  # seconds for the server to answer its health check after a port change
+FOLDER_WAIT=1800  # after a move; at its first start the server's files in the new folder are labelled for SELinux
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -89,6 +93,7 @@ state=idle
 request_id=""
 request_kind=""
 request_value=""
+phase=""  # while working on a move: stopping, moving, copying, checking or starting
 outcome=""
 message=""
 finished_at=""
@@ -120,6 +125,7 @@ write_status() {
         printf '  "state": %s,\n' "$(json_string "$state")"
         printf '  "unit": %s,\n' "$(unit_json)"
         printf '  "request": %s,\n' "$request_json"
+        printf '  "phase": %s,\n' "$(json_string_or_null "$phase")"
         printf '  "outcome": %s,\n' "$(json_string_or_null "$outcome")"
         printf '  "message": %s,\n' "$(json_string_or_null "$message")"
         printf '  "finished_at": %s,\n' "$(json_string_or_null "$finished_at")"
@@ -135,6 +141,7 @@ finish() {
     message=$2
     finished_at=$(now)
     state=idle
+    phase=""
     log "$outcome: $message"
     write_status
 }
@@ -263,6 +270,264 @@ change_port() {
     fi
 }
 
+# --- Moving the library or the database folder
+
+stopped=no
+move_mode=""  # rename or copy, from just before the server stops until the move is done or undone
+move_old=""
+move_new=""
+new_existed=no
+moved=no  # renamed already
+
+# A path is the folder or inside it.
+is_inside() {  # path, folder
+    case $1 in
+        "$2" | "$2"/*) return 0 ;;
+    esac
+    return 1
+}
+
+# The nearest part of a path that exists.
+existing_part() {
+    part=$1
+    while [ ! -e "$part" ]; do part=$(dirname "$part"); done
+    printf '%s' "$part"
+}
+
+# The unit with every folder at or inside the old one moved: the volumes (the database may be inside the library)
+# and the library's path for the desktop app. Written as absolute paths.
+moved_unit() {  # old folder, new folder
+    awk -v old="$1" -v new="$2" -v home="$HOME" '
+        function moved(path) {
+            if (substr(path, 1, 3) == "%h/") path = home substr(path, 3)
+            if (path == old) return new
+            if (substr(path, 1, length(old) + 1) == old "/") return new substr(path, length(old) + 1)
+            return ""
+        }
+        BEGIN { library = "Environment=PHOTOBOOK_HOST_LIBRARY_DIR=" }
+        /^Volume=/ {
+            volume = substr($0, 8)
+            at = index(volume, ":")
+            if (at > 0 && (to = moved(substr(volume, 1, at - 1))) != "") {
+                print "Volume=" to substr(volume, at)
+                next
+            }
+        }
+        index($0, library) == 1 && (to = moved(substr($0, length(library) + 1))) != "" {
+            print library to
+            next
+        }
+        { print }' "$UNIT"
+}
+
+# Why the folder cannot take the library or the database; nothing if it can.
+folder_problem() {  # new folder (absolute, links resolved), library or database
+    case $1 in
+        *[[:space:][:cntrl:]:%\\\"\'\$\`]*)
+            printf '%s' "A folder for the server cannot contain spaces, quotes or any of : % \\ \$ \`."
+            return
+            ;;
+    esac
+    home=$(realpath -m "$HOME")
+    allowed=no
+    for root in "$home" /mnt /media /run/media /srv; do
+        root=$(realpath -m "$root")
+        case $1 in
+            "$root"/*) allowed=yes ;;
+        esac
+    done
+    if [ "$allowed" = no ]; then
+        printf 'The %s must go into your home folder, /mnt, /media, /run/media or /srv.' "$2"
+        return
+    fi
+    if [ -e "$1" ] && { [ ! -d "$1" ] || [ -n "$(ls -A "$1")" ]; }; then
+        printf '%s is not an empty folder.' "$1"
+    fi
+}
+
+# The same files with the same contents in both folders: names with their kind, and SHA-256 sums.
+same_content() {  # old, new
+    for side in old new; do
+        if [ "$side" = old ]; then folder=$1; else folder=$2; fi
+        (
+            cd "$folder" \
+                && find . -printf '%y %p\n' | LC_ALL=C sort >"$work/$side.list" \
+                && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum >"$work/$side.sums"
+        ) || return 1
+    done
+    [ "$(cat "$work/old.list" "$work/old.sums" | sha256sum)" = "$(cat "$work/new.list" "$work/new.sums" | sha256sum)" ]
+}
+
+# Back to how it was before the move: the old unit and folder, and the server started again if it was touched.
+undo_move() {  # "wait" to wait for the health check
+    server_touched=$stopped
+    [ "$swapped" = no ] || server_touched=yes
+    if [ "$server_touched" = yes ]; then
+        systemctl --user stop "$SERVICE" || true
+    fi
+    if [ "$swapped" = yes ]; then
+        put_unit "$work/old.container"
+        swapped=no
+    fi
+    if [ "$move_mode" = copy ]; then
+        rm -rf "$move_new"  # an empty folder before, or one made for the copy
+        [ "$new_existed" = no ] || mkdir -p "$move_new"
+    elif [ "$moved" = yes ]; then
+        mv -T "$move_new" "$move_old" || log "could not rename $move_new back to $move_old"
+        [ "$new_existed" = no ] || mkdir -p "$move_new"
+    fi
+    move_mode=""
+    moved=no
+    stopped=no
+    [ "$server_touched" = yes ] || return 0
+
+    if [ "${1:-}" = wait ]; then
+        restart_and_wait "$FOLDER_WAIT" \
+            || log "the server does not start with the old folders either; see journalctl --user -u $SERVICE"
+    else
+        systemctl --user daemon-reload
+        systemctl --user restart "$SERVICE"
+    fi
+}
+
+# Every check that can be made comes before the server stops; after that, any failure puts everything back.
+move_folder() {  # /library or /data, the folder asked for
+    if [ "$1" = /library ]; then name=library; else name=database; fi
+    old=$(volume_source "$1")
+    case $old in
+        "") finish refused "The unit has no $name folder."; return ;;
+        /*) ;;
+        *) finish refused "The $name is in the Podman volume $(shown "$old"); move it by hand."; return ;;
+    esac
+    case $2 in
+        /*) ;;
+        *) finish refused "$(shown "$2") is not an absolute path."; return ;;
+    esac
+
+    new=$(realpath -m "$2")
+    # Compared as the folders they are, whatever links the unit's paths go through
+    if [ "$new" = "$(realpath -m "$old")" ]; then
+        finish refused "The $name is in $new already."
+        return
+    fi
+    if is_inside "$new" "$(realpath -m "$old")"; then
+        finish refused "The $name cannot move into a folder inside itself."
+        return
+    fi
+    problem=$(folder_problem "$new" "$name")
+    if [ -n "$problem" ]; then
+        finish refused "$problem"
+        return
+    fi
+    if [ ! -d "$old" ]; then
+        finish refused "The $name folder $old does not exist."
+        return
+    fi
+    data=$(volume_source /data)
+    if [ "$name" = library ] && [ -n "$data" ] && is_inside "$new" "$(realpath -m "$data")"; then
+        finish refused "The library cannot go into the database folder."
+        return
+    fi
+
+    mkdir "$work/unit"
+    moved_unit "$old" "$new" >"$work/unit/$SERVICE.container"
+    if ! unit_is_valid "$work/unit/$SERVICE.container"; then
+        log "quadlet: $(head -c 2000 "$work/quadlet.out")"
+        finish refused "Quadlet does not accept the unit with the $name in $new; nothing was changed."
+        return
+    fi
+
+    # A rename within one file system (and one mount) is instant and needs no room; anything else is copied.
+    target=$(existing_part "$new")
+    if [ "$(stat -c '%d %m' "$old")" = "$(stat -c '%d %m' "$target")" ]; then
+        mode=rename
+    else
+        mode=copy
+        needed=$(du -sk "$old" | cut -f 1)
+        needed=$((needed + needed / 100 + 102400))  # and a little to spare
+        free=$(df -Pk "$target" | awk 'NR == 2 { print $4 }')
+        if [ "$free" -lt "$needed" ]; then
+            finish refused "There is not enough room for the $name in $new: $((needed / 1024)) MB needed, $((free / 1024)) MB free."
+            return
+        fi
+    fi
+
+    if [ -e "$new" ]; then new_existed=yes; else new_existed=no; fi
+    if [ "$mode" = copy ]; then
+        if ! mkdir -p "$new" 2>/dev/null || ! touch "$new/.photobook-db-check" 2>/dev/null; then
+            [ "$new_existed" = yes ] || rm -rf "$new"
+            finish refused "The helper cannot write in $new."
+            return
+        fi
+        rm -f "$new/.photobook-db-check"
+    elif ! mkdir -p "$(dirname "$new")" 2>/dev/null || [ ! -w "$(dirname "$new")" ] || [ ! -w "$(dirname "$old")" ]; then
+        finish refused "The helper cannot move the $name from $old to $new: not allowed to write there."
+        return
+    fi
+
+    log "moving the $name from $old to $new ($mode)"
+    cp -p "$UNIT" "$work/old.container"
+    move_mode=$mode
+    move_old=$old
+    move_new=$new
+    phase=stopping
+    write_status
+    if ! systemctl --user stop "$SERVICE"; then
+        undo_move
+        finish failed "The server could not be stopped; the $name stays in $old."
+        return
+    fi
+    stopped=yes
+
+    if [ "$mode" = rename ]; then
+        phase=moving
+        write_status
+        if ! mv -T "$old" "$new"; then
+            undo_move wait
+            finish failed "The $name could not be moved to $new; it stays in $old."
+            return
+        fi
+        moved=yes
+    else
+        phase=copying
+        write_status
+        # Not cp -a: the files are yours anyway, and :Z labels them for the container at the next start.
+        if ! cp -R --preserve=mode,timestamps "$old/." "$new/" 2>"$work/copy.err"; then
+            log "copy: $(head -c 2000 "$work/copy.err")"
+            undo_move wait
+            finish failed "Copying the $name to $new failed; it stays in $old."
+            return
+        fi
+        phase=checking
+        write_status
+        if ! same_content "$old" "$new"; then
+            undo_move wait
+            finish failed "The copy in $new differs from $old; the $name stays in $old."
+            return
+        fi
+    fi
+
+    phase=starting
+    write_status
+    swapped=yes
+    put_unit "$work/unit/$SERVICE.container"
+    if ! restart_and_wait "$FOLDER_WAIT"; then
+        undo_move wait
+        finish failed "The server did not start with the $name in $new; it is back in $old."
+        return
+    fi
+    swapped=no
+    stopped=no
+    move_mode=""
+    moved=no
+
+    if [ "$mode" = copy ] && ! rm -rf "$old"; then
+        finish "done" "The $name is now in $new. The old copy in $old could not be removed completely; remove it by hand."
+        return
+    fi
+    finish "done" "The $name is now in $new."
+}
+
 # --- A request from start to end
 
 # Whatever stops the helper halfway, the server is not left with a unit it may not start with, and status.json
@@ -270,7 +535,10 @@ change_port() {
 on_exit() {
     code=$?
     set +e
-    if [ "$swapped" = yes ]; then
+    if [ -n "$move_mode" ]; then
+        log "stopped halfway (exit $code); putting the $move_old back"
+        undo_move
+    elif [ "$swapped" = yes ]; then
         log "stopped halfway (exit $code); putting the old unit back"
         put_unit "$work/old.container"
         systemctl --user daemon-reload
@@ -311,9 +579,9 @@ case $request_id in
     *[!A-Za-z0-9-]*) request_id="" ;;
 esac
 request_kind=$(shown "$(request_field kind)")
-request_value=$(shown "$(request_field value)")
+request_value=$(request_field value)
 [ -n "$request_kind" ] || request_kind=none
-log "request ${request_id:-without id}: $request_kind $request_value"
+log "request ${request_id:-without id}: $request_kind $(shown "$request_value")"
 
 if [ ! -f "$UNIT" ]; then
     finish refused "There is no unit $UNIT to change."
@@ -324,5 +592,7 @@ state=working
 write_status
 case $request_kind in
     port) change_port "$request_value" ;;
+    library_dir) move_folder /library "$request_value" ;;
+    data_dir) move_folder /data "$request_value" ;;
     *) finish refused "The helper does not know the request \"$request_kind\"." ;;
 esac

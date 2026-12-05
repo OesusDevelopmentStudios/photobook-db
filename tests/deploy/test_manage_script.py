@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""deploy/host/manage.sh, the host helper, run with sh against fake podman, systemctl, quadlet and ss in a temporary
-home folder: the requests it carries out, what it refuses, how it puts the old unit back, and that nothing the
+"""deploy/host/manage.sh, the host helper, run with sh against fake podman, systemctl, quadlet and ss (and cp, stat
+and df where a test needs a failing copy, another disk or a full one) in a temporary home folder with a small library:
+the requests it carries out, what it refuses, how it puts the old unit and folders back, and that nothing the
 container writes into the shared folder makes it act outside it."""
 
 import json
@@ -18,7 +19,7 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "host" / "manage.sh"
 EXAMPLE_UNIT = Path(__file__).resolve().parents[2] / "deploy" / "photobook-db.container"
 
-# The fake server is healthy unless its unit publishes FAKE_SICK_PORT; FAKE_HOLD_HEALTH makes the health check wait
+# The fake server is healthy unless its unit contains FAKE_SICK_TEXT; FAKE_HOLD_HEALTH makes the health check wait
 # until a file <hold>.release exists.
 FAKE_COMMANDS = {
     "podman": """
@@ -27,7 +28,7 @@ if [ -n "${FAKE_HOLD_HEALTH:-}" ]; then
     touch "$FAKE_HOLD_HEALTH.waiting"
     until [ -e "$FAKE_HOLD_HEALTH.release" ]; do sleep 0.05; done
 fi
-if [ -n "${FAKE_SICK_PORT:-}" ] && grep -q ":$FAKE_SICK_PORT:8737\\$" "$unit"; then
+if [ -n "${FAKE_SICK_TEXT:-}" ] && grep -qF "$FAKE_SICK_TEXT" "$unit"; then
     echo unhealthy
 else
     echo healthy
@@ -36,9 +37,11 @@ fi
     "systemctl": """
 unit="$HOME/.config/containers/systemd/photobook-db.container"
 case $* in
-    *is-failed*) [ -n "${FAKE_SICK_PORT:-}" ] && grep -q ":$FAKE_SICK_PORT:8737\\$" "$unit" ;;
+    *is-failed*) [ -n "${FAKE_SICK_TEXT:-}" ] && grep -qF "$FAKE_SICK_TEXT" "$unit" ;;
     *daemon-reload*) [ -z "${FAKE_RELOAD_FAILS:-}" ] ;;
-    *restart*) echo "  with $(grep '^PublishPort=' "$unit")" >> "$FAKE_CALLS" ;;
+    *restart*)
+        echo "  with $(grep '^PublishPort=' "$unit")" >> "$FAKE_CALLS"
+        echo "  library $(sed -n 's#^Volume=\\(.*\\):/library.*#\\1#p' "$unit")" >> "$FAKE_CALLS" ;;
 esac
 """,
     "quadlet": """
@@ -54,6 +57,34 @@ case " $* " in
     *":${FAKE_BUSY_PORT:-none} "*) echo "LISTEN 0 4096 0.0.0.0:$FAKE_BUSY_PORT 0.0.0.0:*" ;;
 esac
 """,
+    # The copy of a move (cp -R): FAKE_COPY_FAILS stops it with an error, FAKE_COPY_CORRUPTS changes a copied photo.
+    "cp": """
+case " $* " in
+    *" -R "*)
+        /usr/bin/cp "$@" || exit
+        for target; do :; done
+        if [ -n "${FAKE_COPY_FAILS:-}" ]; then
+            echo "cp: error writing '$target/trip/b.jpg': No space left on device" >&2
+            exit 1
+        fi
+        [ -z "${FAKE_COPY_CORRUPTS:-}" ] || printf x >> "$target/trip/b.jpg"
+        exit 0 ;;
+esac
+exec /usr/bin/cp "$@"
+""",
+    # Paths under FAKE_OTHER_DISK are on another file system.
+    "stat": """
+for path; do :; done
+case $path in
+    "${FAKE_OTHER_DISK:-/nowhere}"*) echo "4242 /other-disk" ;;
+    *) exec /usr/bin/stat "$@" ;;
+esac
+""",
+    "df": """
+[ -n "${FAKE_FREE_KB:-}" ] || exec /usr/bin/df "$@"
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "fake 1000000 0 $FAKE_FREE_KB 0% /other-disk"
+""",
 }
 
 UNIT_LINES = [
@@ -65,10 +96,25 @@ UNIT_LINES = [
     "PublishPort=127.0.0.1:8737:8737",
     "Volume={home}/Pictures/library:/library:Z",
     "Volume={home}/Pictures/library/.photobook:/data:Z",
+    "Volume={home}/.local/share/photobook-db/manage:/manage:Z",
     "Volume=/etc/machine-id:/run/host/machine-id:ro",
+    "Environment=PHOTOBOOK_HOST_LIBRARY_DIR={home}/Pictures/library",
     "[Install]",
     "WantedBy=default.target",
 ]
+
+
+# As install.sh sets it up: the database and thumbnails in .photobook inside the library.
+LIBRARY_FILES = {
+    "a.jpg": b"\xff\xd8 a photo",
+    "trip/b.jpg": b"\xff\xd8 another photo",
+    ".photobook/photobook.sqlite3": b"SQLite format 3\x00",
+    ".photobook/thumbnails/0a1b.webp": b"RIFF a thumbnail",
+}
+
+
+def files_in(folder: Path) -> dict[str, bytes]:
+    return {str(path.relative_to(folder)): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
 
 
 @dataclass
@@ -87,6 +133,10 @@ class Host:
     @property
     def shared(self) -> Path:
         return self.home / ".local" / "share" / "photobook-db" / "manage"
+
+    @property
+    def library(self) -> Path:
+        return self.home / "Pictures" / "library"
 
     @property
     def log_file(self) -> Path:
@@ -111,6 +161,12 @@ class Host:
         calls = self.calls()
         return [calls[i + 1].strip() for i, call in enumerate(calls) if call.endswith(" restart photobook-db")]
 
+    def restarted_libraries(self) -> list[str]:
+        """The library folder of each restart, in order."""
+        calls = self.calls()
+        return [calls[i + 2].strip().removeprefix("library ")
+                for i, call in enumerate(calls) if call.endswith(" restart photobook-db")]
+
 
 @pytest.fixture
 def host(tmp_path: Path) -> Host:
@@ -134,6 +190,9 @@ def host(tmp_path: Path) -> Host:
     }, calls_file)
     machine.unit_file.parent.mkdir(parents=True)
     machine.unit_file.write_text("\n".join(UNIT_LINES).format(home=home) + "\n")
+    for name, content in LIBRARY_FILES.items():
+        (machine.library / name).parent.mkdir(parents=True, exist_ok=True)
+        (machine.library / name).write_bytes(content)
     return machine
 
 
@@ -277,7 +336,7 @@ def test_refuses_without_a_unit(host: Host) -> None:
 
 
 def test_puts_the_old_port_back_when_the_server_does_not_start(host: Host) -> None:
-    host.environment["FAKE_SICK_PORT"] = "9000"
+    host.environment["FAKE_SICK_TEXT"] = ":9000:8737"
     host.request("kind=port\nvalue=9000\n")
 
     result = run_helper(host)
@@ -392,3 +451,307 @@ def test_replaces_a_link_put_in_place_of_its_status(host: Host, tmp_path: Path, 
         assert elsewhere.read_text() == "left alone"
     else:
         assert not any(elsewhere.iterdir())
+
+
+# Moving the library or the database folder
+
+def assert_unit_has_library(host: Host, library: Path, data: Path) -> None:
+    lines = host.unit_file.read_text().splitlines()
+    assert f"Volume={library}:/library:Z" in lines
+    assert f"Volume={data}:/data:Z" in lines
+    assert f"Environment=PHOTOBOOK_HOST_LIBRARY_DIR={library}" in lines
+
+
+def test_moves_the_library_on_the_same_disk_by_renaming_it(host: Host) -> None:
+    new = host.home / "Photos"
+    host.request(f"id=7\nkind=library_dir\nvalue={new}\n")
+
+    result = run_helper(host)
+
+    assert result.returncode == 0, result.stderr
+    assert files_in(new) == LIBRARY_FILES  # with the database inside it
+    assert not host.library.exists()
+    assert_unit_has_library(host, new, new / ".photobook")  # the database follows
+    calls = host.calls()
+    assert calls.index("systemctl --user stop photobook-db") < calls.index("systemctl --user restart photobook-db")
+    assert not any(call.startswith("cp -R") for call in calls)
+    assert host.restarted_libraries() == [str(new)]
+    status = host.status()
+    assert status["outcome"] == "done"
+    assert status["message"] == f"The library is now in {new}."
+    assert status["phase"] is None
+    assert status["unit"]["library_dir"] == str(new)
+    assert status["unit"]["data_dir"] == str(new / ".photobook")
+    assert any(f"moving the library from {host.library} to {new} (rename)" in line for line in status["log"])
+    assert_left_nothing_behind(host)
+
+
+def test_moves_into_an_empty_folder_that_exists(host: Host) -> None:
+    new = host.home / "Photos"
+    new.mkdir()
+    host.request(f"kind=library_dir\nvalue={new}\n")
+
+    run_helper(host)
+
+    assert host.status()["outcome"] == "done"
+    assert files_in(new) == LIBRARY_FILES
+
+
+def test_moves_the_database_out_of_the_library(host: Host) -> None:
+    new = host.home / "database"
+    host.request(f"kind=data_dir\nvalue={new}\n")
+
+    run_helper(host)
+
+    assert host.status()["message"] == f"The database is now in {new}."
+    assert files_in(new) == {"photobook.sqlite3": b"SQLite format 3\x00", "thumbnails/0a1b.webp": b"RIFF a thumbnail"}
+    assert files_in(host.library) == {"a.jpg": b"\xff\xd8 a photo", "trip/b.jpg": b"\xff\xd8 another photo"}
+    assert_unit_has_library(host, host.library, new)
+
+
+def test_follows_links_in_the_folder_asked_for(host: Host) -> None:
+    (host.home / "disk").mkdir()
+    (host.home / "shortcut").symlink_to(host.home / "disk")
+    host.request(f"kind=library_dir\nvalue={host.home}/shortcut/../shortcut/Photos\n")
+
+    run_helper(host)
+
+    assert host.status()["outcome"] == "done"
+    assert files_in(host.home / "disk" / "Photos") == LIBRARY_FILES
+    assert_unit_has_library(host, host.home / "disk" / "Photos", host.home / "disk" / "Photos" / ".photobook")
+
+
+def test_moves_the_library_of_the_example_unit(host: Host) -> None:
+    host.unit_file.write_text(EXAMPLE_UNIT.read_text())  # %h, and the database in a Podman volume
+    host.library.rename(host.home / "Pictures" / "photobook-library")
+    new = host.home / "Photos"
+    host.request(f"kind=library_dir\nvalue={new}\n")
+
+    run_helper(host)
+
+    assert host.status()["outcome"] == "done"
+    lines = host.unit_file.read_text().splitlines()
+    assert f"Volume={new}:/library:Z" in lines
+    assert f"Environment=PHOTOBOOK_HOST_LIBRARY_DIR={new}" in lines
+    assert "Volume=photobook-data:/data" in lines
+
+
+def test_copies_the_library_to_another_disk(host: Host) -> None:
+    host.environment["FAKE_OTHER_DISK"] = str(host.home / "disk")
+    (host.home / "disk").mkdir()
+    new = host.home / "disk" / "Photos"
+    host.request(f"kind=library_dir\nvalue={new}\n")
+
+    result = run_helper(host)
+
+    assert result.returncode == 0, result.stderr
+    assert files_in(new) == LIBRARY_FILES
+    assert not host.library.exists()  # removed once the server ran with the copy
+    assert_unit_has_library(host, new, new / ".photobook")
+    calls = host.calls()
+    copied = next(i for i, call in enumerate(calls) if call.startswith("cp -R"))
+    stopped = calls.index("systemctl --user stop photobook-db")
+    assert stopped < copied < calls.index("systemctl --user restart photobook-db")
+    status = host.status()
+    assert status["outcome"] == "done"
+    assert any("(copy)" in line for line in status["log"])
+    assert_left_nothing_behind(host)
+
+
+@pytest.mark.parametrize(
+    ("environment", "message"),
+    [
+        pytest.param({"FAKE_COPY_FAILS": "1"}, "Copying the library to {new} failed; it stays in {old}.",
+                     id="the_copy_fails"),
+        pytest.param({"FAKE_COPY_CORRUPTS": "1"}, "The copy in {new} differs from {old}; the library stays in {old}.",
+                     id="the_copy_differs"),
+        pytest.param({"FAKE_SICK_TEXT": "/disk/Photos:/library"},
+                     "The server did not start with the library in {new}; it is back in {old}.",
+                     id="the_server_does_not_start"),
+    ],
+)
+@pytest.mark.parametrize("new_existed", [False, True])
+def test_a_failed_copy_keeps_the_library_where_it_was(
+    host: Host, environment: dict[str, str], message: str, new_existed: bool
+) -> None:
+    unit_before = host.unit_file.read_text()
+    host.environment |= environment | {"FAKE_OTHER_DISK": str(host.home / "disk")}
+    (host.home / "disk").mkdir()
+    new = host.home / "disk" / "Photos"
+    if new_existed:
+        new.mkdir()
+    host.request(f"kind=library_dir\nvalue={new}\n")
+
+    result = run_helper(host)
+
+    assert result.returncode == 0, result.stderr
+    status = host.status()
+    assert status["outcome"] == "failed"
+    assert status["message"] == message.format(new=new, old=host.library)
+    assert files_in(host.library) == LIBRARY_FILES
+    assert host.unit_file.read_text() == unit_before
+    assert host.restarted_libraries()[-1] == str(host.library)  # the server runs again, with the old folder
+    if new_existed:
+        assert new.is_dir() and not any(new.iterdir())  # emptied, not removed
+    else:
+        assert not new.exists()
+    assert_left_nothing_behind(host)
+
+
+@pytest.mark.parametrize("new_existed", [False, True])
+def test_renames_the_library_back_when_the_server_does_not_start(host: Host, new_existed: bool) -> None:
+    unit_before = host.unit_file.read_text()
+    new = host.home / "Photos"
+    if new_existed:
+        new.mkdir()
+    host.environment["FAKE_SICK_TEXT"] = f"{new}:/library"
+    host.request(f"kind=library_dir\nvalue={new}\n")
+
+    run_helper(host)
+
+    status = host.status()
+    assert status["outcome"] == "failed"
+    assert status["message"] == f"The server did not start with the library in {new}; it is back in {host.library}."
+    assert files_in(host.library) == LIBRARY_FILES
+    assert host.unit_file.read_text() == unit_before
+    assert host.restarted_libraries() == [str(new), str(host.library)]
+    assert new.is_dir() == new_existed
+
+
+def test_renames_the_library_back_when_stopped_halfway(host: Host, tmp_path: Path) -> None:
+    unit_before = host.unit_file.read_text()
+    hold = tmp_path / "hold"
+    host.environment["FAKE_HOLD_HEALTH"] = str(hold)
+    new = host.home / "Photos"
+    host.request(f"kind=library_dir\nvalue={new}\n")
+    helper = subprocess.Popen(["sh", str(SCRIPT)], env=host.environment)
+    try:
+        deadline = time.monotonic() + 10
+        while not Path(f"{hold}.waiting").exists():  # moved, restarted, waiting for the health check
+            assert time.monotonic() < deadline, "the helper never waited for the health check"
+            time.sleep(0.05)
+        assert host.status()["phase"] == "starting"
+
+        helper.send_signal(signal.SIGTERM)
+        Path(f"{hold}.release").touch()
+        helper.wait(timeout=10)
+    finally:
+        helper.kill()
+
+    assert files_in(host.library) == LIBRARY_FILES
+    assert not new.exists()
+    assert host.unit_file.read_text() == unit_before
+    assert host.restarted_libraries() == [str(new), str(host.library)]
+    status = host.status()
+    assert status["outcome"] == "failed"
+    assert "stopped halfway" in status["message"]
+    assert_left_nothing_behind(host)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        pytest.param("Photos", "Photos is not an absolute path.", id="relative"),
+        pytest.param("/opt/library", "must go into your home folder, /mnt, /media, /run/media or /srv",
+                     id="outside_the_allowed_folders"),
+        pytest.param("{home}/../outside", "must go into your home folder", id="out_through_dot_dot"),
+        pytest.param("{home}/out/library", "must go into your home folder", id="out_through_a_link"),
+        pytest.param("{home}/my photos", "cannot contain spaces", id="a_space"),
+        pytest.param("{home}/a:b", "cannot contain spaces", id="a_colon"),
+        pytest.param("{home}/100%", "cannot contain spaces", id="a_percent_sign"),
+        pytest.param("{home}/full", "{home}/full is not an empty folder.", id="not_empty"),
+        pytest.param("{home}/file", "{home}/file is not an empty folder.", id="a_file"),
+        pytest.param("{home}/Pictures/library", "The library is in {home}/Pictures/library already.", id="the_same"),
+        pytest.param("{home}/Pictures/library/sub", "cannot move into a folder inside itself", id="inside_itself"),
+    ],
+)
+def test_refuses_a_folder_and_changes_nothing(host: Host, tmp_path: Path, value: str, message: str) -> None:
+    (tmp_path / "outside").mkdir()
+    (host.home / "out").symlink_to(tmp_path / "outside")
+    (host.home / "full").mkdir()
+    (host.home / "full" / "kept.txt").write_text("mine")
+    (host.home / "file").write_text("mine")
+    unit_before = host.unit_file.read_text()
+    host.request(f"kind=library_dir\nvalue={value.format(home=host.home)}\n")
+
+    result = run_helper(host)
+
+    assert result.returncode == 0, result.stderr
+    status = host.status()
+    assert status["outcome"] == "refused"
+    assert message.format(home=host.home) in status["message"]
+    assert host.unit_file.read_text() == unit_before
+    assert files_in(host.library) == LIBRARY_FILES
+    assert not any(call.startswith("systemctl") for call in host.calls())
+    assert sorted(path.name for path in (tmp_path / "outside").iterdir()) == []
+    assert (host.home / "full" / "kept.txt").read_text() == "mine"
+
+
+def test_refuses_to_put_the_library_into_the_database_folder(host: Host) -> None:
+    host.request(f"kind=data_dir\nvalue={host.home}/database\n")
+    run_helper(host)
+    host.request(f"kind=library_dir\nvalue={host.home}/database/library\n")
+
+    run_helper(host)
+
+    assert host.status()["message"] == "The library cannot go into the database folder."
+
+
+def test_refuses_to_move_a_database_in_a_podman_volume(host: Host) -> None:
+    host.unit_file.write_text(EXAMPLE_UNIT.read_text())
+    host.request(f"kind=data_dir\nvalue={host.home}/database\n")
+
+    run_helper(host)
+
+    assert host.status()["message"] == "The database is in the Podman volume photobook-data; move it by hand."
+
+
+def test_refuses_a_library_folder_that_is_gone(host: Host) -> None:
+    for path in sorted(host.library.rglob("*"), reverse=True):
+        path.unlink() if path.is_file() else path.rmdir()
+    host.library.rmdir()
+    host.request(f"kind=library_dir\nvalue={host.home}/Photos\n")
+
+    run_helper(host)
+
+    assert host.status()["message"] == f"The library folder {host.library} does not exist."
+    assert not (host.home / "Photos").exists()
+
+
+def test_refuses_another_disk_without_room(host: Host) -> None:
+    host.environment |= {"FAKE_OTHER_DISK": str(host.home / "disk"), "FAKE_FREE_KB": "51200"}
+    (host.home / "disk").mkdir()
+    host.request(f"kind=library_dir\nvalue={host.home}/disk/Photos\n")
+
+    run_helper(host)
+
+    status = host.status()
+    assert status["outcome"] == "refused"
+    assert status["message"] == f"There is not enough room for the library in {host.home}/disk/Photos: " \
+        "100 MB needed, 50 MB free."
+    assert not (host.home / "disk" / "Photos").exists()
+    assert not any(call.startswith("systemctl") for call in host.calls())
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may write anywhere")
+def test_refuses_a_folder_it_cannot_write_in(host: Host) -> None:
+    locked = host.home / "locked"
+    locked.mkdir(mode=0o555)
+    host.request(f"kind=library_dir\nvalue={locked}/Photos\n")
+
+    run_helper(host)
+
+    assert "not allowed to write there" in host.status()["message"]
+    assert files_in(host.library) == LIBRARY_FILES
+    assert not any(call.startswith("systemctl") for call in host.calls())
+
+
+def test_refuses_a_move_quadlet_does_not_accept(host: Host) -> None:
+    host.environment["FAKE_QUADLET_REFUSES"] = "1"
+    host.request(f"kind=library_dir\nvalue={host.home}/Photos\n")
+
+    run_helper(host)
+
+    assert "Quadlet does not accept the unit with the library" in host.status()["message"]
+    assert files_in(host.library) == LIBRARY_FILES
+    assert not (host.home / "Photos").exists()
