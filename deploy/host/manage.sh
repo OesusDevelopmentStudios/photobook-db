@@ -13,6 +13,9 @@
 #   kind=library_dir or data_dir, value=<folder>   move the library or the database there: an empty or new folder
 #       in your home folder, /mnt, /media, /run/media or /srv. On the same file system it is renamed; otherwise
 #       copied, compared file by file, and the old copy removed once the server runs with the new one.
+#   kind=update, value=<version>   update the server to that release: download it while the old one runs, back up
+#       the database (the last 3 backups are kept), restart; if it does not start, the old version and the database
+#       as it was come back. Afterwards the helper replaces itself with the one in the new image.
 # The outcome and what the unit says now go to status.json next to it; the log stays on this computer.
 # Without a request it only writes status.json, so the server sees that a helper is there.
 #
@@ -29,6 +32,10 @@ UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd/photobook-db.containe
 LOG="$HOME/.local/state/photobook-db/manage.log"
 PORT_WAIT=180  # seconds for the server to answer its health check after a port change
 FOLDER_WAIT=1800  # after a move; at its first start the server's files in the new folder are labelled for SELinux
+UPDATE_WAIT=600  # after an update; a new version may migrate the database first
+BACKUPS_KEPT=3
+HELPER="$HOME/.local/libexec/photobook-db/manage.sh"  # as install.sh installs it
+SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -93,7 +100,7 @@ state=idle
 request_id=""
 request_kind=""
 request_value=""
-phase=""  # while working on a move: stopping, moving, copying, checking or starting
+phase=""  # while working: stopping, moving, copying, checking, downloading, backing up or starting
 progress_done=""  # while copying: bytes copied; while checking: files read, in both folders
 progress_total=""
 outcome=""
@@ -143,9 +150,10 @@ write_status() {
 }
 
 # done: carried out; refused: nothing was changed; failed: tried, and the old settings are back.
-finish() {
+finish() {  # outcome, message (in parts, joined by spaces)
     outcome=$1
-    message=$2
+    shift
+    message=$*
     finished_at=$(now)
     state=idle
     phase=""
@@ -501,7 +509,8 @@ move_folder() {  # /library or /data, the folder asked for
         needed=$((needed + needed / 100 + 102400))  # and a little to spare
         free=$(df -Pk "$target" | awk 'NR == 2 { print $4 }')
         if [ "$free" -lt "$needed" ]; then
-            finish refused "There is not enough room for the $name in $new: $((needed / 1024)) MB needed, $((free / 1024)) MB free."
+            finish refused "There is not enough room for the $name in $new:" \
+                "$((needed / 1024)) MB needed, $((free / 1024)) MB free."
             return
         fi
     fi
@@ -514,7 +523,8 @@ move_folder() {  # /library or /data, the folder asked for
             return
         fi
         rm -f "$new/.photobook-db-check"
-    elif ! mkdir -p "$(dirname "$new")" 2>/dev/null || [ ! -w "$(dirname "$new")" ] || [ ! -w "$(dirname "$old")" ]; then
+    elif ! mkdir -p "$(dirname "$new")" 2>/dev/null || [ ! -w "$(dirname "$new")" ] \
+        || [ ! -w "$(dirname "$old")" ]; then
         finish refused "The helper cannot move the $name from $old to $new: not allowed to write there."
         return
     fi
@@ -579,10 +589,215 @@ move_folder() {  # /library or /data, the folder asked for
     moved=no
 
     if [ "$mode" = copy ] && ! rm -rf "$old"; then
-        finish "done" "The $name is now in $new. The old copy in $old could not be removed completely; remove it by hand."
+        finish "done" "The $name is now in $new." \
+            "The old copy in $old could not be removed completely; remove it by hand."
         return
     fi
     finish "done" "The $name is now in $new."
+}
+
+# --- Updating the server
+
+updating=no  # from the download until the new version runs, or the old one is back
+update_image=""  # the unit's image, e.g. ghcr.io/…/photobook-db:latest
+update_old_id=""  # the image the server runs now
+retagged=no  # the unit's own tag names the new image (pulled with the same tag)
+backup=""  # the database's backup, inside the data folder
+update_restarted=no  # the server was restarted for the new version
+
+# Run by the server's own Python, while it runs: VACUUM INTO writes a consistent copy, also with the write-ahead log.
+# Prints the backup's name.
+BACKUP_PYTHON='import datetime, os, sqlite3, photobook_db
+data = os.environ.get("PHOTOBOOK_DATA_DIR", "/data")
+os.makedirs(os.path.join(data, "backups"), exist_ok=True)
+moment = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+name = "photobook-%s-%s.sqlite3" % (photobook_db.__version__, moment)
+database = sqlite3.connect(os.path.join(data, "photobook.sqlite3"))
+database.execute("VACUUM INTO ?", (os.path.join(data, "backups", name),))
+print(name)'
+
+server_version() {
+    podman exec "$SERVICE" python3 -c 'import photobook_db; print(photobook_db.__version__)' 2>/dev/null
+}
+
+# Back to the old version: its image and unit, and the database as it was before (a new version may have migrated it
+# already, which the old one cannot read).
+undo_update() {  # "wait" to wait for the health check
+    [ "$update_restarted" = no ] || systemctl --user stop "$SERVICE" || true
+    if [ "$swapped" = yes ]; then
+        put_unit "$work/old.container"
+        swapped=no
+    fi
+    if [ "$retagged" = yes ]; then
+        podman tag "$update_old_id" "$update_image" || log "could not tag $update_old_id as $update_image again"
+        retagged=no
+    fi
+    if [ -n "$backup" ] && [ "$update_restarted" = yes ]; then
+        if cp "$update_data/backups/$backup" "$update_data/photobook.sqlite3.restored" \
+            && mv -f "$update_data/photobook.sqlite3.restored" "$update_data/photobook.sqlite3"; then
+            rm -f "$update_data/photobook.sqlite3-wal" "$update_data/photobook.sqlite3-shm"
+        else
+            log "could not put back the database from backups/$backup"
+        fi
+    fi
+    updating=no
+    [ "$update_restarted" = yes ] || return 0  # the old version still runs
+
+    update_restarted=no
+    if [ "${1:-}" = wait ]; then
+        restart_and_wait "$UPDATE_WAIT" \
+            || log "the old version does not start either; see journalctl --user -u $SERVICE"
+    else
+        systemctl --user daemon-reload
+        systemctl --user restart "$SERVICE"
+    fi
+}
+
+# The helper and its units from the new image, renamed over the old ones: the running script keeps reading its own.
+refresh_helper() {  # image
+    mkdir -p "$(dirname "$HELPER")" "$SYSTEMD_USER_DIR"
+    for file in manage.sh photobook-db-manage.path photobook-db-manage.service; do
+        case $file in
+            manage.sh) target=$HELPER ;;
+            *) target=$SYSTEMD_USER_DIR/$file ;;
+        esac
+        if podman run --rm --entrypoint cat "$1" "/usr/share/photobook-db/host/$file" >"$target.new" 2>/dev/null \
+            && [ -s "$target.new" ]; then
+            [ "$file" != manage.sh ] || chmod 755 "$target.new"
+            mv -f "$target.new" "$target"
+        else
+            rm -f "$target.new"
+            log "the new image has no $file; the helper stays as it is"
+            return 0
+        fi
+    done
+    systemctl --user daemon-reload || true
+}
+
+# The newest backups stay; older ones go.
+prune_backups() {
+    # shellcheck disable=SC2012  # the backups' own names, without spaces
+    ls -1t "$update_data"/backups/photobook-*.sqlite3 2>/dev/null | tail -n +$((BACKUPS_KEPT + 1)) \
+        | while IFS= read -r old_backup; do rm -f "$old_backup"; done
+}
+
+update_server() {  # the version to update to
+    version=$1
+    case $version in
+        [0-9]*.[0-9]*.[0-9]*) ;;
+        *) finish refused "$(shown "$version") is not a version."; return ;;
+    esac
+    case $version in
+        *[!0-9A-Za-z.-]*) finish refused "$(shown "$version") is not a version."; return ;;
+    esac
+
+    image=$(unit_value Image)
+    name=${image##*/}
+    case $image in
+        "" | localhost/*)
+            finish refused "The server's image ${image:-(none)} is not from a registry; update it by hand."
+            return
+            ;;
+    esac
+    case $name in
+        *@*) finish refused "The unit names the image by its digest; update it by hand."; return ;;
+        *:*) repository=${image%:*}; tag=${name##*:} ;;
+        *) repository=$image; tag=latest ;;
+    esac
+    # The unit keeps its kind of tag: latest is pulled again, a pinned release moves to the new one.
+    major_minor=${version%%.*}.$(printf '%s' "${version#*.}" | cut -d . -f 1)
+    case $tag in
+        latest) target=$image ;;
+        [0-9]*.[0-9]*.[0-9]*) target=$repository:$version ;;
+        [0-9]*.[0-9]*) target=$repository:$major_minor ;;
+        *) finish refused "The unit's image tag $tag is neither latest nor a version; update it by hand."; return ;;
+    esac
+    update_data=$(volume_source /data)
+    case $update_data in
+        /*) ;;
+        *) finish refused "The database is in the Podman volume $(shown "$update_data"); update it by hand."; return ;;
+    esac
+
+    update_old_id=$(podman container inspect --format '{{.Image}}' "$SERVICE" 2>/dev/null || true)
+    if [ -z "$update_old_id" ]; then
+        finish refused "The server is not running, so it cannot back up its database; start it first."
+        return
+    fi
+
+    log "updating from image $update_old_id to $target"
+    phase=downloading
+    write_status
+    if ! podman pull -q "$target" >"$work/pull.out" 2>&1; then
+        log "pull: $(head -c 2000 "$work/pull.out")"
+        finish refused "Downloading $target failed; nothing was changed."
+        return
+    fi
+    update_image=$image
+    updating=yes
+    [ "$target" != "$image" ] || retagged=yes
+    new_id=$(podman image inspect --format '{{.Id}}' "$target")
+    if [ "$new_id" = "$update_old_id" ]; then
+        retagged=no
+        updating=no
+        finish refused "The server runs $target already; nothing was changed."
+        return
+    fi
+
+    cp -p "$UNIT" "$work/old.container"
+    if [ "$target" != "$image" ]; then
+        mkdir "$work/unit"
+        awk -v line="Image=$target" '/^Image=/ { print line; next } { print }' "$UNIT" >"$work/unit/$SERVICE.container"
+        if ! unit_is_valid "$work/unit/$SERVICE.container"; then
+            log "quadlet: $(head -c 2000 "$work/quadlet.out")"
+            updating=no
+            finish refused "Quadlet does not accept the unit with the image $target; nothing was changed."
+            return
+        fi
+    fi
+
+    phase="backing up"
+    write_status
+    if ! backup=$(podman exec "$SERVICE" python3 -c "$BACKUP_PYTHON" 2>"$work/backup.err"); then
+        log "backup: $(head -c 2000 "$work/backup.err")"
+        backup=""
+        undo_update
+        finish failed "The database could not be backed up; the server runs the old version as before."
+        return
+    fi
+    case $backup in
+        photobook-*.sqlite3) ;;
+        *)
+            log "backup: an unexpected name $(shown "$backup")"
+            backup=""
+            undo_update
+            finish failed "The database could not be backed up; the server runs the old version as before."
+            return
+            ;;
+    esac
+    log "backed up the database to backups/$backup"
+
+    phase=starting
+    write_status
+    update_restarted=yes
+    if [ "$target" != "$image" ]; then
+        swapped=yes
+        put_unit "$work/unit/$SERVICE.container"
+    fi
+    if ! restart_and_wait "$UPDATE_WAIT"; then
+        undo_update wait
+        finish failed "photobook-db $version did not start; the old version and its database are back."
+        return
+    fi
+    swapped=no
+    retagged=no
+    updating=no
+    update_restarted=no
+
+    running=$(server_version || true)
+    prune_backups
+    refresh_helper "$target"
+    finish "done" "photobook-db is updated to ${running:-$version}." \
+        "The database as it was before is in $update_data/backups/$backup."
 }
 
 # --- A request from start to end
@@ -595,6 +810,9 @@ on_exit() {
     if [ -n "$move_mode" ]; then
         log "stopped halfway (exit $code); putting the $move_old back"
         undo_move
+    elif [ "$updating" = yes ]; then
+        log "stopped halfway (exit $code); putting the old version back"
+        undo_update
     elif [ "$swapped" = yes ]; then
         log "stopped halfway (exit $code); putting the old unit back"
         put_unit "$work/old.container"
@@ -651,5 +869,6 @@ case $request_kind in
     port) change_port "$request_value" ;;
     library_dir) move_folder /library "$request_value" ;;
     data_dir) move_folder /data "$request_value" ;;
+    update) update_server "$request_value" ;;
     *) finish refused "The helper does not know the request \"$request_kind\"." ;;
 esac

@@ -18,31 +18,80 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "host" / "manage.sh"
+IMAGE = "ghcr.io/oesusdevelopmentstudios/photobook-db"
 EXAMPLE_UNIT = Path(__file__).resolve().parents[2] / "deploy" / "photobook-db.container"
 
-# The fake server is healthy unless its unit contains FAKE_SICK_TEXT; FAKE_HOLD_HEALTH makes the health check wait
-# until a file <hold>.release exists.
+# The fake server is unhealthy when its unit contains FAKE_SICK_TEXT or it runs the image FAKE_SICK_ID;
+# FAKE_HOLD_HEALTH makes the health check wait until a file <hold>.release exists. FAKE_STATE holds Podman's images
+# ("<reference> <id>" lines, the last one wins), the image the server runs (empty while stopped) and each image's
+# version.
+SICK = """
+sick() {
+    { [ -n "${FAKE_SICK_TEXT:-}" ] && grep -qF "$FAKE_SICK_TEXT" "$unit"; } \
+        || { [ -n "${FAKE_SICK_ID:-}" ] && [ "$(cat "$FAKE_STATE/running")" = "$FAKE_SICK_ID" ]; }
+}
+"""
 FAKE_COMMANDS = {
-    "podman": """
+    "podman": r"""
 unit="$HOME/.config/containers/systemd/photobook-db.container"
-if [ -n "${FAKE_HOLD_HEALTH:-}" ]; then
-    touch "$FAKE_HOLD_HEALTH.waiting"
-    until [ -e "$FAKE_HOLD_HEALTH.release" ]; do sleep 0.05; done
-fi
-if [ -n "${FAKE_SICK_TEXT:-}" ] && grep -qF "$FAKE_SICK_TEXT" "$unit"; then
-    echo unhealthy
-else
-    echo healthy
-fi
+""" + SICK + r"""
+id_of() { sed -n "s|^$1 ||p" "$FAKE_STATE/images" | tail -n 1; }
+case $1 in
+    container)  # container inspect --format {{.Image}} photobook-db
+        [ -s "$FAKE_STATE/running" ] || exit 125
+        cat "$FAKE_STATE/running" ;;
+    image)  # image inspect --format {{.Id}} <reference>
+        for reference; do :; done
+        id=$(id_of "$reference")
+        [ -n "$id" ] || exit 125
+        echo "$id" ;;
+    pull)  # pull -q <reference>; FAKE_RELEASE_ID is what the registry has
+        [ -z "${FAKE_PULL_FAILS:-}" ] || { echo "Error: unauthorized" >&2; exit 125; }
+        echo "$3 ${FAKE_RELEASE_ID:-sha-new}" >> "$FAKE_STATE/images"
+        echo "${FAKE_RELEASE_ID:-sha-new}" ;;
+    tag)  # tag <id> <reference>
+        echo "$3 $2" >> "$FAKE_STATE/images" ;;
+    exec)  # exec photobook-db python3 -c <script>: the backup (VACUUM INTO) or the version
+        [ -s "$FAKE_STATE/running" ] || exit 125
+        version=$(sed -n "s|^$(cat "$FAKE_STATE/running") ||p" "$FAKE_STATE/versions")
+        case $* in
+            *"VACUUM INTO"*)
+                [ -z "${FAKE_BACKUP_FAILS:-}" ] || { echo "sqlite3.OperationalError: disk I/O error" >&2; exit 1; }
+                data=$(sed -n 's#^Volume=\(.*\):/data.*#\1#p' "$unit")
+                name="photobook-$version-$(date -u +%Y%m%d-%H%M%S).sqlite3"
+                mkdir -p "$data/backups"
+                /usr/bin/cp "$data/photobook.sqlite3" "$data/backups/$name"
+                echo "$name" ;;
+            *) echo "$version" ;;
+        esac ;;
+    run)  # run --rm --entrypoint cat <image> <file of the host helper>
+        [ -z "${FAKE_IMAGE_WITHOUT_HELPER:-}" ] || exit 1
+        echo "# $(basename "$6") from the image $5" ;;
+    inspect)  # inspect --format {{.State.Health.Status}} photobook-db
+        if [ -n "${FAKE_HOLD_HEALTH:-}" ]; then
+            touch "$FAKE_HOLD_HEALTH.waiting"
+            until [ -e "$FAKE_HOLD_HEALTH.release" ]; do sleep 0.05; done
+        fi
+        if sick; then echo unhealthy; else echo healthy; fi ;;
+esac
 """,
-    "systemctl": """
+    # A restart starts the image the unit names; FAKE_MIGRATES_ID changes the database when it starts.
+    "systemctl": r"""
 unit="$HOME/.config/containers/systemd/photobook-db.container"
+""" + SICK + r"""
 case $* in
-    *is-failed*) [ -n "${FAKE_SICK_TEXT:-}" ] && grep -qF "$FAKE_SICK_TEXT" "$unit" ;;
+    *is-failed*) sick ;;
     *daemon-reload*) [ -z "${FAKE_RELOAD_FAILS:-}" ] ;;
     *restart*)
+        image=$(sed -n 's/^Image=//p' "$unit" | tail -n 1)
+        sed -n "s|^$image ||p" "$FAKE_STATE/images" | tail -n 1 > "$FAKE_STATE/running"
+        if [ -n "${FAKE_MIGRATES_ID:-}" ] && [ "$(cat "$FAKE_STATE/running")" = "$FAKE_MIGRATES_ID" ]; then
+            data=$(sed -n 's#^Volume=\(.*\):/data.*#\1#p' "$unit")
+            printf ' migrated' >> "$data/photobook.sqlite3"
+        fi
         echo "  with $(grep '^PublishPort=' "$unit")" >> "$FAKE_CALLS"
-        echo "  library $(sed -n 's#^Volume=\\(.*\\):/library.*#\\1#p' "$unit")" >> "$FAKE_CALLS" ;;
+        echo "  library $(sed -n 's#^Volume=\(.*\):/library.*#\1#p' "$unit")" >> "$FAKE_CALLS" ;;
+    *stop*) : > "$FAKE_STATE/running" ;;
 esac
 """,
     "quadlet": """
@@ -197,6 +246,11 @@ def host(tmp_path: Path) -> Host:
     fakes = tmp_path / "bin"
     fakes.mkdir()
     calls_file = tmp_path / "calls"
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "images").write_text(f"{IMAGE}:latest sha-old\n")
+    (state / "running").write_text("sha-old\n")
+    (state / "versions").write_text("sha-old 0.3.0\nsha-new 0.3.1\n")
     for name, body in FAKE_COMMANDS.items():
         fake = fakes / name
         fake.write_text(f'#!/bin/sh\necho "{name} $*" >> "$FAKE_CALLS"\n{body}\n')
@@ -207,6 +261,7 @@ def host(tmp_path: Path) -> Host:
         "HOME": str(home),
         "XDG_RUNTIME_DIR": str(runtime_dir),
         "FAKE_CALLS": str(calls_file),
+        "FAKE_STATE": str(state),
         "LANG": "C.UTF-8",
     }, calls_file)
     machine.unit_file.parent.mkdir(parents=True)
@@ -855,3 +910,252 @@ def test_stops_the_copy_when_stopped_halfway(host: Host, tmp_path: Path) -> None
     assert status["outcome"] == "failed"
     assert "stopped halfway" in status["message"]
     assert status["progress"] is None
+
+
+# Updating the server
+
+def image_id(host: Host, reference: str) -> str | None:
+    state = Path(host.environment["FAKE_STATE"])
+    ids = [line.split(" ", 1)[1] for line in (state / "images").read_text().splitlines()
+           if line.split(" ", 1)[0] == reference]
+    return ids[-1] if ids else None
+
+
+def running_image(host: Host) -> str:
+    return (Path(host.environment["FAKE_STATE"]) / "running").read_text().strip()
+
+
+def pin(host: Host, tag: str) -> None:
+    """The unit names a release, as install.sh --version writes it."""
+    host.unit_file.write_text(host.unit_file.read_text().replace(f"Image={IMAGE}:latest", f"Image={IMAGE}:{tag}"))
+    with (Path(host.environment["FAKE_STATE"]) / "images").open("a") as images:
+        images.write(f"{IMAGE}:{tag} sha-old\n")
+
+
+def backups(host: Host) -> list[Path]:
+    folder = host.library / ".photobook" / "backups"
+    return sorted(folder.iterdir()) if folder.exists() else []
+
+
+DATABASE = LIBRARY_FILES[".photobook/photobook.sqlite3"]
+
+
+def test_updates_a_server_on_latest(host: Host) -> None:
+    unit_before = host.unit_file.read_text()
+    host.request("id=9\nkind=update\nvalue=0.3.1\n")
+
+    result = run_helper(host)
+
+    assert result.returncode == 0, result.stderr
+    assert running_image(host) == "sha-new"
+    assert image_id(host, f"{IMAGE}:latest") == "sha-new"
+    assert host.unit_file.read_text() == unit_before  # latest stays latest
+    [backup] = backups(host)
+    assert backup.name.startswith("photobook-0.3.0-")  # the version it was made by
+    assert backup.read_bytes() == DATABASE
+    calls = host.calls()
+    pulled = calls.index(f"podman pull -q {IMAGE}:latest")
+    backed_up = next(i for i, call in enumerate(calls) if "VACUUM INTO" in call)  # in podman exec's script
+    assert pulled < backed_up < calls.index("systemctl --user restart photobook-db")  # downloaded while it ran
+    assert "systemctl --user stop photobook-db" not in calls
+    status = host.status()
+    assert status["outcome"] == "done"
+    assert status["message"] == (
+        f"photobook-db is updated to 0.3.1. The database as it was before is in {host.library}/.photobook/backups/"
+        f"{backup.name}."
+    )
+    assert status["request"] == {"id": "9", "kind": "update", "value": "0.3.1"}
+    assert_left_nothing_behind(host)
+
+
+def test_replaces_itself_with_the_helper_of_the_new_image(host: Host) -> None:
+    host.request("kind=update\nvalue=0.3.1\n")
+
+    run_helper(host)
+
+    helper = host.home / ".local" / "libexec" / "photobook-db" / "manage.sh"  # where install.sh puts it
+    assert helper.read_text() == f"# manage.sh from the image {IMAGE}:latest\n"
+    assert os.access(helper, os.X_OK)
+    for unit in ["photobook-db-manage.path", "photobook-db-manage.service"]:
+        assert (host.home / ".config" / "systemd" / "user" / unit).read_text() == f"# {unit} from the image " \
+            f"{IMAGE}:latest\n"
+    calls = host.calls()
+    assert calls[-1] == "systemctl --user daemon-reload"  # the new units
+
+
+def test_keeps_its_helper_when_the_new_image_has_none(host: Host) -> None:
+    host.environment["FAKE_IMAGE_WITHOUT_HELPER"] = "1"
+    host.request("kind=update\nvalue=0.3.1\n")
+
+    run_helper(host)
+
+    assert host.status()["outcome"] == "done"
+    assert not any((host.home / ".local" / "libexec" / "photobook-db").iterdir())  # nothing half written either
+    assert any("the new image has no manage.sh" in line for line in host.status()["log"])
+
+
+@pytest.mark.parametrize(
+    ("tag", "version", "new_tag"), [("0.3.0", "0.3.1", "0.3.1"), ("0.3", "0.4.0", "0.4")]
+)
+def test_moves_a_pinned_release_to_the_new_one(host: Host, tag: str, version: str, new_tag: str) -> None:
+    pin(host, tag)
+    host.request(f"kind=update\nvalue={version}\n")
+
+    run_helper(host)
+
+    assert host.status()["outcome"] == "done"
+    assert f"Image={IMAGE}:{new_tag}" in host.unit_file.read_text().splitlines()
+    assert running_image(host) == "sha-new"
+    assert image_id(host, f"{IMAGE}:{tag}") == "sha-old"  # the old release stays as it was
+    assert f"podman pull -q {IMAGE}:{new_tag}" in host.calls()
+
+
+def test_nothing_new_changes_nothing(host: Host) -> None:
+    host.environment["FAKE_RELEASE_ID"] = "sha-old"
+    host.request("kind=update\nvalue=0.3.1\n")
+
+    run_helper(host)
+
+    status = host.status()
+    assert status["outcome"] == "refused"
+    assert status["message"] == f"The server runs {IMAGE}:latest already; nothing was changed."
+    assert backups(host) == []
+    assert host.restarts() == []
+
+
+def test_a_failed_download_changes_nothing(host: Host) -> None:
+    host.environment["FAKE_PULL_FAILS"] = "1"
+    host.request("kind=update\nvalue=0.3.1\n")
+
+    run_helper(host)
+
+    status = host.status()
+    assert (status["outcome"], status["message"]) == (
+        "refused", f"Downloading {IMAGE}:latest failed; nothing was changed."
+    )
+    assert any("Error: unauthorized" in line for line in status["log"])
+    assert running_image(host) == "sha-old"
+    assert host.restarts() == []
+
+
+def test_a_failed_backup_keeps_the_old_version_running(host: Host) -> None:
+    host.environment["FAKE_BACKUP_FAILS"] = "1"
+    host.request("kind=update\nvalue=0.3.1\n")
+
+    run_helper(host)
+
+    status = host.status()
+    assert status["outcome"] == "failed"
+    assert status["message"] == "The database could not be backed up; the server runs the old version as before."
+    assert image_id(host, f"{IMAGE}:latest") == "sha-old"  # a later restart does not start the new one either
+    assert running_image(host) == "sha-old"
+    assert host.restarts() == []  # it never stopped
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_puts_the_old_version_and_its_database_back_when_the_new_one_does_not_start(
+    host: Host, pinned: bool
+) -> None:
+    if pinned:
+        pin(host, "0.3.0")
+    unit_before = host.unit_file.read_text()
+    host.environment |= {"FAKE_SICK_ID": "sha-new", "FAKE_MIGRATES_ID": "sha-new"}
+    host.request("kind=update\nvalue=0.3.1\n")
+
+    result = run_helper(host)
+
+    assert result.returncode == 0, result.stderr
+    status = host.status()
+    assert status["outcome"] == "failed"
+    assert status["message"] == "photobook-db 0.3.1 did not start; the old version and its database are back."
+    assert running_image(host) == "sha-old"
+    assert host.unit_file.read_text() == unit_before
+    assert image_id(host, f"{IMAGE}:{'0.3.0' if pinned else 'latest'}") == "sha-old"
+    assert (host.library / ".photobook" / "photobook.sqlite3").read_bytes() == DATABASE  # not as the new one left it
+    assert len(host.restarts()) == 2
+    assert len(backups(host)) == 1  # kept
+
+
+def test_puts_the_old_version_back_when_stopped_halfway(host: Host, tmp_path: Path) -> None:
+    hold = tmp_path / "hold"
+    host.environment |= {"FAKE_HOLD_HEALTH": str(hold), "FAKE_MIGRATES_ID": "sha-new"}
+    host.request("kind=update\nvalue=0.3.1\n")
+    helper = subprocess.Popen(["sh", str(SCRIPT)], env=host.environment)
+    try:
+        wait_for(lambda: Path(f"{hold}.waiting").exists(), "waited for the new version")
+        helper.send_signal(signal.SIGTERM)
+        Path(f"{hold}.release").touch()
+        helper.wait(timeout=10)
+    finally:
+        helper.kill()
+
+    assert running_image(host) == "sha-old"
+    assert image_id(host, f"{IMAGE}:latest") == "sha-old"
+    assert (host.library / ".photobook" / "photobook.sqlite3").read_bytes() == DATABASE
+    status = host.status()
+    assert status["outcome"] == "failed"
+    assert "stopped halfway" in status["message"]
+
+
+def test_keeps_the_last_three_backups(host: Host) -> None:
+    folder = host.library / ".photobook" / "backups"
+    folder.mkdir()
+    for days, version in [(30, "0.2.0"), (20, "0.2.1"), (10, "0.2.2")]:
+        old = folder / f"photobook-{version}-2026110{days // 10}-120000.sqlite3"
+        old.write_bytes(DATABASE)
+        moment = time.time() - days * 86400
+        os.utime(old, (moment, moment))
+    host.request("kind=update\nvalue=0.3.1\n")
+
+    run_helper(host)
+
+    kept = [backup.name[:16] for backup in backups(host)]
+    assert kept == ["photobook-0.2.1-", "photobook-0.2.2-", "photobook-0.3.0-"]  # the oldest went
+
+
+@pytest.mark.parametrize(
+    ("value", "change", "message"),
+    [
+        pytest.param("v0.3.1", None, "v0.3.1 is not a version.", id="a_tag_not_a_version"),
+        pytest.param("latest", None, "latest is not a version.", id="latest"),
+        pytest.param("0.3", None, "0.3 is not a version.", id="two_numbers"),
+        pytest.param("0.3.1;reboot", None, "is not a version.", id="other_characters"),
+        pytest.param("0.3.1", ("Image=", "Image=localhost/photobook-db:latest\n#"), "is not from a registry",
+                     id="a_local_image"),
+        pytest.param("0.3.1", ("Image=", f"Image={IMAGE}@sha256:0a1b\n#"), "names the image by its digest",
+                     id="a_digest"),
+        pytest.param("0.3.1", ("Image=", f"Image={IMAGE}:stable\n#"), "tag stable is neither latest nor a version",
+                     id="another_tag"),
+        pytest.param("0.3.1", ("Volume=", "Volume=photobook-data:/data\n#Volume="),
+                     "The database is in the Podman volume photobook-data", id="a_podman_volume"),
+    ],
+)
+def test_refuses_an_update_and_changes_nothing(
+    host: Host, value: str, change: tuple[str, str] | None, message: str
+) -> None:
+    if change is not None:
+        lines = host.unit_file.read_text().splitlines()
+        if change[0] == "Volume=":  # the /data volume
+            lines = [change[1] if line.endswith(":/data:Z") else line for line in lines]
+        else:
+            lines = [change[1] if line.startswith(change[0]) else line for line in lines]
+        host.unit_file.write_text("\n".join(lines) + "\n")
+    unit_before = host.unit_file.read_text()
+    host.request(f"kind=update\nvalue={value}\n")
+
+    run_helper(host)
+
+    status = host.status()
+    assert status["outcome"] == "refused"
+    assert message in status["message"]
+    assert host.unit_file.read_text() == unit_before
+    assert not any(call.startswith(("podman pull", "systemctl")) for call in host.calls())
+
+
+def test_refuses_an_update_while_the_server_is_stopped(host: Host) -> None:
+    (Path(host.environment["FAKE_STATE"]) / "running").write_text("")
+    host.request("kind=update\nvalue=0.3.1\n")
+
+    run_helper(host)
+
+    assert host.status()["message"] == "The server is not running, so it cannot back up its database; start it first."
