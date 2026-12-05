@@ -94,6 +94,8 @@ request_id=""
 request_kind=""
 request_value=""
 phase=""  # while working on a move: stopping, moving, copying, checking or starting
+progress_done=""  # while copying: bytes copied; while checking: files read, in both folders
+progress_total=""
 outcome=""
 message=""
 finished_at=""
@@ -126,6 +128,11 @@ write_status() {
         printf '  "unit": %s,\n' "$(unit_json)"
         printf '  "request": %s,\n' "$request_json"
         printf '  "phase": %s,\n' "$(json_string_or_null "$phase")"
+        if [ -n "$progress_total" ]; then
+            printf '  "progress": {"done": %s, "total": %s},\n' "${progress_done:-0}" "$progress_total"
+        else
+            printf '  "progress": null,\n'
+        fi
         printf '  "outcome": %s,\n' "$(json_string_or_null "$outcome")"
         printf '  "message": %s,\n' "$(json_string_or_null "$message")"
         printf '  "finished_at": %s,\n' "$(json_string_or_null "$finished_at")"
@@ -142,6 +149,7 @@ finish() {
     finished_at=$(now)
     state=idle
     phase=""
+    progress_total=""
     log "$outcome: $message"
     write_status
 }
@@ -345,21 +353,67 @@ folder_problem() {  # new folder (absolute, links resolved), library or database
     fi
 }
 
-# The same files with the same contents in both folders: names with their kind, and SHA-256 sums.
-same_content() {  # old, new
-    for side in old new; do
-        if [ "$side" = old ]; then folder=$1; else folder=$2; fi
-        (
-            cd "$folder" \
-                && find . -printf '%y %p\n' | LC_ALL=C sort >"$work/$side.list" \
-                && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum >"$work/$side.sums"
-        ) || return 1
+# Runs a long step in the background, with its progress in status.json every 2 seconds, and returns its exit
+# status. The step writes its process ID and, at its end, its exit status into files: polling a process ID cannot
+# tell a finished step from a running one until the shell has reaped it. (The background shell has set -e too: a
+# failed wait must not end it before it writes the status.)
+watched() {  # function that measures how much is done, command...
+    measure=$1
+    shift
+    rm -f "$work/step.pid" "$work/step.done"
+    {
+        "$@" &
+        echo $! >"$work/step.pid"
+        step_status=0
+        wait $! || step_status=$?
+        echo "$step_status" >"$work/step.done"
+    } &
+    ticks=0
+    until [ -s "$work/step.done" ]; do
+        sleep 0.2
+        ticks=$((ticks + 1))
+        if [ $((ticks % 10)) -eq 0 ]; then
+            progress_done=$($measure)
+            write_status
+        fi
     done
+    wait
+    return "$(cat "$work/step.done")"
+}
+
+# A step still running when the move is undone, such as the copy: stopped before its folder is removed.
+stop_step() {
+    if [ -s "$work/step.pid" ] && [ ! -s "$work/step.done" ]; then
+        kill "$(cat "$work/step.pid")" 2>/dev/null || true
+        wait
+    fi
+}
+
+file_bytes() { find "$1" -type f -printf '%s\n' 2>/dev/null | awk '{ bytes += $1 } END { print bytes + 0 }'; }
+
+copied_bytes() { file_bytes "$move_new"; }
+
+checked_files() { cat "$work/old.sums" "$work/new.sums" 2>/dev/null | wc -l; }
+
+list_and_sum() {  # folder, old or new: names with their kind, and SHA-256 sums
+    cd "$1" \
+        && find . -printf '%y %p\n' | LC_ALL=C sort >"$work/$2.list" \
+        && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum >"$work/$2.sums"
+}
+
+# The same files with the same contents in both folders.
+same_content() {  # old, new
+    progress_total=$((2 * $(find "$1" -type f | wc -l)))
+    progress_done=0
+    write_status
+    watched checked_files list_and_sum "$1" old || return 1
+    watched checked_files list_and_sum "$2" new || return 1
     [ "$(cat "$work/old.list" "$work/old.sums" | sha256sum)" = "$(cat "$work/new.list" "$work/new.sums" | sha256sum)" ]
 }
 
 # Back to how it was before the move: the old unit and folder, and the server started again if it was touched.
 undo_move() {  # "wait" to wait for the health check
+    stop_step
     server_touched=$stopped
     [ "$swapped" = no ] || server_touched=yes
     if [ "$server_touched" = yes ]; then
@@ -490,9 +544,11 @@ move_folder() {  # /library or /data, the folder asked for
         moved=yes
     else
         phase=copying
+        progress_total=$(file_bytes "$old")
+        progress_done=0
         write_status
         # Not cp -a: the files are yours anyway, and :Z labels them for the container at the next start.
-        if ! cp -R --preserve=mode,timestamps "$old/." "$new/" 2>"$work/copy.err"; then
+        if ! watched copied_bytes cp -R --preserve=mode,timestamps "$old/." "$new/" 2>"$work/copy.err"; then
             log "copy: $(head -c 2000 "$work/copy.err")"
             undo_move wait
             finish failed "Copying the $name to $new failed; it stays in $old."
@@ -508,6 +564,7 @@ move_folder() {  # /library or /data, the folder asked for
     fi
 
     phase=starting
+    progress_total=""
     write_status
     swapped=yes
     put_unit "$work/unit/$SERVICE.container"

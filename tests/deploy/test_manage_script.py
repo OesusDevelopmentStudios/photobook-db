@@ -11,6 +11,7 @@ import os
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -57,12 +58,18 @@ case " $* " in
     *":${FAKE_BUSY_PORT:-none} "*) echo "LISTEN 0 4096 0.0.0.0:$FAKE_BUSY_PORT 0.0.0.0:*" ;;
 esac
 """,
-    # The copy of a move (cp -R): FAKE_COPY_FAILS stops it with an error, FAKE_COPY_CORRUPTS changes a copied photo.
+    # The copy of a move (cp -R): FAKE_COPY_FAILS stops it with an error, FAKE_COPY_CORRUPTS changes a copied photo,
+    # FAKE_HOLD_COPY waits after copying a.jpg until a file <hold>.release exists.
     "cp": """
 case " $* " in
     *" -R "*)
+        for target; do source=${previous:-}; previous=$target; done
+        if [ -n "${FAKE_HOLD_COPY:-}" ]; then
+            /usr/bin/cp "$source/a.jpg" "$target/"
+            touch "$FAKE_HOLD_COPY.waiting"
+            until [ -e "$FAKE_HOLD_COPY.release" ]; do sleep 0.05; done
+        fi
         /usr/bin/cp "$@" || exit
-        for target; do :; done
         if [ -n "${FAKE_COPY_FAILS:-}" ]; then
             echo "cp: error writing '$target/trip/b.jpg': No space left on device" >&2
             exit 1
@@ -79,6 +86,14 @@ case $path in
     "${FAKE_OTHER_DISK:-/nowhere}"*) echo "4242 /other-disk" ;;
     *) exec /usr/bin/stat "$@" ;;
 esac
+""",
+    # FAKE_HOLD_CHECK: the sums of the folder FAKE_HOLD_CHECK_IN wait until a file <hold>.release exists.
+    "sha256sum": """
+if [ -n "${FAKE_HOLD_CHECK:-}" ] && [ "$PWD" = "$FAKE_HOLD_CHECK_IN" ]; then
+    touch "$FAKE_HOLD_CHECK.waiting"
+    until [ -e "$FAKE_HOLD_CHECK.release" ]; do sleep 0.05; done
+fi
+exec /usr/bin/sha256sum "$@"
 """,
     "df": """
 [ -n "${FAKE_FREE_KB:-}" ] || exec /usr/bin/df "$@"
@@ -153,6 +168,12 @@ class Host:
     def status(self) -> dict:
         return json.loads((self.shared / "status.json").read_text())
 
+    def progress_done(self) -> int:
+        """While a move runs; 0 before there is anything to show."""
+        status_file = self.shared / "status.json"
+        progress = json.loads(status_file.read_text()).get("progress") if status_file.exists() else None
+        return progress["done"] if progress else 0
+
     def calls(self) -> list[str]:
         return self.calls_file.read_text().splitlines() if self.calls_file.exists() else []
 
@@ -194,6 +215,13 @@ def host(tmp_path: Path) -> Host:
         (machine.library / name).parent.mkdir(parents=True, exist_ok=True)
         (machine.library / name).write_bytes(content)
     return machine
+
+
+def wait_for(condition: Callable[[], object], what: str) -> None:
+    deadline = time.monotonic() + 10
+    while not condition():
+        assert time.monotonic() < deadline, f"never {what}"
+        time.sleep(0.05)
 
 
 def run_helper(host: Host) -> subprocess.CompletedProcess[str]:
@@ -755,3 +783,75 @@ def test_refuses_a_move_quadlet_does_not_accept(host: Host) -> None:
     assert "Quadlet does not accept the unit with the library" in host.status()["message"]
     assert files_in(host.library) == LIBRARY_FILES
     assert not (host.home / "Photos").exists()
+
+
+def test_shows_how_much_is_copied(host: Host, tmp_path: Path) -> None:
+    hold = tmp_path / "hold"
+    host.environment |= {"FAKE_OTHER_DISK": str(host.home / "disk"), "FAKE_HOLD_COPY": str(hold)}
+    (host.home / "disk").mkdir()
+    host.request(f"kind=library_dir\nvalue={host.home}/disk/Photos\n")
+    helper = subprocess.Popen(["sh", str(SCRIPT)], env=host.environment)
+    try:
+        wait_for(lambda: host.progress_done() > 0, "showed progress")
+        status = host.status()
+        assert status["phase"] == "copying"
+        # Bytes of the files, a.jpg copied so far
+        assert status["progress"] == {"done": len(LIBRARY_FILES["a.jpg"]),
+                                      "total": sum(len(content) for content in LIBRARY_FILES.values())}
+        Path(f"{hold}.release").touch()
+        assert helper.wait(timeout=10) == 0
+    finally:
+        helper.kill()
+
+    status = host.status()
+    assert status["outcome"] == "done"
+    assert status["progress"] is None
+
+
+def test_shows_how_much_is_checked(host: Host, tmp_path: Path) -> None:
+    hold = tmp_path / "hold"
+    new = host.home / "disk" / "Photos"
+    host.environment |= {"FAKE_OTHER_DISK": str(host.home / "disk"), "FAKE_HOLD_CHECK": str(hold),
+                         "FAKE_HOLD_CHECK_IN": str(new)}
+    (host.home / "disk").mkdir()
+    host.request(f"kind=library_dir\nvalue={new}\n")
+    helper = subprocess.Popen(["sh", str(SCRIPT)], env=host.environment)
+    try:
+        wait_for(lambda: Path(f"{hold}.waiting").exists(), "checked the copy")
+        wait_for(lambda: host.progress_done() > 0, "showed progress")
+        status = host.status()
+        assert status["phase"] == "checking"
+        assert status["progress"] == {"done": len(LIBRARY_FILES), "total": 2 * len(LIBRARY_FILES)}  # the old folder
+        Path(f"{hold}.release").touch()
+        assert helper.wait(timeout=10) == 0
+    finally:
+        helper.kill()
+
+    assert host.status()["outcome"] == "done"
+
+
+def test_stops_the_copy_when_stopped_halfway(host: Host, tmp_path: Path) -> None:
+    unit_before = host.unit_file.read_text()
+    hold = tmp_path / "hold"
+    new = host.home / "disk" / "Photos"
+    host.environment |= {"FAKE_OTHER_DISK": str(host.home / "disk"), "FAKE_HOLD_COPY": str(hold)}
+    (host.home / "disk").mkdir()
+    host.request(f"kind=library_dir\nvalue={new}\n")
+    helper = subprocess.Popen(["sh", str(SCRIPT)], env=host.environment)
+    try:
+        wait_for(lambda: Path(f"{hold}.waiting").exists(), "began copying")
+        helper.send_signal(signal.SIGTERM)
+        helper.wait(timeout=10)
+    finally:
+        helper.kill()
+    Path(f"{hold}.release").touch()  # a copy still running would go on now
+    time.sleep(0.5)
+
+    assert not new.exists()
+    assert files_in(host.library) == LIBRARY_FILES
+    assert host.unit_file.read_text() == unit_before
+    assert host.restarted_libraries() == [str(host.library)]
+    status = host.status()
+    assert status["outcome"] == "failed"
+    assert "stopped halfway" in status["message"]
+    assert status["progress"] is None
