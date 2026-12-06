@@ -226,7 +226,7 @@ def search_media(
     "",
     status_code=status.HTTP_201_CREATED,
     summary="Upload one photo or video",
-    responses=problem_responses(401, 403, 409, 413, 415, 422),
+    responses=problem_responses(401, 409, 413, 415, 422),
     openapi_extra={"requestBody": _UPLOAD_REQUEST_BODY},
 )
 async def upload_media(
@@ -264,7 +264,7 @@ async def upload_media(
 @router.post(
     "/bulk-tags",
     summary="Change the tags of many photos and videos; all or nothing",
-    responses=problem_responses(401, 403, 404, 422),
+    responses=problem_responses(401, 404, 422),
 )
 async def change_tags_of_many(
     changes: BulkTagChanges, restrictions: CurrentRestrictions, media_service: MediaServiceDependency
@@ -316,7 +316,7 @@ def delete_one(
 @router.patch(
     "/{media_id}",
     summary="Change the tags of a photo or video; a change to a folder-forming tag moves the file",
-    responses=problem_responses(401, 403, 404, 422),
+    responses=problem_responses(401, 404, 422),
 )
 async def change_tags(
     media_id: int, changes: TagChanges, restrictions: CurrentRestrictions, media_service: MediaServiceDependency

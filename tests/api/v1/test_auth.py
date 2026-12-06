@@ -87,7 +87,7 @@ def test_me_returns_the_logged_in_user(client: TestClient, auth: AuthService) ->
 
     assert response.status_code == 200
     assert response.json() == {
-        "id": user.id, "username": "restricted_user", "role": "user", "may_delete_media": False, "restricted_tags": []
+        "id": user.id, "username": "restricted_user", "role": "user", "may_delete_media": False
     }
 
 
@@ -169,22 +169,13 @@ def test_cannot_revoke_another_users_token(client: TestClient, auth: AuthService
     assert client.get("/api/v1/auth/me", headers=bearer(restricted_users_token)).status_code == 200
 
 
-def test_me_lists_the_users_restricted_tags(client: TestClient, auth: AuthService) -> None:
+def test_me_never_names_the_restricted_tags(client: TestClient, auth: AuthService) -> None:
     restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
     client.app.state.access.set_restricted_tags(restricted_user.id, ["rating:private"])
 
     response = client.get("/api/v1/auth/me", headers=bearer(log_in(client, "restricted_user")))
 
-    assert response.json()["restricted_tags"] == ["rating:private"]
-
-
-def test_me_lists_no_restricted_tags_for_admins(client: TestClient, auth: AuthService) -> None:
-    admin = auth.create_user("admin_user", PASSWORD, Role.ADMIN)
-    client.app.state.access.set_restricted_tags(admin.id, ["rating:private"])
-
-    response = client.get("/api/v1/auth/me", headers=bearer(log_in(client, "admin_user")))
-
-    assert response.json()["restricted_tags"] == []
+    assert "rating:private" not in response.text
 
 
 NEW_PASSWORD = "a brand new password"

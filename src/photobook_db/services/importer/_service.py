@@ -109,9 +109,9 @@ class ImporterService:
         self, incoming: Path, metadata: UploadMetadata, user_id: int | None, restrictions: Restrictions
     ) -> MediaRecord:
         """Takes over `incoming`: it ends up in the library or is deleted. Raises 409 duplicate_media,
-        403 tag_restricted, 413 file_too_large (over the limit for images or for videos), 415 unsupported_media_type,
-        422 checksum_mismatch or 422 invalid_tag; nothing is stored then. The server adds the file's meta tags; meta
-        tags in the metadata raise 422 tag_read_only."""
+        413 file_too_large (over the limit for images or for videos), 415 unsupported_media_type,
+        422 checksum_mismatch or 422 invalid_tag (also for a restricted tag); nothing is stored then. The server adds
+        the file's meta tags; meta tags in the metadata raise 422 tag_read_only."""
         try:
             sha256, tags, facts, taken_at = self._checked_upload(incoming, metadata, restrictions)
         except _DeletedCopy as deleted:

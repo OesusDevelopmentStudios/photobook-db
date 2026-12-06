@@ -6,7 +6,7 @@ from datetime import datetime
 from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
 
-from photobook_db.api.v1.dependencies import AccessServiceDependency, AuthServiceDependency, CurrentAuthentication
+from photobook_db.api.v1.dependencies import AuthServiceDependency, CurrentAuthentication
 from photobook_db.services.auth import PASSWORD_MAX_LENGTH, Role, TokenInfo, UserInfo
 from photobook_db.utils.problems import problem_responses
 from photobook_db.utils.time import as_utc
@@ -35,10 +35,6 @@ class CreatedToken(BaseModel):
     user: UserSummary
 
 
-class CurrentUser(UserSummary):
-    restricted_tags: list[str] = Field(description="Tags an admin has restricted for this user; [] if none")
-
-
 class DeviceToken(BaseModel):
     id: int
     device_name: str
@@ -64,11 +60,9 @@ def create_token(login: LoginRequest, auth: AuthServiceDependency) -> CreatedTok
 
 
 @router.get("/me", summary="The logged-in user", responses=problem_responses(401))
-def current_user(authentication: CurrentAuthentication, access: AccessServiceDependency) -> CurrentUser:
-    """restricted_tags lets the app warn before an upload or tag change would be refused; [] for admins."""
-    user = authentication.user
-    restricted_tags = [] if user.role == Role.ADMIN else access.restricted_tags(user.id)
-    return CurrentUser(**_user_summary(user).model_dump(), restricted_tags=restricted_tags)
+def current_user(authentication: CurrentAuthentication) -> UserSummary:
+    """Never the user's restricted tags: a user does not learn which tags are restricted."""
+    return _user_summary(authentication.user)
 
 
 class PasswordChange(BaseModel):
@@ -85,13 +79,12 @@ def change_own_password(
     change: PasswordChange,
     authentication: CurrentAuthentication,
     auth: AuthServiceDependency,
-    access: AccessServiceDependency,
-) -> CurrentUser:
+) -> UserSummary:
     """A wrong current_password is 403 wrong_password, not 401: this device stays logged in."""
     auth.change_own_password(
         authentication.user.id, authentication.token_id, change.current_password, change.new_password
     )
-    return current_user(authentication, access)
+    return current_user(authentication)
 
 
 @router.get("/tokens", summary="The logged-in user's devices", responses=problem_responses(401))

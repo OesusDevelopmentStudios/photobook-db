@@ -40,17 +40,11 @@ class Restrictions:
         return not any(self.is_tag_hidden(tag) for tag in tags)
 
     def check_tags_allowed(self, tags_after: Collection[TagName]) -> None:
-        """A media item with these tags must stay visible to the user. Raises 403 tag_restricted naming the blocked
-        ones."""
+        """A media item with these tags must stay visible to the user. Raises 422 invalid_tag, as for a malformed tag:
+        the user is not told that a tag is restricted."""
         blocked = sorted(str(tag) for tag in tags_after if self.is_tag_hidden(tag))
         if blocked:
-            raise Problem(
-                403,
-                "tag_restricted",
-                "Tag not allowed",
-                "An admin has restricted these tags for your account.",
-                tags=blocked,
-            )
+            raise Problem(422, "invalid_tag", "Invalid tag", "This tag cannot be given.", tag=blocked[0])
 
     def is_tag_hidden(self, tag: TagName) -> bool:
         return any(tag_matches(match, tag) for match in self._blocked)

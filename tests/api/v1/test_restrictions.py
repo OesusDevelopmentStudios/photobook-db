@@ -105,10 +105,25 @@ def test_lifting_a_restriction_applies_at_once(client: TestClient, setup: Setup)
 def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setup, config: Config) -> None:
     response = upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), ["rating:private"])
 
-    assert response.status_code == 403
-    assert (response.json()["code"], response.json()["tags"]) == ("tag_restricted", ["rating:private"])
+    assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
+    assert response.json()["tag"] == "rating:private"
+    assert "restrict" not in response.text  # as for a malformed tag: nothing says the tag is restricted
     assert os.listdir(config.library_dir / ".incoming") == []
     assert len(found(client, setup.admin, {})[0]) == 2  # only the two of the setup
+
+
+def test_an_album_cannot_get_a_restricted_name(client: TestClient, setup: Setup) -> None:
+    """Even when an album has that name already: album_exists would tell that it exists."""
+    client.app.state.access.set_restricted_tags(setup.restricted_user_id, ["rating:private", "album:sweets"])
+    client.patch(f"/api/v1/media/{setup.private_id}", json={"add_tags": ["album:sweets"]}, headers=setup.admin)
+    client.patch(f"/api/v1/media/{setup.safe_id}", json={"add_tags": ["album:trip"]}, headers=setup.admin)
+
+    response = client.post("/api/v1/albums/trip/rename", json={"name": "Sweets"}, headers=setup.restricted_user)
+
+    assert (response.status_code, response.json()["code"], response.json()["title"]) == (
+        422, "invalid_tag", "Invalid name"
+    )
+    assert "album:trip" in tags_of(client, setup, setup.safe_id)
 
 
 def test_duplicate_of_a_restricted_item_does_not_say_which(client: TestClient, setup: Setup) -> None:
@@ -124,7 +139,7 @@ def test_adding_a_restricted_tag_is_refused(client: TestClient, setup: Setup) ->
         f"/api/v1/media/{setup.safe_id}", json={"add_tags": ["rating:private"]}, headers=setup.restricted_user
     )
 
-    assert (response.status_code, response.json()["code"]) == (403, "tag_restricted")
+    assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
     assert "rating:public" in tags_of(client, setup, setup.safe_id)
 
 
@@ -165,7 +180,7 @@ def check_search_excludes(client: TestClient, setup: Setup) -> None:
 
 
 def check_upload_refuses(client: TestClient, setup: Setup) -> None:
-    assert upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), ["rating:private"]).status_code == 403
+    assert upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), ["rating:private"]).status_code == 422
     duplicate = upload(client, setup.restricted_user, setup.private_bytes, [])
     assert duplicate.status_code == 409 and "existing_media_id" not in duplicate.json()
 

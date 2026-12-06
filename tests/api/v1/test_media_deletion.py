@@ -140,7 +140,7 @@ def test_a_refused_tag_leaves_it_deleted(client: TestClient, deleter: dict[str, 
 
     response = upload_again(client, deleter, COLOURS[0], ["rating:private"])
 
-    assert (response.status_code, response.json()["code"]) == (403, "tag_restricted")
+    assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
     assert not exists(client, deleter, media_ids[0])
 
 

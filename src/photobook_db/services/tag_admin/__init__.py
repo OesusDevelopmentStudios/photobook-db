@@ -50,12 +50,14 @@ class TagAdmin:
     def rename_album(self, name: str, new_name: str, user_id: int, restrictions: Restrictions) -> TagName:
         """A user's rename, as rename_tag() does it: the album keeps its order, and the media the user cannot see go
         with it. Any user who sees one of its media may. Never a merge: raises 409 album_exists for a name a tag has
-        already; also 404 not_found or 422 invalid_tag."""
+        already; 422 invalid_tag for a name restricted for the user, as for a malformed one; also 404 not_found."""
         if not self._media.album_is_visible(name, restrictions):
             raise Problem(404, "not_found", "Album not found")
 
         old_tag = TagName(ALBUM_NAMESPACE, normalized_tag_name(name))
         [new_tag] = self._tags.resolve_tags([f"{ALBUM_NAMESPACE}:{new_name}"])  # always an album: the first ":" counts
+        if restrictions.is_tag_hidden(new_tag):  # before album_exists, which would tell that such an album exists
+            raise Problem(422, "invalid_tag", "Invalid name", "This name cannot be used.", tag=new_name)
 
         if new_tag == old_tag:
             return new_tag

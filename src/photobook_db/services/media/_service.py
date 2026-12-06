@@ -154,7 +154,7 @@ class MediaService:
     ) -> MediaRecord:
         """Removes, then adds tags (unknown tags are created). In a single-value namespace an added tag replaces
         the media item's current one. If its folder changes, the file is moved before this returns.
-        Raises 404 not_found, 403 tag_restricted or 422 invalid_tag."""
+        Raises 404 not_found or 422 invalid_tag."""
         self.change_tags_of_many([media_id], add_tags, remove_tags, restrictions)
         return self.get_media(media_id)
 
@@ -162,8 +162,8 @@ class MediaService:
         self, media_ids: list[int], add_tags: list[str], remove_tags: list[str], restrictions: Restrictions
     ) -> int:
         """One transaction: if anything fails, nothing changes; files are moved after the commit. Media the user is
-        restricted from count as unknown. Raises 404 not_found without saying which id, 403 tag_restricted if a media
-        item would become restricted, 422 invalid_tag, or 422 tag_read_only for a tag only the server sets."""
+        restricted from count as unknown. Raises 404 not_found without saying which id, 422 invalid_tag (also if a media
+        item would become restricted), or 422 tag_read_only for a tag only the server sets."""
         additions = self._tags.resolve_tags(add_tags)
         removals = {self._tags.parse_tag(text) for text in remove_tags}
         self._tags.check_user_editable(removals)

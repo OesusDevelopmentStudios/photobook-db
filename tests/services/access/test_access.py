@@ -159,14 +159,14 @@ def test_unrestricted_user_sees_everything(
     assert visible(library, access.restrictions_for(users["restricted_user"])) == set(LIBRARY)
 
 
-def test_refuses_restricted_tags_naming_them(access: AccessService, users: dict[str, UserInfo]) -> None:
+def test_refuses_restricted_tags_as_invalid(access: AccessService, users: dict[str, UserInfo]) -> None:
     user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:draft"])
 
     with pytest.raises(Problem) as raised:
         user_restrictions.check_tags_allowed(tags("category:photo", "general:draft", "rating:private"))
 
-    assert (raised.value.status, raised.value.code) == (403, "tag_restricted")
-    assert raised.value.extra["tags"] == ["general:draft", "rating:private"]
+    assert (raised.value.status, raised.value.code, raised.value.title) == (422, "invalid_tag", "Invalid tag")
+    assert raised.value.extra == {"tag": "general:draft"}
 
 
 def test_allows_other_tags(access: AccessService, users: dict[str, UserInfo]) -> None:
