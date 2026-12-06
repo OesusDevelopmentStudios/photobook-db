@@ -2441,7 +2441,7 @@
             },
             "type": "array",
             "title": "Restricted Tags",
-            "description": "Terms an admin has restricted for this user; [] if none"
+            "description": "Tags an admin has restricted for this user; [] if none"
           }
         },
         "type": "object",
@@ -2925,7 +2925,7 @@
             "type": "array",
             "maxItems": 100,
             "title": "Restricted Tags",
-            "description": "Search terms, e.g. rating:private or character:*; ignored for admins",
+            "description": "Tags, e.g. rating:private, or '*' at the end for many, e.g. character:*; not for admins",
             "default": []
           },
           "may_delete_media": {
@@ -3354,7 +3354,7 @@
             },
             "type": "array",
             "title": "Restricted Tags",
-            "description": "Terms this user may not see or use; [] if none"
+            "description": "Tags this user may not see or give; [] if none"
           },
           "restrictions_active": {
             "type": "boolean",

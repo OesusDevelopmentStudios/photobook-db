@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 import json
+import logging
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -444,6 +445,24 @@ def test_upgrade_from_0_2_0_keeps_every_row(database_path: Path) -> None:
     # Folder imports are gone with their jobs; the others stay
     assert rows(database_path, JOB_KINDS) == [(2, "relayout", "done")]
     assert rows(database_path, "SELECT COUNT(*) FROM import_failure") == [(0,)]
+
+
+def test_upgrade_to_0_3_0_blocks_the_tags_each_restriction_named(
+    database_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Never more visible than before: exceptions and dates are dropped, every other tag is blocked on its own."""
+    migrate(database_path, RELEASE_0_2_0)
+    add_0_2_0_rows(database_path)
+    terms = ["rating:private,-album:shared", "rating:(private|restricted)", "Beach", "character:*", "year:2020"]
+    execute(database_path, *(f"INSERT INTO user_restriction (user_id, term) VALUES (5, '{term}')" for term in terms))
+
+    with caplog.at_level(logging.WARNING):
+        migrate(database_path, RELEASE_0_3_0)
+
+    assert rows(database_path, "SELECT term FROM user_restriction WHERE user_id = 5 ORDER BY term") == [
+        ("character:*",), ("general:beach",), ("rating:private",), ("rating:restricted",)
+    ]
+    assert "'year:2020' of sample_user" in caplog.text
 
 
 def test_undoing_0_3_0_gives_back_the_0_2_0_database(database_path: Path, tmp_path: Path) -> None:

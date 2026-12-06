@@ -10,14 +10,8 @@ from sqlalchemy import select
 
 from photobook_db.db import Database
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
-from photobook_db.services.search import (
-    TagMatch,
-    apply_hidden_filters,
-    matching_condition,
-    mentioned_tags,
-    parse_query,
-    tree_matches,
-)
+from photobook_db.services.search import TagMatch, apply_hidden_filters, matching_condition, parse_query, tag_matches
+from photobook_db.services.search._hidden_filters import mentioned_tags
 from photobook_db.services.tags import TagName
 
 from ...helpers import NAMESPACES
@@ -158,23 +152,14 @@ def test_lists_the_tags_a_query_mentions() -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
-        "category:artwork",
-        "-rating:private|restricted",
-        "author:first*,second*",
-        "character:*",
-        "year:2025",
-        "summer,hero",
-    ],
-)
-def test_tree_matches_agrees_with_the_database(library: Database, query: str) -> None:
-    tree = parse_query(query, NAMESPACES)
+@pytest.mark.parametrize("query", ["category:artwork", "author:first*", "character:*", "summer"])
+def test_tag_matches_agrees_with_the_database(library: Database, query: str) -> None:
+    [match] = parse_query(query, NAMESPACES).operands
+    assert isinstance(match, TagMatch)
     in_memory = {
         name
-        for name, (tag_texts, taken_at) in LIBRARY.items()
-        if tree_matches(tree, [TagName(*text.split(":")) for text in tag_texts], taken_at)
+        for name, (tag_texts, _taken_at) in LIBRARY.items()
+        if any(tag_matches(match, TagName(*text.split(":"))) for text in tag_texts)
     }
 
     assert in_memory == found(library, query)

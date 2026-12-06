@@ -135,7 +135,7 @@ def test_an_upload_of_a_deleted_file_brings_it_back(
 
 def test_a_refused_tag_leaves_it_deleted(client: TestClient, deleter: dict[str, str], media_ids: list[int]) -> None:
     user = next(user for user in client.app.state.auth.list_users() if user.username == "restricted_user")
-    client.app.state.access.set_restricted_terms(user.id, ["rating:private"])
+    client.app.state.access.set_restricted_tags(user.id, ["rating:private"])
     client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
 
     response = upload_again(client, deleter, COLOURS[0], ["rating:private"])
@@ -151,7 +151,7 @@ def test_what_the_user_could_not_see_stays_deleted(
     client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
     restricted = log_in(client, "someone")
     someone = next(user for user in client.app.state.auth.list_users() if user.username == "someone")
-    client.app.state.access.set_restricted_terms(someone.id, ["rating:private"])
+    client.app.state.access.set_restricted_tags(someone.id, ["rating:private"])
 
     response = upload_again(client, restricted, COLOURS[0], [])
 

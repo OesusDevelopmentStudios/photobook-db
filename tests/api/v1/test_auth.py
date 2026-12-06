@@ -171,7 +171,7 @@ def test_cannot_revoke_another_users_token(client: TestClient, auth: AuthService
 
 def test_me_lists_the_users_restricted_tags(client: TestClient, auth: AuthService) -> None:
     restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
-    client.app.state.access.set_restricted_terms(restricted_user.id, ["rating:private"])
+    client.app.state.access.set_restricted_tags(restricted_user.id, ["rating:private"])
 
     response = client.get("/api/v1/auth/me", headers=bearer(log_in(client, "restricted_user")))
 
@@ -180,7 +180,7 @@ def test_me_lists_the_users_restricted_tags(client: TestClient, auth: AuthServic
 
 def test_me_lists_no_restricted_tags_for_admins(client: TestClient, auth: AuthService) -> None:
     admin = auth.create_user("admin_user", PASSWORD, Role.ADMIN)
-    client.app.state.access.set_restricted_terms(admin.id, ["rating:private"])
+    client.app.state.access.set_restricted_tags(admin.id, ["rating:private"])
 
     response = client.get("/api/v1/auth/me", headers=bearer(log_in(client, "admin_user")))
 

@@ -107,7 +107,7 @@ class DeletionInfo:
 
 
 # Checks one media item's tags before and after a change, and its date; raises a Problem to cancel the whole change.
-TagChangeCheck = Callable[[list[TagName], list[TagName], datetime], None]
+TagChangeCheck = Callable[[list[TagName]], None]  # given the tags after the change
 
 _logger = logging.getLogger(__name__)
 
@@ -175,10 +175,9 @@ class MediaService:
             if len(media_rows) != len(unique_ids):
                 raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
 
-            def check(_old_tags: list[TagName], new_tags: list[TagName], taken_at: datetime) -> None:
-                restrictions.check_tags_allowed(new_tags, taken_at)
-
-            changed_ids = self._change_tags(session, media_rows, unique_ids, additions, removals, check)
+            changed_ids = self._change_tags(
+                session, media_rows, unique_ids, additions, removals, restrictions.check_tags_allowed
+            )
             session.commit()
 
         self._move_files_to_layout(changed_ids)
@@ -525,7 +524,7 @@ class MediaService:
         for media in media_rows:
             old_tags = current_tags.get(media.id, [])
             new_tags = _tags_after_change(old_tags, additions, removals, single_value)
-            check(old_tags, new_tags, media.taken_at)
+            check(new_tags)
             removed = [tag for tag in old_tags if tag not in new_tags]
             change = _TagChange(media.id, removed, added=[tag for tag in new_tags if tag not in old_tags])
             if change.removed or change.added:
@@ -568,7 +567,7 @@ def _tags_after_change(
     return tags
 
 
-def _no_check(_old_tags: list[TagName], _new_tags: list[TagName], _taken_at: datetime) -> None:
+def _no_check(_tags: list[TagName]) -> None:
     """Admins are never restricted."""
 
 

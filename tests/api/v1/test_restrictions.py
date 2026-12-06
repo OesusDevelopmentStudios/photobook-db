@@ -48,7 +48,7 @@ def log_in(client: TestClient, username: str, role: Role) -> tuple[dict[str, str
 def setup(client: TestClient) -> Setup:
     admin, _admin_id = log_in(client, "admin_user", Role.ADMIN)
     restricted_user, restricted_user_id = log_in(client, "restricted_user", Role.USER)
-    client.app.state.access.set_restricted_terms(restricted_user_id, ["rating:private"])
+    client.app.state.access.set_restricted_tags(restricted_user_id, ["rating:private"])
     private_bytes = jpeg_bytes("red", (8, 8))
     safe_id = upload(client, admin, jpeg_bytes("green", (8, 8)), ["rating:public", "summer"]).json()["id"]
     private_id = upload(client, admin, private_bytes, ["rating:private", "summer"]).json()["id"]
@@ -97,7 +97,7 @@ def test_restricted_tags_are_never_suggested(client: TestClient, setup: Setup) -
 
 
 def test_lifting_a_restriction_applies_at_once(client: TestClient, setup: Setup) -> None:
-    client.app.state.access.set_restricted_terms(setup.restricted_user_id, [])
+    client.app.state.access.set_restricted_tags(setup.restricted_user_id, [])
 
     assert setup.private_id in found(client, setup.restricted_user, {"include_hidden": True})[0]
 

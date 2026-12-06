@@ -36,7 +36,7 @@ class CreatedToken(BaseModel):
 
 
 class CurrentUser(UserSummary):
-    restricted_tags: list[str] = Field(description="Terms an admin has restricted for this user; [] if none")
+    restricted_tags: list[str] = Field(description="Tags an admin has restricted for this user; [] if none")
 
 
 class DeviceToken(BaseModel):
@@ -67,7 +67,7 @@ def create_token(login: LoginRequest, auth: AuthServiceDependency) -> CreatedTok
 def current_user(authentication: CurrentAuthentication, access: AccessServiceDependency) -> CurrentUser:
     """restricted_tags lets the app warn before an upload or tag change would be refused; [] for admins."""
     user = authentication.user
-    restricted_tags = [] if user.role == Role.ADMIN else access.restricted_terms(user.id)
+    restricted_tags = [] if user.role == Role.ADMIN else access.restricted_tags(user.id)
     return CurrentUser(**_user_summary(user).model_dump(), restricted_tags=restricted_tags)
 
 

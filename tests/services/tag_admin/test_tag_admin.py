@@ -193,13 +193,13 @@ def test_deleting_a_folder_tag_moves_the_files(library: Library) -> None:
 
 
 def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> None:
-    library.access.set_restricted_terms(library.restricted_user.id, ["rating:private", "character:*"])
+    library.access.set_restricted_tags(library.restricted_user.id, ["rating:private", "character:*"])
     library.preferences.set_hidden_filters(library.restricted_user.id, ["rating:private|public", "beach"])
     image = library.add_media("red", ("rating:private",))
 
     library.rename("rating:private", "rating:secret")
 
-    assert library.access.restricted_terms(library.restricted_user.id) == ["character:*", "rating:secret"]
+    assert library.access.restricted_tags(library.restricted_user.id) == ["character:*", "rating:secret"]
     assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:secret|rating:public", "beach"]
     restricted_user_restrictions = library.access.restrictions_for(library.restricted_user)
     assert not library.images.is_visible(image.id, restricted_user_restrictions)
@@ -208,7 +208,7 @@ def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> No
 def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -> None:
     library.tags.create_namespace("weather", single_value=False)
     image = library.add_media("red", ("weather:sunny", "beach"))
-    library.access.set_restricted_terms(library.restricted_user.id, ["weather:*", "rating:private"])
+    library.access.set_restricted_tags(library.restricted_user.id, ["weather:*", "rating:private"])
     # "weather:sunny|beach" would mean weather:beach too: a prefix at a term's start applies to all of it
     library.preferences.set_hidden_filters(library.restricted_user.id, ["weather:sunny|general:beach", "weather:*"])
 
@@ -216,47 +216,44 @@ def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -
 
     assert "weather" not in library.tags.namespace_names()
     assert library.tags_of(image) == ["general:beach"]
-    assert library.access.restricted_terms(library.restricted_user.id) == ["rating:private"]
+    assert library.access.restricted_tags(library.restricted_user.id) == ["rating:private"]
     assert library.preferences.hidden_filters(library.restricted_user.id) == ["general:beach"]
 
 
 @pytest.mark.parametrize("name", ["album", "author"])  # built in; in the path template
 def test_namespaces_that_cannot_go_change_nothing(library: Library, name: str) -> None:
-    library.access.set_restricted_terms(library.restricted_user.id, [f"{name}:*"])
+    library.access.set_restricted_tags(library.restricted_user.id, [f"{name}:*"])
 
     problem = raised_problem(lambda: library.tag_admin.delete_namespace(name))
 
     assert (problem.status, problem.code) == (409, "namespace_in_use")
-    assert library.access.restricted_terms(library.restricted_user.id) == [f"{name}:*"]
+    assert library.access.restricted_tags(library.restricted_user.id) == [f"{name}:*"]
 
 
 def test_restrictions_and_hidden_filters_lose_a_deleted_tag(library: Library) -> None:
-    library.access.set_restricted_terms(
-        library.restricted_user.id, ["rating:private", "category:photo,rating:private", "character:*"]
-    )
+    library.access.set_restricted_tags(library.restricted_user.id, ["rating:private", "character:*"])
     library.preferences.set_hidden_filters(library.restricted_user.id, ["rating:private|public"])
     image = library.add_media("red", ("rating:private",))
 
     library.delete("rating:private")
 
-    assert library.access.restricted_terms(library.restricted_user.id) == ["character:*"]
+    assert library.access.restricted_tags(library.restricted_user.id) == ["character:*"]
     assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:public"]
     assert library.images.is_visible(image.id, library.access.restrictions_for(library.restricted_user))
 
 
-def test_deleting_an_excepted_tag_keeps_the_restriction(library: Library) -> None:
-    library.access.set_restricted_terms(library.restricted_user.id, ["rating:private,-album:shared"])
-    shared = library.add_media("red", ("rating:private", "album:shared"))
+def test_deleting_an_excepted_tag_keeps_the_hidden_filter(library: Library) -> None:
+    library.preferences.set_hidden_filters(library.restricted_user.id, ["rating:private,-album:shared"])
+    library.add_media("red", ("rating:private", "album:shared"))
 
     library.delete("album:shared")
 
-    assert library.access.restricted_terms(library.restricted_user.id) == ["rating:private"]
-    assert not library.images.is_visible(shared.id, library.access.restrictions_for(library.restricted_user))
+    assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:private"]
 
 
 def test_unknown_tag_leaves_the_lists_alone(library: Library) -> None:
-    library.access.set_restricted_terms(library.restricted_user.id, ["general:nobody_has_it"])
+    library.access.set_restricted_tags(library.restricted_user.id, ["general:nobody_has_it"])
 
     raised_problem(lambda: library.delete("general:nobody_has_it"))
 
-    assert library.access.restricted_terms(library.restricted_user.id) == ["general:nobody_has_it"]
+    assert library.access.restricted_tags(library.restricted_user.id) == ["general:nobody_has_it"]

@@ -199,7 +199,7 @@ def test_a_stream_url_ends_when_the_video_becomes_restricted(
     url = stream_url(client, user_headers, coast["video"])
     [user] = [user for user in client.app.state.auth.list_users() if user.username == "restricted_user"]
 
-    client.app.state.access.set_restricted_terms(user.id, ["general:coast"])
+    client.app.state.access.set_restricted_tags(user.id, ["general:coast"])
 
     assert client.get(url).status_code == 404
 

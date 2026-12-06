@@ -2,9 +2,8 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 from collections.abc import Collection
-from datetime import datetime
 
-from photobook_db.services.search._parser import All, AnyOf, DateMatch, Node, Not, TagMatch, parse_query
+from photobook_db.services.search._parser import TagMatch, parse_query
 from photobook_db.services.tags import TagName
 from photobook_db.utils.problems import Problem
 
@@ -24,25 +23,8 @@ def checked_terms(terms: list[str], field: str, namespace_names: Collection[str]
     return cleaned
 
 
-def tree_matches(node: Node, tags: Collection[TagName], taken_at: datetime | None) -> bool:
-    """The same meaning as the database condition built from the tree, for a media item not stored yet."""
-    if isinstance(node, TagMatch):
-        return any(_tag_matches(node, tag) for tag in tags)
-
-    if isinstance(node, DateMatch):
-        return taken_at is not None and node.first <= taken_at.date() <= node.last
-
-    if isinstance(node, Not):
-        return not tree_matches(node.operand, tags, taken_at)
-
-    if isinstance(node, All):
-        return all(tree_matches(operand, tags, taken_at) for operand in node.operands)
-
-    assert isinstance(node, AnyOf)
-    return any(tree_matches(operand, tags, taken_at) for operand in node.operands)
-
-
-def _tag_matches(match: TagMatch, tag: TagName) -> bool:
+def tag_matches(match: TagMatch, tag: TagName) -> bool:
+    """The same meaning as the database condition built from the match, for a media item not stored yet."""
     if tag.namespace != match.namespace:
         return False
 

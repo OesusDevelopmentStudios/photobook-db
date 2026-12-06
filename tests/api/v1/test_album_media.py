@@ -109,7 +109,7 @@ def test_a_restricted_item_stays_out_of_its_album(
 ) -> None:
     client.app.state.auth.create_user("restricted_user", PASSWORD, Role.USER)
     restricted_user = next(user for user in client.app.state.auth.list_users() if user.username == "restricted_user")
-    client.app.state.access.set_restricted_terms(restricted_user.id, ["general:summer"])
+    client.app.state.access.set_restricted_tags(restricted_user.id, ["general:summer"])
     login = {"username": "restricted_user", "password": PASSWORD, "device_name": "t"}
     restricted = {"Authorization": f"Bearer {client.post('/api/v1/auth/tokens', json=login).json()['token']}"}
 

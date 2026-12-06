@@ -109,7 +109,7 @@ class TagAdmin:
 
     def _rewrite_terms(self, rewrite: Callable[[str], str | None]) -> None:
         """Before the media change: after a crash in between, the tag still exists and the change can be repeated."""
-        self._access.rewrite_restricted_terms(rewrite)
+        self._access.rewrite_restricted_tags(rewrite)
         self._preferences.rewrite_hidden_filters(rewrite)
 
     def _relayout_if_needed(self, changed_ids: list[int], namespaces: set[str], user_id: int | None) -> JobInfo | None:

@@ -166,7 +166,7 @@ class ImporterService:
             tags = self._tags.resolve_tags(list(metadata.tags))
             tags += meta_tags(facts)
             taken_at = self._taken_at(metadata, facts)
-            restrictions.check_tags_allowed(tags, taken_at.time)
+            restrictions.check_tags_allowed(tags)
         except Exception:
             incoming.unlink(missing_ok=True)
             raise
@@ -205,7 +205,7 @@ class ImporterService:
                 )
 
             existing = self._media.get_media(existing_media_id)
-            if restrictions.is_visible(existing.tags, existing.taken_at):
+            if restrictions.is_visible(existing.tags):
                 raise _DeletedCopy(existing_media_id)
 
             raise duplicate_media(sha256, None)
@@ -218,7 +218,7 @@ class ImporterService:
         """As the admin's Bring Back, plus the upload's tags; checked first, so a refused tag changes nothing."""
         additions = self._tags.resolve_tags(list(metadata.tags))
         existing = self._media.get_media(media_id)
-        restrictions.check_tags_allowed([*existing.tags, *additions], existing.taken_at)
+        restrictions.check_tags_allowed([*existing.tags, *additions])
         self._media.undo_media_deletion(media_id)
         if not metadata.tags:
             return self._media.get_media(media_id)

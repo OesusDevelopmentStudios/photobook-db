@@ -18,13 +18,13 @@ class UserDetails(BaseModel):
     id: int
     username: str
     role: Role
-    restricted_tags: list[str] = Field(description="Terms this user may not see or use; [] if none")
+    restricted_tags: list[str] = Field(description="Tags this user may not see or give; [] if none")
     restrictions_active: bool = Field(description="False for admins: they are never restricted")
     may_delete_media: bool = Field(description="May delete any photo or video this user can see")
     created_at: datetime
 
 
-RESTRICTED_TAGS_DESCRIPTION = "Search terms, e.g. rating:private or character:*; ignored for admins"
+RESTRICTED_TAGS_DESCRIPTION = "Tags, e.g. rating:private, or '*' at the end for many, e.g. character:*; not for admins"
 
 
 class NewUser(BaseModel):
@@ -47,9 +47,9 @@ class NewUser(BaseModel):
 def create_user(
     new_user: NewUser, _admin: CurrentAdmin, auth: AuthServiceDependency, access: AccessServiceDependency
 ) -> UserDetails:
-    restricted_tags = access.checked_terms(new_user.restricted_tags)  # before anything is created
+    restricted_tags = access.checked_restricted_tags(new_user.restricted_tags)  # before anything is created
     user = auth.create_user(new_user.username, new_user.password, may_delete_media=new_user.may_delete_media)
-    access.set_restricted_terms(user.id, restricted_tags)
+    access.set_restricted_tags(user.id, restricted_tags)
     return _user_details(user, access)
 
 
@@ -58,7 +58,7 @@ def _user_details(user: UserInfo, access: AccessServiceDependency) -> UserDetail
         id=user.id,
         username=user.username,
         role=user.role,
-        restricted_tags=access.restricted_terms(user.id),
+        restricted_tags=access.restricted_tags(user.id),
         restrictions_active=user.role == Role.USER,
         may_delete_media=user.may_delete_media,
         created_at=as_utc(user.created_at),

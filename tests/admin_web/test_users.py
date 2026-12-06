@@ -35,7 +35,7 @@ def post(browser: TestClient, path: str, **fields: str) -> Response:
 
 
 def restricted_terms(browser: TestClient, user: UserInfo) -> list[str]:
-    return browser.app.state.access.restricted_terms(user.id)
+    return browser.app.state.access.restricted_tags(user.id)
 
 
 def logs_in_with_api(browser: TestClient, username: str, password: str) -> bool:
@@ -44,7 +44,7 @@ def logs_in_with_api(browser: TestClient, username: str, password: str) -> bool:
 
 
 def test_lists_users_with_their_restricted_tags(admin_browser: TestClient, restricted_user: UserInfo) -> None:
-    admin_browser.app.state.access.set_restricted_terms(restricted_user.id, ["rating:private"])
+    admin_browser.app.state.access.set_restricted_tags(restricted_user.id, ["rating:private"])
 
     page = admin_browser.get("/admin/users").text
 
@@ -99,13 +99,13 @@ def test_creates_a_user_who_may_delete(admin_browser: TestClient, auth: AuthServ
     [
         ({"password_repeated": "something else"}, 422, "The two passwords differ."),
         (
-            {"restricted_tags": "rating:private\ntwo words"}, 422,
-            "Restricted tag “two words”: One search term: no spaces",
+            {"restricted_tags": "rating:private\n-rating:public"}, 422,
+            "Restricted tag “-rating:public”: One tag, e.g. rating:private",
         ),
         ({"username": "admin_user"}, 409, "Username is taken."),
         ({"username": "no spaces"}, 422, "Username: 1 to"),
     ],
-    ids=["passwords differ", "invalid term", "taken username", "invalid username"],
+    ids=["passwords differ", "invalid tag", "taken username", "invalid username"],
 )
 def test_new_user_that_cannot_be_created_shows_why(
     admin_browser: TestClient, auth: AuthService, fields: dict[str, str], status: int, message: str
@@ -122,7 +122,7 @@ def test_new_user_that_cannot_be_created_shows_why(
 
 
 def test_shows_a_user(admin_browser: TestClient, restricted_user: UserInfo) -> None:
-    admin_browser.app.state.access.set_restricted_terms(restricted_user.id, ["rating:private", "character:*"])
+    admin_browser.app.state.access.set_restricted_tags(restricted_user.id, ["rating:private", "character:*"])
 
     page = admin_browser.get(f"/admin/users/{restricted_user.id}").text
 
@@ -170,7 +170,7 @@ def test_gives_and_takes_the_delete_permission(
 
 
 def test_empty_restricted_tags_remove_them_all(admin_browser: TestClient, restricted_user: UserInfo) -> None:
-    admin_browser.app.state.access.set_restricted_terms(restricted_user.id, ["rating:private"])
+    admin_browser.app.state.access.set_restricted_tags(restricted_user.id, ["rating:private"])
 
     post(admin_browser, f"/admin/users/{restricted_user.id}", username="restricted_user", restricted_tags="")
 

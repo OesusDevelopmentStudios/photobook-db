@@ -20,7 +20,7 @@ router = APIRouter(prefix="/users")
 @dataclass(frozen=True)
 class UserForm:
     username: str = ""
-    restricted_tags: str = ""  # one term per line
+    restricted_tags: str = ""  # one tag per line
     may_delete_media: bool = False
 
 
@@ -31,7 +31,7 @@ def users_page(request: Request, session: AdminPage, search: str = "", deleted: 
     users = [user for user in _auth(request).list_users() if wanted in user.username]
     context = {
         "session": session,
-        "users": [(user, access.restricted_terms(user.id)) for user in users],
+        "users": [(user, access.restricted_tags(user.id)) for user in users],
         "search": search,
         "deleted": deleted,
     }
@@ -53,15 +53,15 @@ def create_user(
     restricted_tags: Annotated[str, Form()] = "",
     may_delete_media: Annotated[bool, Form()] = False,  # an unticked checkbox is not sent at all
 ) -> Response:
-    terms = _terms(restricted_tags)
+    tags = _lines(restricted_tags)
     try:
         _check_passwords_match(password, password_repeated)
-        checked_terms = _access(request).checked_terms(terms)  # before the account is created
+        checked_tags = _access(request).checked_restricted_tags(tags)  # before the account is created
         user = _auth(request).create_user(username, password, may_delete_media=may_delete_media)
-        _access(request).set_restricted_terms(user.id, checked_terms)
+        _access(request).set_restricted_tags(user.id, checked_tags)
     except Problem as problem:
         form = UserForm(username, restricted_tags, may_delete_media)
-        return _new_user_page(request, session, form, _message(problem, terms), problem.status)
+        return _new_user_page(request, session, form, _message(problem, tags), problem.status)
 
     return RedirectResponse(f"/admin/users/{user.id}?saved=true", status_code=303)
 
@@ -69,7 +69,7 @@ def create_user(
 @router.get("/{user_id}", response_class=HTMLResponse)
 def user_page(request: Request, session: AdminPage, user_id: int, saved: bool = False) -> HTMLResponse:
     user = _existing_user(request, user_id)
-    form = UserForm(user.username, "\n".join(_access(request).restricted_terms(user.id)), user.may_delete_media)
+    form = UserForm(user.username, "\n".join(_access(request).restricted_tags(user.id)), user.may_delete_media)
     return _user_page(request, session, user, form, saved=saved)
 
 
@@ -86,13 +86,12 @@ def update_user(
 ) -> Response:
     user = _existing_user(request, user_id)
     restricted = user.role == Role.USER  # the admin account has neither restricted tags nor the delete permission
-    terms = _terms(restricted_tags)
+    tags = _lines(restricted_tags)
     try:
         _check_passwords_match(password, password_repeated)
-        checked_terms = _access(request).checked_terms(terms) if restricted else []  # before anything changes
-        # A new password logs the user out everywhere, this browser too if admins change their own.
-        # An empty password field keeps the password. A new one logs the user out everywhere, which
-        # includes this browser if the admins change their own.
+        checked_tags = _access(request).checked_restricted_tags(tags) if restricted else []  # before anything changes
+        # An empty password field keeps the password. A new one logs the user out everywhere, this browser too if
+        # admins change their own.
         _auth(request).update_user(
             user.id,
             username=username,
@@ -100,10 +99,10 @@ def update_user(
             may_delete_media=may_delete_media if restricted else None,
         )
         if restricted:
-            _access(request).set_restricted_terms(user.id, checked_terms)
+            _access(request).set_restricted_tags(user.id, checked_tags)
     except Problem as problem:
         form = UserForm(username, restricted_tags, may_delete_media)
-        return _user_page(request, session, user, form, _message(problem, terms), problem.status)
+        return _user_page(request, session, user, form, _message(problem, tags), problem.status)
 
     return RedirectResponse(f"/admin/users/{user.id}?saved=true", status_code=303)
 
@@ -149,7 +148,7 @@ def _existing_user(request: Request, user_id: int) -> UserInfo:
         raise PageError(404, "This user does not exist (any more).") from None
 
 
-def _terms(text: str) -> list[str]:
+def _lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip()]
 
 
@@ -158,12 +157,12 @@ def _check_passwords_match(password: str, password_repeated: str) -> None:
         raise Problem(422, "passwords_differ", "The two passwords differ")
 
 
-def _message(problem: Problem, terms: list[str]) -> str:
-    """The service numbers the terms, as the REST API needs."""
+def _message(problem: Problem, tags: list[str]) -> str:
+    """The service numbers the tags, as the REST API needs."""
     for error in problem.extra.get("errors", []):
         list_field, _, index = error["field"].rpartition(".")
         if list_field.endswith("restricted_tags") and index.isdigit():
-            return f"Restricted tag “{terms[int(index)].strip()}”: {error['message']}"
+            return f"Restricted tag “{tags[int(index)].strip()}”: {error['message']}"
 
     return problem_message(problem)
 
