@@ -3,14 +3,19 @@
 
 import hashlib
 import hmac
+import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Form, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, RedirectResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.auth import AuthService, Role, UserInfo
 from photobook_db.utils.problems import Problem
@@ -51,6 +56,32 @@ def install_page_handlers(app: FastAPI) -> None:
 
     app.add_exception_handler(LoginRequired, redirect_to_login)  # type: ignore[arg-type]
     app.add_exception_handler(PageError, error_page)  # type: ignore[arg-type]
+    for error_class in (Problem, StarletteHTTPException, RequestValidationError, Exception):
+        app.add_exception_handler(error_class, _as_page_under_admin(app.exception_handlers[error_class]))
+
+
+ErrorHandler = Callable[[Request, Exception], Awaitable[Response]]
+
+
+def _as_page_under_admin(api_handler: ErrorHandler) -> ErrorHandler:
+    """An error a page does not catch, e.g. a form value FastAPI refuses or an unknown address, shows the error page
+    there, not the API's Problem Details."""
+
+    async def handler(request: Request, error: Exception) -> Response:
+        response = await api_handler(request, error)
+        if not request.url.path.startswith("/admin"):
+            return response
+
+        body = json.loads(bytes(response.body))
+        extra = {key: value for key, value in body.items() if key not in ("type", "status", "code", "title", "detail")}
+        problem = Problem(response.status_code, body["code"], body["title"], body.get("detail"), **extra)
+        message = problem_message(problem)
+        if "trace_id" in body:
+            message += f" Its trace id in the server log: {body['trace_id']}."
+
+        return templates.TemplateResponse(request, "error.html", {"message": message}, status_code=response.status_code)
+
+    return handler
 
 
 def admin_session(request: Request) -> AdminSession:
