@@ -1,16 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-from photobook_db.db import Database
-from photobook_db.services.settings import SettingsService
+from photobook_db.db import Database, SettingsStore
 
 
 def test_unchanged_setting_is_none(database: Database) -> None:
-    assert SettingsService(database).get("path_template") is None
+    assert SettingsStore(database).get("path_template") is None
 
 
 def test_keeps_values_and_replaces_them(database: Database) -> None:
-    settings = SettingsService(database)
+    settings = SettingsStore(database)
 
     settings.set("path_template", "{category}/{year}")
     settings.set("path_template", "{year}")
@@ -19,7 +18,7 @@ def test_keeps_values_and_replaces_them(database: Database) -> None:
 
 
 def test_keeps_json_values(database: Database) -> None:
-    settings = SettingsService(database)
+    settings = SettingsStore(database)
 
     settings.set("rating_values", ["public", "private"])
     settings.set("limits", {"max_image_upload_bytes": 209715200})

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from photobook_db.services.settings import SettingsService
+from photobook_db.db import SettingsStore
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import as_utc, utc_now
 
@@ -33,7 +33,7 @@ class StreamGrant:
 
 
 class StreamService:
-    def __init__(self, settings: SettingsService, now: Callable[[], datetime] = utc_now) -> None:
+    def __init__(self, settings: SettingsStore, now: Callable[[], datetime] = utc_now) -> None:
         self._settings = settings
         self._now = now
         self._key_lock = threading.Lock()

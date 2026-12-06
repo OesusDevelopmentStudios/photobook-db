@@ -12,12 +12,11 @@ import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import Deletion, Media, User, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaService, NewMedia
 from photobook_db.services.search import parse_query
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
 
@@ -49,7 +48,7 @@ def tags(database: Database, tmp_path: Path) -> TagsService:
 
 @pytest.fixture
 def media(database: Database, tags: TagsService, tmp_path: Path) -> MediaService:
-    storage = StorageService(database, SettingsService(database), tmp_path / "library", tags.namespace_names)
+    storage = StorageService(database, SettingsStore(database), tmp_path / "library", tags.namespace_names)
     return MediaService(database, tags, storage)
 
 

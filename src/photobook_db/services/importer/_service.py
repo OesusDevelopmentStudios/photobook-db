@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+from photobook_db.db import SettingsStore
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord, MediaService, NewMedia, duplicate_media
 from photobook_db.services.importer._inspection import (
@@ -19,7 +20,6 @@ from photobook_db.services.importer._inspection import (
 from photobook_db.services.importer._meta_tags import meta_tags
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.previews import PreviewsService
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService, file_name
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.utils.problems import Problem
@@ -70,7 +70,7 @@ class ImporterService:
         tags: TagsService,
         storage: StorageService,
         previews: PreviewsService,
-        settings: SettingsService,
+        settings: SettingsStore,
         video_probe: VideoProbe,
         now: Callable[[], datetime] = local_now,
     ) -> None:

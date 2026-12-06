@@ -15,9 +15,8 @@ from pathlib import Path, PurePosixPath
 
 from sqlalchemy import delete, select, update
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import FileMove, Media
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage._files import delete_file, move_file, partial_path, remove_empty_folders
 from photobook_db.services.storage._paths import (
     DEFAULT_PATH_TEMPLATE,
@@ -38,7 +37,7 @@ class StorageService:
     def __init__(
         self,
         database: Database,
-        settings: SettingsService,
+        settings: SettingsStore,
         library_dir: Path,
         namespace_names: Callable[[], Collection[str]],
     ) -> None:

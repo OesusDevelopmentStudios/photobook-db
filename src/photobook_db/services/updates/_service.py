@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from photobook_db.services.settings import SettingsService
+from photobook_db.db import SettingsStore
 from photobook_db.services.updates._fetch import FetchFailed, Release, fetch_latest_release
 from photobook_db.services.updates._versions import parse_version, same_line
 from photobook_db.utils.time import utc_now
@@ -41,7 +41,7 @@ class UpdateCheck:
 
     def __init__(
         self,
-        settings: SettingsService,
+        settings: SettingsStore,
         current_version: str,
         fetch: Callable[[], Release] = fetch_latest_release,
     ) -> None:

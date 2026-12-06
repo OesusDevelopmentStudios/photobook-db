@@ -5,9 +5,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from photobook_db.db import SettingsStore
 from photobook_db.services.importer import ImporterService, check_image_upload_limit, check_video_upload_limit
 from photobook_db.services.jobs import JobInfo, Relayout
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.utils.problems import Problem
 
@@ -41,7 +41,7 @@ class ServerSettings:
         storage: StorageService,
         importer: ImporterService,
         relayout: Relayout,
-        settings: SettingsService,
+        settings: SettingsStore,
     ) -> None:
         self._storage = storage
         self._importer = importer

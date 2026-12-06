@@ -13,7 +13,7 @@ import pytest
 from PIL import Image
 from sqlalchemy import func, select, update
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import Deletion, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, Role
@@ -21,7 +21,6 @@ from photobook_db.services.importer import ImporterService, UploadMetadata
 from photobook_db.services.jobs import JobKind, JobsService, Purge
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
 from photobook_db.services.video_probe import VideoProbe
@@ -36,7 +35,7 @@ EVERYONE = Restrictions([])
 class Library:
     def __init__(self, database: Database, tmp_path: Path) -> None:
         self.database = database
-        settings = SettingsService(database)
+        settings = SettingsStore(database)
         tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
         self.media = MediaService(database, tags, self.storage)

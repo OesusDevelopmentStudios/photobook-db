@@ -14,9 +14,8 @@ from pathlib import Path, PurePosixPath
 import pytest
 from sqlalchemy import select
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import FileMove, Media
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.storage import _files, _service
 
@@ -37,7 +36,7 @@ def library_dir(tmp_path: Path) -> Path:
 
 
 def new_storage(database: Database, library_dir: Path) -> StorageService:
-    return StorageService(database, SettingsService(database), library_dir, lambda: set())
+    return StorageService(database, SettingsStore(database), library_dir, lambda: set())
 
 
 @pytest.fixture

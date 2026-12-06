@@ -12,7 +12,7 @@ import pytest
 from PIL import Image
 from sqlalchemy import delete, select
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import Namespace, Tag, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, Role
@@ -20,7 +20,6 @@ from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import ImporterService, UploadMetadata
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.jobs import JobInfo, JobKind, JobsService, MetaTagging
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.services.previews import PreviewsService
@@ -31,7 +30,7 @@ from ...helpers import PASSWORD, wait_for_job
 class Library:
     def __init__(self, database: Database, tmp_path: Path) -> None:
         self.database = database
-        settings = SettingsService(database)
+        settings = SettingsStore(database)
         tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
         self.images = MediaService(database, tags, self.storage)

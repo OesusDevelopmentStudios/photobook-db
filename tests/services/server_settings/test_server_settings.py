@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.services.media import MediaService
 from photobook_db.services.importer import (
     DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
@@ -15,7 +15,6 @@ from photobook_db.services.importer import (
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.jobs import JobKind, JobsService, JobStatus, Relayout
 from photobook_db.services.server_settings import ServerSettings, ServerSettingsInfo, SettingsChanges
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
 from photobook_db.services.previews import PreviewsService
@@ -33,7 +32,7 @@ DEFAULTS = ServerSettingsInfo(
 @pytest.fixture
 def server_settings(database: Database, tmp_path: Path) -> ServerSettings:
     """The worker is not started: relayout jobs stay queued."""
-    settings = SettingsService(database)
+    settings = SettingsStore(database)
     tags = TagsService(database, lambda: storage.path_template_namespaces())
     storage = StorageService(database, settings, Path("/srv/library"), tags.namespace_names)
     images = MediaService(database, tags, storage)

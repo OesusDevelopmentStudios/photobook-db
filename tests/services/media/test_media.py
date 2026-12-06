@@ -9,10 +9,9 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import Tag, User
 from photobook_db.services.media import MediaService, NewMedia
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.utils.problems import Problem
@@ -35,7 +34,7 @@ BEACH = NewMedia(
 @pytest.fixture
 def images(database: Database, tmp_path: Path) -> MediaService:
     tags = TagsService(database, lambda: storage.path_template_namespaces())
-    storage = StorageService(database, SettingsService(database), tmp_path / "library", tags.namespace_names)
+    storage = StorageService(database, SettingsStore(database), tmp_path / "library", tags.namespace_names)
     return MediaService(database, tags, storage)
 
 

@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 from PIL import ExifTags, Image
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.media import MediaRecord, MediaService
@@ -17,7 +17,6 @@ from photobook_db.services.importer import ImporterService, UploadMetadata
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.jobs import JobInfo, JobKind, JobsService, Relayout
 from photobook_db.services.preferences import PreferencesService
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagName, TagsService
@@ -29,7 +28,7 @@ from ...helpers import PASSWORD, raised_problem, user_tags, wait_for_job
 class Library:
     def __init__(self, database: Database, tmp_path: Path) -> None:
         self.library_dir = tmp_path / "library"
-        settings = SettingsService(database)
+        settings = SettingsStore(database)
         self.tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, settings, self.library_dir, self.tags.namespace_names)
         self.images = MediaService(database, self.tags, self.storage)

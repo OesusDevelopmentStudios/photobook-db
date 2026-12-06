@@ -11,7 +11,7 @@ import pytest
 from PIL import ExifTags, Image
 from sqlalchemy import func, select
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import Media as MediaRow
 from photobook_db.db.models import User
 from photobook_db.services.access import Restrictions
@@ -23,7 +23,6 @@ from photobook_db.services.importer import (
     UploadMetadata,
 )
 from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
 from photobook_db.services.previews import PreviewsService
@@ -39,7 +38,7 @@ class Library:
         self.database = database
         self.library_dir = tmp_path / "library"
         self.previews_dir = tmp_path / "thumbnails"
-        self.settings = SettingsService(database)
+        self.settings = SettingsStore(database)
         self.tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, self.settings, self.library_dir, self.tags.namespace_names)
         self.video_probe = VideoProbe()

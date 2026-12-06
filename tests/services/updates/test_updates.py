@@ -10,8 +10,7 @@ from datetime import timedelta
 
 import pytest
 
-from photobook_db.db import Database
-from photobook_db.services.settings import SettingsService
+from photobook_db.db import Database, SettingsStore
 from photobook_db.services.updates import (
     UPDATE_CHECK_SETTING,
     AvailableUpdate,
@@ -44,8 +43,8 @@ class FakeGitHub:
 
 
 @pytest.fixture
-def settings(database: Database) -> SettingsService:
-    return SettingsService(database)
+def settings(database: Database) -> SettingsStore:
+    return SettingsStore(database)
 
 
 @pytest.fixture
@@ -53,7 +52,7 @@ def github() -> FakeGitHub:
     return FakeGitHub()
 
 
-def checker(settings: SettingsService, github: FakeGitHub, current: str = "0.3.0") -> UpdateCheck:
+def checker(settings: SettingsStore, github: FakeGitHub, current: str = "0.3.0") -> UpdateCheck:
     return UpdateCheck(settings, current, github)
 
 
@@ -89,7 +88,7 @@ def test_a_line_is_a_0x_or_a_major_version(first: str, second: str, same: bool) 
     ],
 )
 def test_says_whether_the_latest_release_is_newer(
-    settings: SettingsService, current: str, latest: str, update: AvailableUpdate | None
+    settings: SettingsStore, current: str, latest: str, update: AvailableUpdate | None
 ) -> None:
     updates = checker(settings, FakeGitHub(latest), current)
 
@@ -98,13 +97,13 @@ def test_says_whether_the_latest_release_is_newer(
     assert updates.available_update() == update
 
 
-def test_nothing_is_known_before_the_first_check(settings: SettingsService, github: FakeGitHub) -> None:
+def test_nothing_is_known_before_the_first_check(settings: SettingsStore, github: FakeGitHub) -> None:
     updates = checker(settings, github)
 
     assert (updates.last_check(), updates.available_update()) == (None, None)
 
 
-def test_checks_once_a_day(settings: SettingsService, github: FakeGitHub) -> None:
+def test_checks_once_a_day(settings: SettingsStore, github: FakeGitHub) -> None:
     updates = checker(settings, github)
 
     assert updates.check_if_due() is not None
@@ -116,7 +115,7 @@ def test_checks_once_a_day(settings: SettingsService, github: FakeGitHub) -> Non
     assert github.asked == 2
 
 
-def test_a_failed_check_is_kept_and_tried_again_the_next_day(settings: SettingsService, github: FakeGitHub) -> None:
+def test_a_failed_check_is_kept_and_tried_again_the_next_day(settings: SettingsStore, github: FakeGitHub) -> None:
     updates = checker(settings, github)
     github.failure = "GitHub could not be reached: timed out"
 
@@ -133,7 +132,7 @@ def test_a_failed_check_is_kept_and_tried_again_the_next_day(settings: SettingsS
     assert updates.available_update() == AvailableUpdate("0.3.1", True, RELEASE_URL)
 
 
-def test_a_release_without_a_version_is_a_failed_check(settings: SettingsService) -> None:
+def test_a_release_without_a_version_is_a_failed_check(settings: SettingsStore) -> None:
     updates = checker(settings, FakeGitHub("latest-and-greatest"))
 
     last = updates.check_now()
@@ -142,7 +141,7 @@ def test_a_release_without_a_version_is_a_failed_check(settings: SettingsService
     assert updates.available_update() is None
 
 
-def test_turned_off_it_asks_nothing_and_shows_nothing(settings: SettingsService, github: FakeGitHub) -> None:
+def test_turned_off_it_asks_nothing_and_shows_nothing(settings: SettingsStore, github: FakeGitHub) -> None:
     updates = checker(settings, github)
     updates.check_now()
     settings.set(UPDATE_CHECK_SETTING, False)
@@ -156,7 +155,7 @@ def test_turned_off_it_asks_nothing_and_shows_nothing(settings: SettingsService,
 
 
 def test_the_thread_checks_a_while_after_the_start(
-    settings: SettingsService, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+    settings: SettingsStore, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("photobook_db.services.updates._service.FIRST_CHECK_DELAY_SECONDS", 0.2)
     updates = checker(settings, github)
@@ -173,7 +172,7 @@ def test_the_thread_checks_a_while_after_the_start(
     assert time.monotonic() - started_stopping < 1  # it does not wait out the hour
 
 
-def test_stopping_before_the_first_check_asks_nothing(settings: SettingsService, github: FakeGitHub) -> None:
+def test_stopping_before_the_first_check_asks_nothing(settings: SettingsStore, github: FakeGitHub) -> None:
     updates = checker(settings, github)
 
     updates.start()
@@ -182,7 +181,7 @@ def test_stopping_before_the_first_check_asks_nothing(settings: SettingsService,
     assert github.asked == 0
 
 
-def age(settings: SettingsService, by: timedelta) -> None:
+def age(settings: SettingsStore, by: timedelta) -> None:
     """Moves the last check back in time."""
     stored = settings.get("update_last_check")
     stored["checked_at"] = (utc_now() - by).isoformat()

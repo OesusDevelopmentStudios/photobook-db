@@ -7,8 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from photobook_db.db import Database
-from photobook_db.services.settings import SettingsService
+from photobook_db.db import Database, SettingsStore
 from photobook_db.services.auth import SIGNING_KEY_SETTING, StreamService
 
 from ...helpers import raised_problem
@@ -25,8 +24,8 @@ class Clock:
 
 
 @pytest.fixture
-def settings(database: Database) -> SettingsService:
-    return SettingsService(database)
+def settings(database: Database) -> SettingsStore:
+    return SettingsStore(database)
 
 
 @pytest.fixture
@@ -35,7 +34,7 @@ def clock() -> Clock:
 
 
 @pytest.fixture
-def streams(settings: SettingsService, clock: Clock) -> StreamService:
+def streams(settings: SettingsStore, clock: Clock) -> StreamService:
     return StreamService(settings, now=clock)
 
 
@@ -77,14 +76,14 @@ def test_signature_covers_everything(streams: StreamService, change: str) -> Non
     assert raised_problem(lambda: streams.check(*changed)).code == "not_authenticated"
 
 
-def test_the_key_is_made_once_and_kept(settings: SettingsService, clock: Clock) -> None:
+def test_the_key_is_made_once_and_kept(settings: SettingsStore, clock: Clock) -> None:
     grant = StreamService(settings, now=clock).grant(7, 3)
 
     StreamService(settings, now=clock).check(7, 3, grant.expires, grant.signature)  # e.g. after a restart
     assert len(settings.get(SIGNING_KEY_SETTING)) >= 43  # 32 random bytes
 
 
-class SlowSettings(SettingsService):
+class SlowSettings(SettingsStore):
     """Slow to come back from a read, so requests at once all read before any of them has stored a key."""
 
     def get(self, key: str) -> object:

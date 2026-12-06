@@ -5,8 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from photobook_db.db import Database
-from photobook_db.services.settings import SettingsService
+from photobook_db.db import Database, SettingsStore
 from photobook_db.services.storage import DEFAULT_PATH_TEMPLATE, StorageService
 from photobook_db.utils.problems import Problem
 
@@ -20,7 +19,7 @@ def namespaces() -> set[str]:
 
 @pytest.fixture
 def storage(database: Database, tmp_path: Path, namespaces: set[str]) -> StorageService:
-    return StorageService(database, SettingsService(database), tmp_path / "library", lambda: namespaces)
+    return StorageService(database, SettingsStore(database), tmp_path / "library", lambda: namespaces)
 
 
 def test_uses_the_default_template_until_one_is_set(storage: StorageService) -> None:

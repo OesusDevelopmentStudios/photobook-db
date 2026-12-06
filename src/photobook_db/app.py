@@ -12,7 +12,7 @@ import photobook_db
 from photobook_db import admin_web
 from photobook_db.api import v1
 from photobook_db.config import Config
-from photobook_db.db import DATABASE_FILE_NAME, open_database
+from photobook_db.db import DATABASE_FILE_NAME, SettingsStore, open_database
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService, StreamService
 from photobook_db.services.preferences import PreferencesService
@@ -24,7 +24,6 @@ from photobook_db.services.media import MediaService, RotationService
 from photobook_db.services.jobs import JobKind, JobsService, MetaTagging, Purge, Relayout
 from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
 from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.settings import SettingsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
@@ -61,7 +60,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.database = database
         app.state.auth = AuthService(database)
         app.state.video_probe = VideoProbe()
-        settings = app.state.settings = SettingsService(database)
+        settings = app.state.settings = SettingsStore(database)
         # Tags and storage ask each other: which namespaces exist, which ones form folder names.
         app.state.tags = TagsService(database, lambda: app.state.storage.path_template_namespaces())
         folder_namespaces = app.state.tags.folder_namespace_names
