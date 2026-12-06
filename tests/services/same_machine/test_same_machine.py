@@ -38,6 +38,7 @@ def test_gives_the_library_folder_to_a_client_on_this_computer(tmp_path: Path) -
         app_specific_id("fedcba9876543210fedcba9876543210"),  # another computer
         MACHINE_ID,  # the machine ID itself: it never leaves the computer
         "",
+        "zażółć",
     ],
 )
 def test_refuses_any_other_client(tmp_path: Path, client_id: str) -> None:

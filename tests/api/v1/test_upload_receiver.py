@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import cast
 
+import pytest
 from fastapi import Request
 
 from photobook_db.api.v1._upload_receiver import receive_upload
@@ -85,3 +86,23 @@ def test_too_large_without_a_file_part_after_the_metadata_is_refused_soon(tmp_pa
     assert problem.code == "file_too_large"
     assert progress.file_name == ""
     assert request.chunks_read <= 9  # 128 KiB: the metadata's limit and the multipart overhead
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"not multipart at all", id="not_multipart"),
+        pytest.param(
+            part('name="metadata"', METADATA) + f"--{BOUNDARY}\r\nContent-Disposition: form-data; ".encode()
+            + b'name="file"; filename="beach.jpg"\r\n\r\nhalf a fi',
+            id="cut_off",
+        ),
+    ],
+)
+def test_a_broken_body_is_refused(tmp_path: Path, content: bytes) -> None:
+    progress = UploadProgress(user_id=1, started_at=utc_now())
+
+    problem = raised_problem(lambda: receive(StreamedRequest(content), tmp_path / "incoming", 1000, progress))
+
+    assert (problem.status, problem.code, problem.extra["errors"][0]["field"]) == (422, "validation_error", "body")
+    assert not (tmp_path / "incoming").exists()

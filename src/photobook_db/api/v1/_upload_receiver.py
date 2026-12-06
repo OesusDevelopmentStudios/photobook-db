@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from fastapi import Request
+from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
 from photobook_db.services.importer import UploadProgress, file_too_large
@@ -32,6 +33,7 @@ class _UploadState:
     file: BinaryIO | None = None
     seen_parts: set[str] = field(default_factory=set)
     metadata: bytearray = field(default_factory=bytearray)
+    ended: bool = False
 
 
 async def receive_upload(request: Request, target: Path, max_file_bytes: int, progress: UploadProgress) -> bytes:
@@ -49,10 +51,13 @@ async def receive_upload(request: Request, target: Path, max_file_bytes: int, pr
                 raise file_too_large(max_file_bytes)  # no file part after the metadata, where clients put it
 
         parser.finalize()
-        _check_both_parts_arrived(state)
-    except BaseException:
+        _check_complete(state)
+    except BaseException as error:
         _close_file(state)
         target.unlink(missing_ok=True)
+        if isinstance(error, MultipartParseError):
+            raise _invalid("body", "Not a valid multipart/form-data body.") from error
+
         raise
 
     _close_file(state)
@@ -123,6 +128,9 @@ def _callbacks(state: _UploadState) -> dict[str, object]:
 
         state.current_part = None
 
+    def on_end() -> None:
+        state.ended = True
+
     return {
         "on_part_begin": on_part_begin,
         "on_header_field": on_header_field,
@@ -131,13 +139,17 @@ def _callbacks(state: _UploadState) -> dict[str, object]:
         "on_headers_finished": on_headers_finished,
         "on_part_data": on_part_data,
         "on_part_end": on_part_end,
+        "on_end": on_end,
     }
 
 
-def _check_both_parts_arrived(state: _UploadState) -> None:
+def _check_complete(state: _UploadState) -> None:
     for part_name in (FILE_PART, METADATA_PART):
         if part_name not in state.seen_parts:
             raise _invalid(part_name, "This part is missing.")
+
+    if not state.ended:  # a file cut off is no file
+        raise _invalid("body", "The body ends before its closing boundary.")
 
 
 def _close_file(state: _UploadState) -> None:

@@ -25,7 +25,8 @@ class SameMachine:
 
     def library_dir_for(self, client_id: str) -> Path:
         """Raises 404 not_same_machine unless the client sent this computer's ID."""
-        if self._expected_id is None or not hmac.compare_digest(self._expected_id, client_id.strip().lower()):
+        sent = client_id.strip().lower().encode()  # bytes: compare_digest refuses non-ASCII text
+        if self._expected_id is None or not hmac.compare_digest(self._expected_id.encode(), sent):
             raise Problem(
                 404,
                 "not_same_machine",
