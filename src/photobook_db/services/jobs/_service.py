@@ -181,14 +181,19 @@ class JobsService:
     def _work(self) -> None:
         last_cleanup: float | None = None
         while not self._stop.is_set():
-            if last_cleanup is None or time.monotonic() - last_cleanup >= CLEANUP_INTERVAL_SECONDS:
-                self.remove_expired_jobs()
-                self._run_housekeeping()
-                last_cleanup = time.monotonic()
+            try:
+                if last_cleanup is None or time.monotonic() - last_cleanup >= CLEANUP_INTERVAL_SECONDS:
+                    self.remove_expired_jobs()
+                    self._run_housekeeping()
+                    last_cleanup = time.monotonic()
 
-            if not self._run_next_job():
-                self._wake_up.wait(IDLE_WAIT_SECONDS)
-                self._wake_up.clear()
+                if self._run_next_job():
+                    continue
+            except Exception:  # e.g. a locked database: the worker must not end, or no job runs until a restart
+                _logger.exception("The job worker failed; it tries again")
+
+            self._wake_up.wait(IDLE_WAIT_SECONDS)
+            self._wake_up.clear()
 
     def _run_housekeeping(self) -> None:
         for check in self._housekeeping:

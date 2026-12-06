@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import event, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
@@ -107,6 +108,26 @@ def test_unexpected_error_gives_a_trace_id_in_the_log(
     trace_id = finished.error.split("trace id ")[1].split(" ")[0]
     assert finished.status == JobStatus.FAILED
     assert trace_id in caplog.text
+
+
+def test_worker_survives_a_database_error(jobs: JobsService, monkeypatch: pytest.MonkeyPatch) -> None:
+    remove_expired_jobs = jobs.remove_expired_jobs
+    calls = 0
+
+    def locked_the_first_time() -> int:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OperationalError("DELETE FROM job", {}, Exception("database is locked"))
+
+        return remove_expired_jobs()
+
+    monkeypatch.setattr(jobs, "remove_expired_jobs", locked_the_first_time)
+    jobs.register(TEST_KIND, count_items)
+    submitted = jobs.submit(TEST_KIND, {"items": 1}, None)
+    jobs.start()
+
+    assert wait_for_job(jobs, submitted.id).status == JobStatus.DONE
 
 
 def test_job_without_handler_fails(jobs: JobsService) -> None:
