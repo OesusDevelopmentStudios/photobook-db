@@ -244,6 +244,16 @@ def test_restrictions_and_hidden_filters_lose_a_deleted_tag(library: Library) ->
     assert library.images.is_visible(image.id, library.access.restrictions_for(library.restricted_user))
 
 
+def test_deleting_an_excepted_tag_keeps_the_restriction(library: Library) -> None:
+    library.access.set_restricted_terms(library.restricted_user.id, ["rating:private,-album:shared"])
+    shared = library.add_media("red", ("rating:private", "album:shared"))
+
+    library.delete("album:shared")
+
+    assert library.access.restricted_terms(library.restricted_user.id) == ["rating:private"]
+    assert not library.images.is_visible(shared.id, library.access.restrictions_for(library.restricted_user))
+
+
 def test_unknown_tag_leaves_the_lists_alone(library: Library) -> None:
     library.access.set_restricted_terms(library.restricted_user.id, ["general:nobody_has_it"])
 

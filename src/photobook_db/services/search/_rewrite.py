@@ -19,7 +19,8 @@ def renamed_in_term(term: str, old_tag: TagName, new_tag: TagName, namespace_nam
 
 
 def without_tag_in_term(term: str, tag: TagName, namespace_names: Collection[str]) -> str | None:
-    """None if the term goes. In an OR only the tag goes (a|b → b); otherwise the whole term goes."""
+    """The term without the tag, read as one no media item has: a|b → b, a,-b → a. None if the term then matches
+    nothing; kept as written if it matches everything, as it still does."""
     return _without_in_term(term, lambda node: _is_tag(node, tag), namespace_names)
 
 
@@ -36,7 +37,10 @@ def _without_in_term(term: str, goes: Callable[[Node], bool], namespace_names: C
         return term
 
     remaining = _without(tree, goes)
-    return None if remaining is None else term_text(remaining)
+    if remaining is False:
+        return None
+
+    return term if remaining is True else term_text(remaining)
 
 
 def term_text(node: Node) -> str:
@@ -103,24 +107,28 @@ def _renamed(node: Node, old_tag: TagName, new_tag: TagName) -> Node:
     return node
 
 
-def _without(node: Node, goes: Callable[[Node], bool]) -> Node | None:
-    """None: the node goes."""
+def _without(node: Node, goes: Callable[[Node], bool]) -> Node | bool:
+    """The goners match nothing; a node that no longer depends on anything else becomes True or False."""
     if goes(node):
-        return None
+        return False
 
     if isinstance(node, Not):
         operand = _without(node.operand, goes)
-        return None if operand is None else Not(operand)
+        return not operand if isinstance(operand, bool) else Not(operand)
 
-    if isinstance(node, All):
-        operands = [_without(operand, goes) for operand in node.operands]
-        return None if None in operands else All(tuple(operands))  # type: ignore[arg-type]
+    if isinstance(node, (All, AnyOf)):
+        deciding = isinstance(node, AnyOf)  # one True decides an OR, one False an AND
+        operands: list[Node] = []
+        for operand in (_without(operand, goes) for operand in node.operands):
+            if operand is deciding:
+                return deciding
 
-    if isinstance(node, AnyOf):
-        operands = [kept for kept in (_without(operand, goes) for operand in node.operands) if kept is not None]
+            if not isinstance(operand, bool):
+                operands.append(operand)
+
         if not operands:
-            return None
+            return not deciding
 
-        return operands[0] if len(operands) == 1 else AnyOf(tuple(operands))
+        return operands[0] if len(operands) == 1 else type(node)(tuple(operands))
 
     return node

@@ -66,14 +66,16 @@ def test_rename_can_change_the_namespace() -> None:
         ("rating:private|restricted", "rating:restricted"),
         ("rating:(private|restricted),category:photo", "rating:restricted,category:photo"),
         ("category:photo,rating:private", None),
-        ("category:photo,-rating:private", None),
-        ("general:beach|-rating:private", "general:beach"),
+        ("category:photo,-rating:private", "category:photo"),
+        ("category:photo,-(rating:private,general:beach)", "category:photo"),
+        ("category:photo,-rating:(private|restricted)", "category:photo,-rating:restricted"),
+        ("general:beach|-rating:private", "general:beach|-rating:private"),  # matches everything, still
         ("rating:private|-general:beach", "(-general:beach)"),  # no leading '-': stored terms refuse it
         ("character:*", "character:*"),
         ("rating:public", "rating:public"),
     ],
 )
-def test_delete_drops_the_tag_from_an_or_and_otherwise_the_term(term: str, remaining: str | None) -> None:
+def test_a_deleted_tag_is_read_as_one_no_item_has(term: str, remaining: str | None) -> None:
     assert without_tag_in_term(term, PRIVATE, NAMESPACES) == remaining
 
 
@@ -84,6 +86,7 @@ def test_delete_drops_the_tag_from_an_or_and_otherwise_the_term(term: str, remai
         ("character:hero", None),
         ("character:hero|rating:private", "rating:private"),
         ("category:photo,character:hero*", None),
+        ("rating:private,-character:hero", "rating:private"),
         ("rating:private|public", "rating:private|public"),  # not named: kept as written
     ],
 )
