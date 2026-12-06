@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 import re
+import threading
+import time
 from datetime import datetime, timedelta
 
 import pytest
@@ -10,7 +12,8 @@ from sqlalchemy.exc import IntegrityError
 
 from photobook_db.db import Database
 from photobook_db.db.models import ApiToken, User
-from photobook_db.services.auth import AuthService, Role
+from photobook_db.services.auth import AuthService, Role, _service
+from photobook_db.services.auth._login_attempts import ATTEMPT_WINDOW, MAX_FAILED_ATTEMPTS, LoginAttempts
 
 from ...helpers import PASSWORD, raised_problem
 
@@ -282,6 +285,43 @@ def test_successful_login_resets_the_failure_count(auth: AuthService) -> None:
     fail_logins(auth, 9)
 
     auth.create_token("restricted_user", PASSWORD, "laptop")  # 18 failures in all, but never 10 in a row
+
+
+def test_tries_at_the_same_moment_cannot_pass_the_limit_together(
+    auth: AuthService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    auth.create_user("restricted_user", PASSWORD, Role.USER)
+    checked: list[str] = []
+
+    def slow_and_wrong(_password_hash: str | None, password: str) -> bool:
+        checked.append(password)
+        time.sleep(0.2)
+        return False
+
+    monkeypatch.setattr(_service, "verify_password", slow_and_wrong)
+    guesses = [
+        threading.Thread(target=lambda: raised_problem(lambda: auth.create_token("restricted_user", "guess", "laptop")))
+        for _ in range(20)
+    ]
+    for guess in guesses:
+        guess.start()
+
+    for guess in guesses:
+        guess.join()
+
+    assert len(checked) == MAX_FAILED_ATTEMPTS
+
+
+def test_names_tried_long_ago_are_forgotten() -> None:
+    attempts = LoginAttempts()
+    start = datetime(2026, 1, 1)
+    for number in range(1000):
+        attempts.start(f"guess_{number}", start)
+
+    for number in range(600):  # enough for a sweep: the names doubled since the last one
+        attempts.start(f"later_{number}", start + ATTEMPT_WINDOW)
+
+    assert len(attempts._tries) <= 600
 
 
 def test_lists_users_by_name(auth: AuthService) -> None:

@@ -181,7 +181,7 @@ class AuthService:
         """Wrong username and wrong password give the same answer. With admins_only, other users get 403 forbidden."""
         username = normalized_username(username)
         now = self._now()
-        retry_after = self._login_attempts.seconds_until_allowed(username, now)
+        retry_after = self._login_attempts.start(username, now)
         if retry_after is not None:
             raise Problem(
                 429,
@@ -194,10 +194,9 @@ class AuthService:
         with self._database.session() as session:
             user = session.scalars(select(User).where(User.username == username)).one_or_none()
             if not verify_password(user.password_hash if user else None, password):
-                self._login_attempts.record_failure(username, now)
                 raise not_authenticated()
 
-            self._login_attempts.clear(username)
+            self._login_attempts.succeeded(username)
             if admins_only and user.role != Role.ADMIN:
                 raise Problem(403, "forbidden", "Admins only", "This needs an admin account.")
 
@@ -239,7 +238,7 @@ class AuthService:
 
     def _check_current_password(self, user: User, password: str) -> None:
         now = self._now()
-        retry_after = self._login_attempts.seconds_until_allowed(user.username, now)
+        retry_after = self._login_attempts.start(user.username, now)
         if retry_after is not None:
             raise Problem(
                 429,
@@ -251,10 +250,9 @@ class AuthService:
 
         # 403, not 401: the login itself is fine, and a client must not log out over a typo.
         if not verify_password(user.password_hash, password):
-            self._login_attempts.record_failure(user.username, now)
             raise Problem(403, "wrong_password", "Wrong password", "The current password is not right.")
 
-        self._login_attempts.clear(user.username)
+        self._login_attempts.succeeded(user.username)
 
     def authenticate(self, token: str) -> Authentication:
         """Raises 401 for an unknown, revoked or expired token."""
