@@ -475,7 +475,7 @@ def test_undoing_0_3_0_gives_back_the_0_2_0_database(database_path: Path, tmp_pa
     execute(
         database_path,
         "UPDATE user SET may_delete_media = 1 WHERE id = 5",
-        "INSERT INTO deletion (id, user_id, created_at, media_count) VALUES (1, 5, '2026-12-01 10:00:00', 1)",
+        "INSERT INTO deletion (id, user_id, created_at) VALUES (1, 5, '2026-12-01 10:00:00')",
         "UPDATE media SET deletion_id = 1 WHERE id = 4",
         "UPDATE media_tag SET position = 512 WHERE media_id = 1 AND tag_id = 40",
         "INSERT INTO import_failure (user_id, file_name, code, title, detail, created_at) "

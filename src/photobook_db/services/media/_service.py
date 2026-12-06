@@ -271,16 +271,17 @@ class MediaService:
         for one the user cannot see, also one deleted already. Gives how many were deleted."""
         unique_ids = list(dict.fromkeys(media_ids))
         with self._database.session() as session:
-            visible = session.scalars(
-                select(Media.id).where(Media.id.in_(unique_ids), restrictions.visible_media_filter())
-            ).all()
-            if len(visible) != len(unique_ids):
+            deletion = Deletion(user_id=user_id, created_at=utc_now())
+            session.add(deletion)
+            session.flush()  # for its id, and the write lock: no one else deletes them between the check and the change
+            deleted = session.execute(
+                update(Media)
+                .where(Media.id.in_(unique_ids), restrictions.visible_media_filter())
+                .values(deletion_id=deletion.id)
+            ).rowcount
+            if deleted != len(unique_ids):
                 raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
 
-            deletion = Deletion(user_id=user_id, created_at=utc_now(), media_count=len(unique_ids))
-            session.add(deletion)
-            session.flush()  # for its id
-            session.execute(update(Media).where(Media.id.in_(unique_ids)).values(deletion_id=deletion.id))
             session.commit()
 
         return len(unique_ids)
@@ -334,9 +335,8 @@ class MediaService:
                 raise Problem(404, "not_found", "Not found", "This photo or video is deleted for good.")
 
             media.deletion_id = None
-            deletion.media_count -= 1
-            if deletion.media_count <= 0:
-                session.flush()  # the media item first, so that nothing points to the deletion any more
+            session.flush()  # holds the write lock, so the count below cannot change before the commit
+            if not session.scalar(select(func.count()).where(Media.deletion_id == deletion.id)):
                 session.delete(deletion)
 
             session.commit()

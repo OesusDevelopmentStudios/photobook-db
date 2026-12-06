@@ -10,9 +10,9 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
-from photobook_db.db.models import Deletion
+from photobook_db.db.models import Deletion, Media
 from photobook_db.services.auth import AuthService, Role
 from photobook_db.utils.time import utc_now
 
@@ -47,8 +47,16 @@ def exists(client: TestClient, headers: dict[str, str], media_id: int) -> bool:
 
 
 def deletions(client: TestClient) -> list[int]:
+    """How many of each deletion's media are still deleted"""
+    query = (
+        select(func.count(Media.id))
+        .select_from(Deletion)
+        .outerjoin(Media, Media.deletion_id == Deletion.id)
+        .group_by(Deletion.id)
+        .order_by(Deletion.id)
+    )
     with client.app.state.database.session() as session:
-        return [row.media_count for row in session.scalars(select(Deletion).order_by(Deletion.id))]
+        return list(session.scalars(query))
 
 
 def is_refused(response: Response) -> bool:

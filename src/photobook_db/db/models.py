@@ -156,7 +156,6 @@ class Deletion(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"))  # None: user removed
     created_at: Mapped[datetime]
-    media_count: Mapped[int]  # of its media still deleted
 
 
 class ImportFailure(Base):

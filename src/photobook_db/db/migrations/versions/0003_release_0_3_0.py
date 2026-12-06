@@ -39,7 +39,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("user_id", sa.Integer(), nullable=True),
         sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.Column("media_count", sa.Integer(), nullable=False),
         sa.ForeignKeyConstraint(["user_id"], ["user.id"], name="fk_deletion_user_id_user", ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id", name="pk_deletion"),
     )

@@ -3,15 +3,17 @@
 
 """Deleting media hides them from everyone; nothing else about them changes yet."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
+from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import Deletion, User, media_tag
+from photobook_db.db.models import Deletion, Media, User, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaService, NewMedia
 from photobook_db.services.search import parse_query
@@ -66,8 +68,33 @@ def add(media: MediaService, number: int, tags: list[TagName]) -> int:
 
 
 def deletions(database: Database) -> list[tuple[int | None, int]]:
+    """Each deletion's user and how many of its media are still deleted"""
+    query = (
+        select(Deletion.user_id, func.count(Media.id))
+        .outerjoin(Media, Media.deletion_id == Deletion.id)
+        .group_by(Deletion.id)
+        .order_by(Deletion.id)
+    )
     with database.session() as session:
-        return [(row.user_id, row.media_count) for row in session.scalars(select(Deletion).order_by(Deletion.id))]
+        return [(user, count) for user, count in session.execute(query)]
+
+
+def another_request_first(database: Database, monkeypatch: pytest.MonkeyPatch, request: Callable[[], object]) -> None:
+    """The next session runs `request` in a session of its own just before it writes, as a request at the same
+    moment could."""
+    opened_session = database.session
+
+    def session_in_which_another_request_comes_first() -> Session:
+        session = opened_session()
+
+        @event.listens_for(session, "before_flush", once=True)
+        def run_the_other_request(*_arguments: object) -> None:
+            monkeypatch.setattr(database, "session", opened_session)
+            request()
+
+        return session
+
+    monkeypatch.setattr(database, "session", session_in_which_another_request_comes_first)
 
 
 def test_deleted_media_are_hidden_from_everyone(media: MediaService, user_id: int, database: Database) -> None:
@@ -198,6 +225,28 @@ def test_one_file_comes_back_and_the_rest_stay_deleted(media: MediaService, user
     assert [item.id for item in media.list_deletions()[0].items] == [second]
     assert deletions(database) == [(user_id, 1)]
     assert raised_problem(lambda: media.undo_media_deletion(first)).status == 404
+
+
+def test_two_deletions_at_once_do_not_take_each_others_media(
+    media: MediaService, user_id: int, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    beach = add(media, 1, [])
+    another_request_first(database, monkeypatch, lambda: media.delete_media([beach], user_id, NO_RESTRICTIONS))
+
+    assert raised_problem(lambda: media.delete_media([beach], user_id, NO_RESTRICTIONS)).status == 404
+    assert deletions(database) == [(user_id, 1)]
+
+
+def test_two_files_back_at_once_end_their_deletion(
+    media: MediaService, user_id: int, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = add(media, 1, []), add(media, 2, [])
+    media.delete_media([first, second], user_id, NO_RESTRICTIONS)
+    another_request_first(database, monkeypatch, lambda: media.undo_media_deletion(second))
+
+    media.undo_media_deletion(first)
+
+    assert deletions(database) == []
 
 
 def test_the_last_file_back_ends_its_deletion(media: MediaService, user_id: int, database: Database) -> None:
