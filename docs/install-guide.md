@@ -111,7 +111,8 @@ systemctl --user start photobook-db
 ```
 
 The first start downloads the image, which can take a few minutes. The server then starts again each time
-you log in. To start it at boot, also before you log in:
+you log in. To start it at boot, also before you log in, turn on lingering; it starts every service of
+yours that starts at login at boot instead:
 
 ```sh
 loginctl enable-linger

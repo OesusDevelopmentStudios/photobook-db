@@ -23,6 +23,8 @@ MANAGE_DIR="$HOME/.local/share/photobook-db/manage"
 HELPER="$HOME/.local/libexec/photobook-db/manage.sh"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 HELPER_IN_IMAGE=/usr/share/photobook-db/host
+# Written when this script turns lingering on, so that a later run knows it may offer to turn it off again
+LINGER_NOTE="$HOME/.local/share/photobook-db/linger"
 
 usage() {
     cat <<'EOF'
@@ -35,8 +37,9 @@ Usage: install.sh [options]
   --port PORT      the port on this computer (default: 8737)
   --lan            other devices can connect too (default: only this computer)
   --no-lan
-  --boot           start the server at boot, also before you log in (default)
-  --no-boot        start it when you log in
+  --boot           start the server at boot, also before you log in (default); asks before turning on
+                   lingering, which starts all your user services at boot
+  --no-boot        start it when you log in (to the desktop, if lingering stays on)
   --version X      a fixed release, e.g. 0.2.0, not updated by itself (default: the latest, updated daily
                    if podman-auto-update.timer is on)
   --replace        replace an existing photobook-db unit; its answers are the defaults
@@ -200,6 +203,29 @@ fi
 [ -n "$lan" ] || lan=$(ask_yes_no "Can other devices in the network connect too?" "$default_lan")
 [ -n "$boot" ] || boot=$(ask_yes_no "Start the server at boot, also before you log in?" yes)
 
+# Lingering starts the user's services at boot: all of them, so it is never changed without asking.
+linger=$(loginctl show-user "$(id -u)" -p Linger --value 2>/dev/null || true)
+[ "$linger" = yes ] || rm -f "$LINGER_NOTE"
+change_linger=""
+wanted_by=default.target  # with the user's services: at boot with lingering, else at login
+if [ "$boot" = yes ] && [ "$linger" != yes ]; then
+    echo "Starting at boot needs lingering, which is off for your user. With it, every service of yours that"
+    echo "starts when you log in starts at boot instead."
+    if [ "$(ask_yes_no "Turn lingering on?" yes)" = yes ]; then
+        change_linger=enable-linger
+    else
+        boot=no
+    fi
+elif [ "$boot" = no ] && [ "$linger" = yes ]; then
+    if [ -e "$LINGER_NOTE" ]; then
+        echo "Lingering is on for your user: photobook-db's install.sh turned it on ($(cat "$LINGER_NOTE"))."
+        echo "Other services of yours may rely on it since."
+        [ "$(ask_yes_no "Turn lingering off?" no)" = no ] || change_linger=disable-linger
+    fi
+    # Lingering stays on, so the user's services start at boot: this one waits for a desktop login instead.
+    [ "$change_linger" = disable-linger ] || wanted_by=graphical-session.target
+fi
+
 manage_dir=$(folder "$MANAGE_DIR")
 mkdir -p "$library" "$database" "$manage_dir" "$UNIT_DIR"
 
@@ -254,14 +280,24 @@ Restart=on-failure
 TimeoutStartSec=$START_TIMEOUT
 
 [Install]
-WantedBy=default.target
+WantedBy=$wanted_by
 EOF
 echo "Wrote $UNIT_FILE"
 
 systemctl --user daemon-reload
 echo "Starting photobook-db; the first start downloads the image, which can take a few minutes…"
-systemctl --user restart photobook-db
-[ "$boot" = no ] || loginctl enable-linger
+systemctl --user restart photobook-db || fail "the server did not start; see: journalctl --user -u photobook-db"
+case $change_linger in
+    enable-linger)
+        loginctl enable-linger
+        mkdir -p "$(dirname "$LINGER_NOTE")"
+        echo "turned on $(date +%Y-%m-%d)" >"$LINGER_NOTE"
+        ;;
+    disable-linger)
+        loginctl disable-linger
+        rm -f "$LINGER_NOTE"
+        ;;
+esac
 
 if command -v curl >/dev/null 2>&1; then
     waited=0
@@ -307,6 +343,9 @@ else
     echo "Log in to the web admin at http://localhost:$port/admin"
 fi
 echo "Then connect the desktop app to http://localhost:$port"
+if [ "$wanted_by" = graphical-session.target ]; then
+    echo "It starts when you log in to your desktop, not over SSH or a console: lingering is on for your user."
+fi
 if [ "$lan" = yes ]; then
     echo "Other devices connect to this computer's name or address, port $port;"
     echo "open that port in the firewall if there is one."

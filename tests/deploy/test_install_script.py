@@ -7,6 +7,7 @@ folder: what it asks, the unit file it writes and what it starts. Nothing here t
 import fcntl
 import os
 import pty
+import select
 import shutil
 import subprocess
 import termios
@@ -40,7 +41,11 @@ case $* in
     *is-failed*) exit 1 ;;
 esac
 """,
-    "loginctl": "",
+    "loginctl": """
+case $1 in
+    show-user) echo "${FAKE_LINGER:-no}" ;;
+esac
+""",
     "curl": "",  # the server answers at once
     "id": 'echo "${FAKE_UID:-1000}"',
 }
@@ -61,6 +66,13 @@ class Machine:
     @property
     def helper(self) -> Path:
         return self.home / ".local" / "libexec" / "photobook-db" / "manage.sh"
+
+    @property
+    def linger_note(self) -> Path:
+        return self.home / ".local" / "share" / "photobook-db" / "linger"
+
+    def linger_changes(self) -> list[str]:
+        return [call for call in self.calls() if call in ("loginctl enable-linger", "loginctl disable-linger")]
 
     @property
     def systemd_user_dir(self) -> Path:
@@ -124,6 +136,11 @@ def install_answering(machine: Machine, answers: list[str], *options: str) -> tu
     os.write(main, "".join(answer + "\n" for answer in answers).encode())
     shown = b""
     while True:
+        if not select.select([main], [], [], 30)[0]:  # still asking: more questions than answers
+            process.kill()
+            os.close(main)
+            raise AssertionError(f"install.sh waits for an answer:\n{shown.decode(errors='replace')}")
+
         try:
             output = os.read(main, 4096)
         except OSError:  # the script ended and closed the terminal
@@ -155,6 +172,8 @@ def test_installs_with_the_defaults(machine: Machine) -> None:
     calls = machine.calls()
     assert calls.index("systemctl --user daemon-reload") < calls.index("systemctl --user restart photobook-db")
     assert "loginctl enable-linger" in calls  # starts at boot
+    assert machine.linger_note.exists()  # so that a later run may offer to turn it off
+    assert "WantedBy=default.target" in lines
     assert f"http://localhost:8737/admin/setup with the setup code {SETUP_CODE}" in result.stdout
 
 
@@ -241,7 +260,7 @@ def test_takes_every_answer_as_an_option(machine: Machine, tmp_path: Path) -> No
     assert "PublishPort=9000:8737" in lines  # other devices too
     assert f"Volume={library}:/library:Z" in lines
     assert f"Volume={tmp_path / 'database'}:/data:Z" in lines
-    assert not any(call.startswith("loginctl") for call in machine.calls())
+    assert machine.linger_changes() == []
     assert "http://localhost:9000/admin/setup" in result.stdout
 
 
@@ -256,7 +275,64 @@ def test_asks_in_the_terminal(machine: Machine, tmp_path: Path) -> None:
     assert f"Volume={machine.home}/Photos:/library:Z" in lines
     assert f"Volume={machine.home}/Photos/.photobook:/data:Z" in lines
     assert "PublishPort=127.0.0.1:8737:8737" in lines
-    assert not any(call.startswith("loginctl") for call in machine.calls())
+    assert machine.linger_changes() == []
+
+
+def test_leaves_lingering_that_is_on_already(machine: Machine) -> None:
+    machine.environment["FAKE_LINGER"] = "yes"
+
+    assert install(machine, "--yes", "--boot").returncode == 0
+
+    assert machine.linger_changes() == []
+    assert not machine.linger_note.exists()  # not this script's doing
+    assert "WantedBy=default.target" in machine.unit_lines()
+
+
+def test_starts_at_login_without_turning_lingering_on(machine: Machine) -> None:
+    # Enter for the library, database, port and LAN; start at boot, but no lingering
+    code, shown = install_answering(machine, ["", "", "", "", "y", "n"])
+
+    assert code == 0, shown
+    assert "every service of yours" in shown
+    assert machine.linger_changes() == []
+    assert "WantedBy=default.target" in machine.unit_lines()
+
+
+def test_waits_for_a_desktop_login_while_lingering_is_on_for_others(machine: Machine) -> None:
+    machine.environment["FAKE_LINGER"] = "yes"
+
+    result = install(machine, "--yes", "--no-boot")
+
+    assert result.returncode == 0, result.stderr
+    assert machine.linger_changes() == []  # never asked: something else turned it on
+    assert "WantedBy=graphical-session.target" in machine.unit_lines()
+    assert "when you log in to your desktop" in result.stdout
+
+
+@pytest.mark.parametrize(("answer", "turned_off"), [("y", True), ("", False)])
+def test_offers_to_turn_off_the_lingering_it_turned_on(machine: Machine, answer: str, turned_off: bool) -> None:
+    assert install(machine, "--yes").returncode == 0
+    machine.environment["FAKE_LINGER"] = "yes"
+    machine.calls_file.unlink()
+
+    code, shown = install_answering(machine, ["y", "", "", "", "", "n", answer])  # replace; ...; no start at boot
+
+    assert code == 0, shown
+    assert "turned it on" in shown and "Other services of yours may rely on it" in shown
+    assert machine.linger_changes() == (["loginctl disable-linger"] if turned_off else [])
+    assert machine.linger_note.exists() is not turned_off
+    wanted_by = "default.target" if turned_off else "graphical-session.target"
+    assert f"WantedBy={wanted_by}" in machine.unit_lines()
+
+
+def test_says_how_to_find_out_why_the_server_did_not_start(machine: Machine, tmp_path: Path) -> None:
+    failing = tmp_path / "bin" / "systemctl"
+    failing.write_text(failing.read_text().replace("case $* in", "case $* in\n    *restart*) exit 1 ;;"))
+
+    result = install(machine, "--yes")
+
+    assert result.returncode != 0
+    assert "journalctl --user -u photobook-db" in result.stderr
 
 
 def test_offers_the_existing_units_answers(machine: Machine, tmp_path: Path) -> None:
@@ -267,7 +343,7 @@ def test_offers_the_existing_units_answers(machine: Machine, tmp_path: Path) -> 
     )
     assert first.returncode == 0, first.stderr
 
-    code, shown = install_answering(machine, ["y", "", "", "", "", ""])  # replace, then Enter for each question
+    code, shown = install_answering(machine, ["y", "", "", "", "", "", ""])  # replace, then Enter for each question
 
     assert code == 0, shown
     assert f"Library folder, for the photos and videos (Default: {library}): " in shown
