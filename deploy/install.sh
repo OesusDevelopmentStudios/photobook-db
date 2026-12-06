@@ -39,7 +39,7 @@ Usage: install.sh [options]
   --no-boot        start it when you log in
   --version X      a fixed release, e.g. 0.2.0, not updated by itself (default: the latest, updated daily
                    if podman-auto-update.timer is on)
-  --replace        replace an existing photobook-db unit
+  --replace        replace an existing photobook-db unit; its answers are the defaults
   --yes            ask nothing: use the options given and the defaults
   -h, --help       this text
 EOF
@@ -58,17 +58,15 @@ ask() {
         return
     fi
 
-    printf '%s [%s]: ' "$1" "$2" >/dev/tty
+    printf '%s (Default: %s): ' "$1" "$2" >/dev/tty
     IFS= read -r reply </dev/tty || fail "no answer"
     printf '%s' "${reply:-$2}"
 }
 
 ask_yes_no() {
-    if [ "$2" = yes ]; then hint=Y/n; else hint=y/N; fi
     while :; do
-        answer=$(ask "$1" "$hint") || exit 1
+        answer=$(ask "$1" "$2") || exit 1
         case $answer in
-            Y/n | y/N) printf '%s' "$2"; return ;;
             y | Y | yes) printf yes; return ;;
             n | N | no) printf no; return ;;
         esac
@@ -158,19 +156,48 @@ if [ -e "$UNIT_FILE" ] && [ "$replace" = no ]; then
         || { echo "Nothing changed."; exit 0; }
 fi
 
+# The host side of a volume in the existing unit, e.g. the library folder for /library; %h is the home folder.
+unit_volume() {
+    source=$(sed -n "s#^Volume=\(.*\):$1\(:[^:]*\)\{0,1\}\$#\1#p" "$UNIT_FILE" | tail -n 1)
+    case $source in
+        %h/*) source="$HOME/${source#%h/}" ;;
+    esac
+    printf '%s' "$source"
+}
+
+# An existing unit's answers are the defaults: Server Management may have changed them since the last run.
+default_library="$HOME/Pictures/photobook-library"
+default_database=""
+default_port=8737
+default_lan=no
+if [ -e "$UNIT_FILE" ]; then
+    default_library=$(unit_volume /library)
+    default_library=${default_library:-$HOME/Pictures/photobook-library}
+    default_database=$(unit_volume /data)
+    publish=$(sed -n 's/^PublishPort=//p' "$UNIT_FILE" | tail -n 1)  # [address:]port:8737
+    if [ -n "$publish" ]; then
+        host_side=${publish%:*}
+        default_port=${host_side##*:}
+        case $host_side in
+            127.0.0.1:*) default_lan=no ;;
+            *) default_lan=yes ;;
+        esac
+    fi
+fi
+
 # The questions not answered by options
-[ -n "$library" ] || library=$(ask "Library folder, for the photos and videos" "$HOME/Pictures/photobook-library")
+[ -n "$library" ] || library=$(ask "Library folder, for the photos and videos" "$default_library")
 library=$(folder "$library")
-[ -n "$database" ] || database=$(ask "Database folder, also for the thumbnails" "$library/.photobook")
+[ -n "$database" ] || database=$(ask "Database folder, also for the thumbnails" "${default_database:-$library/.photobook}")
 database=$(folder "$database")
-[ -n "$port" ] || port=$(ask "Port" 8737)
+[ -n "$port" ] || port=$(ask "Port" "$default_port")
 case $port in
     "" | *[!0-9]*) fail "$port is not a port number" ;;
 esac
 if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
     fail "$port is not a port number"
 fi
-[ -n "$lan" ] || lan=$(ask_yes_no "Can other devices in the network connect too?" no)
+[ -n "$lan" ] || lan=$(ask_yes_no "Can other devices in the network connect too?" "$default_lan")
 [ -n "$boot" ] || boot=$(ask_yes_no "Start the server at boot, also before you log in?" yes)
 
 manage_dir=$(folder "$MANAGE_DIR")

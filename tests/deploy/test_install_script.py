@@ -250,13 +250,31 @@ def test_asks_in_the_terminal(machine: Machine, tmp_path: Path) -> None:
     code, shown = install_answering(machine, ["~/Photos", "", "", "", "n"])
 
     assert code == 0, shown
-    assert "Library folder, for the photos and videos" in shown
+    assert f"Library folder, for the photos and videos (Default: {machine.home}/Pictures/photobook-library): " in shown
     assert "import" not in shown  # no import folder to ask for
     lines = machine.unit_lines()
     assert f"Volume={machine.home}/Photos:/library:Z" in lines
     assert f"Volume={machine.home}/Photos/.photobook:/data:Z" in lines
     assert "PublishPort=127.0.0.1:8737:8737" in lines
     assert not any(call.startswith("loginctl") for call in machine.calls())
+
+
+def test_offers_the_existing_units_answers(machine: Machine, tmp_path: Path) -> None:
+    """Server Management may have changed them since; Enter keeps every one."""
+    library = tmp_path / "library"
+    first = install(
+        machine, "--yes", "--library", str(library), "--database", str(tmp_path / "database"), "--port", "9000", "--lan"
+    )
+    assert first.returncode == 0, first.stderr
+
+    code, shown = install_answering(machine, ["y", "", "", "", "", ""])  # replace, then Enter for each question
+
+    assert code == 0, shown
+    assert f"Library folder, for the photos and videos (Default: {library}): " in shown
+    lines = machine.unit_lines()
+    assert f"Volume={library}:/library:Z" in lines
+    assert f"Volume={tmp_path / 'database'}:/data:Z" in lines
+    assert "PublishPort=9000:8737" in lines
 
 
 @pytest.mark.parametrize(
