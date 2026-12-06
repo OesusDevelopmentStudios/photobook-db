@@ -65,28 +65,6 @@ def current_user(authentication: CurrentAuthentication) -> UserSummary:
     return _user_summary(authentication.user)
 
 
-class PasswordChange(BaseModel):
-    current_password: str = Field(max_length=PASSWORD_MAX_LENGTH)
-    new_password: str = Field(max_length=PASSWORD_MAX_LENGTH)
-
-
-@router.patch(
-    "/me",
-    summary="Change your own password; your other devices are logged out",
-    responses=problem_responses(401, 403, 422, 429),
-)
-def change_own_password(
-    change: PasswordChange,
-    authentication: CurrentAuthentication,
-    auth: AuthServiceDependency,
-) -> UserSummary:
-    """A wrong current_password is 403 wrong_password, not 401: this device stays logged in."""
-    auth.change_own_password(
-        authentication.user.id, authentication.token_id, change.current_password, change.new_password
-    )
-    return current_user(authentication)
-
-
 @router.get("/tokens", summary="The logged-in user's devices", responses=problem_responses(401))
 def list_tokens(authentication: CurrentAuthentication, auth: AuthServiceDependency) -> DeviceTokenList:
     tokens = auth.list_tokens(authentication.user.id)

@@ -217,19 +217,6 @@ class AuthService:
             session.commit()
             return NewToken(token=token, info=_token_info(api_token), user=_user_info(user))
 
-    def change_own_password(
-        self, user_id: int, current_token_id: int, current_password: str, new_password: str
-    ) -> None:
-        """Failures count towards the login limit; other devices are logged out. Raises 403 wrong_password,
-        422 validation_error or 429 too_many_attempts."""
-        check_password(new_password)
-        with self._database.session() as session:
-            user = _existing_user(session, user_id)
-            self._check_current_password(user, current_password)
-            user.password_hash = hash_password(new_password)
-            session.execute(delete(ApiToken).where(ApiToken.user_id == user_id, ApiToken.id != current_token_id))
-            session.commit()
-
     def confirm_password(self, user_id: int, password: str) -> None:
         """Asked again before a change that matters, such as the web admin's Server Management. Failures count
         towards the login limit. Raises 403 wrong_password or 429 too_many_attempts."""

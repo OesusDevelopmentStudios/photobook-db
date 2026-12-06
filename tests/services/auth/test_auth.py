@@ -440,17 +440,3 @@ def test_a_password_asked_again_counts_towards_the_login_limit(auth: AuthService
 
     assert raised_problem(lambda: auth.confirm_password(admin.id, PASSWORD)).code == "too_many_attempts"
     assert raised_problem(lambda: auth.create_token("admin_user", PASSWORD, "laptop")).code == "too_many_attempts"
-
-
-def test_changing_your_own_password_keeps_only_the_current_login(auth: AuthService) -> None:
-    restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
-    laptop = auth.create_token("restricted_user", PASSWORD, "laptop")
-    phone = auth.create_token("restricted_user", PASSWORD, "phone")
-
-    auth.change_own_password(restricted_user.id, laptop.info.id, PASSWORD, "a brand new password")
-
-    assert [token.device_name for token in auth.list_tokens(restricted_user.id)] == ["laptop"]
-    assert raised_problem(lambda: auth.authenticate(phone.token)).status == 401
-    assert raised_problem(
-        lambda: auth.change_own_password(restricted_user.id, laptop.info.id, PASSWORD, "x" * 12)
-    ).code == "wrong_password"

@@ -126,13 +126,10 @@ class TagCountList(BaseModel):
     items: list[TagWithCount] = Field(description="Every tag of the media item, in its object's order")
 
 
-class TagChanges(BaseModel):
+class BulkTagChanges(BaseModel):
+    media_ids: list[int] = Field(min_length=1, max_length=1000)
     add_tags: list[str] = Field(default=[], max_length=200, examples=[["author:sample_artist"]])
     remove_tags: list[str] = Field(default=[], max_length=200, examples=[["general:summer"]])
-
-
-class BulkTagChanges(TagChanges):
-    media_ids: list[int] = Field(min_length=1, max_length=1000)
 
 
 class BulkDeletion(BaseModel):
@@ -263,7 +260,7 @@ async def upload_media(
 
 @router.post(
     "/bulk-tags",
-    summary="Change the tags of many photos and videos; all or nothing",
+    summary="Change the tags of photos and videos, one or many; all or nothing",
     responses=problem_responses(401, 404, 422),
 )
 async def change_tags_of_many(
@@ -276,12 +273,10 @@ async def change_tags_of_many(
     return ChangedMedia(items=[_media_object(record) for record in records])
 
 
-DELETE_SUMMARY = "hidden at once; an admin can undo it for 7 days, then it is deleted for good"
-
-
 @router.post(
     "/bulk-delete",
-    summary=f"Delete many photos and videos, all or nothing: {DELETE_SUMMARY}",
+    summary="Delete photos and videos, one or many, all or nothing: hidden at once; an admin can undo it for 7 days, "
+    "then it is deleted for good",
     responses=problem_responses(401, 403, 404, 422),
 )
 def delete_many(
@@ -293,38 +288,6 @@ def delete_many(
     """403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user."""
     _check_may_delete(authentication)
     return DeletedCount(deleted=media_service.delete_media(deletion.media_ids, authentication.user.id, restrictions))
-
-
-@router.delete(
-    "/{media_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary=f"Delete a photo or video: {DELETE_SUMMARY}",
-    responses=problem_responses(401, 403, 404),
-)
-def delete_one(
-    media_id: int,
-    authentication: CurrentAuthentication,
-    restrictions: CurrentRestrictions,
-    media_service: MediaServiceDependency,
-) -> Response:
-    """403 delete_not_allowed without the delete permission."""
-    _check_may_delete(authentication)
-    media_service.delete_media([media_id], authentication.user.id, restrictions)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.patch(
-    "/{media_id}",
-    summary="Change the tags of a photo or video; a change to a folder-forming tag moves the file",
-    responses=problem_responses(401, 404, 422),
-)
-async def change_tags(
-    media_id: int, changes: TagChanges, restrictions: CurrentRestrictions, media_service: MediaServiceDependency
-) -> MediaObject:
-    record = await run_in_threadpool(
-        media_service.change_tags, media_id, changes.add_tags, changes.remove_tags, restrictions
-    )
-    return _media_object(record)
 
 
 @router.post(

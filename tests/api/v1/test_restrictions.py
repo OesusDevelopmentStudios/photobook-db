@@ -18,7 +18,7 @@ from photobook_db.config import Config
 from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.auth import Role
 
-from ...helpers import PASSWORD, jpeg_bytes
+from ...helpers import PASSWORD, change_tags, jpeg_bytes
 
 
 @dataclass
@@ -115,8 +115,8 @@ def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setu
 def test_an_album_cannot_get_a_restricted_name(client: TestClient, setup: Setup) -> None:
     """Even when an album has that name already: album_exists would tell that it exists."""
     client.app.state.access.set_restricted_tags(setup.restricted_user_id, ["rating:private", "album:sweets"])
-    client.patch(f"/api/v1/media/{setup.private_id}", json={"add_tags": ["album:sweets"]}, headers=setup.admin)
-    client.patch(f"/api/v1/media/{setup.safe_id}", json={"add_tags": ["album:trip"]}, headers=setup.admin)
+    change_tags(client, setup.admin, setup.private_id, ["album:sweets"])
+    change_tags(client, setup.admin, setup.safe_id, ["album:trip"])
 
     response = client.post("/api/v1/albums/trip/rename", json={"name": "Sweets"}, headers=setup.restricted_user)
 
@@ -135,18 +135,14 @@ def test_duplicate_of_a_restricted_item_does_not_say_which(client: TestClient, s
 
 
 def test_adding_a_restricted_tag_is_refused(client: TestClient, setup: Setup) -> None:
-    response = client.patch(
-        f"/api/v1/media/{setup.safe_id}", json={"add_tags": ["rating:private"]}, headers=setup.restricted_user
-    )
+    response = change_tags(client, setup.restricted_user, setup.safe_id, ["rating:private"])
 
     assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
     assert "rating:public" in tags_of(client, setup, setup.safe_id)
 
 
 def test_restricted_item_cannot_be_tagged(client: TestClient, setup: Setup) -> None:
-    response = client.patch(
-        f"/api/v1/media/{setup.private_id}", json={"add_tags": ["beach"]}, headers=setup.restricted_user
-    )
+    response = change_tags(client, setup.restricted_user, setup.private_id, ["beach"])
 
     assert response.status_code == 404
     assert "general:beach" not in tags_of(client, setup, setup.private_id)
@@ -163,7 +159,7 @@ def test_bulk_change_with_a_restricted_item_changes_nothing(client: TestClient, 
 
 def expect_not_found(method: str, path: str) -> Callable[[TestClient, Setup], None]:
     def check(client: TestClient, setup: Setup) -> None:
-        body = {"add_tags": ["beach"]} if method == "PATCH" else {"degrees": 90} if method == "POST" else None
+        body = {"degrees": 90} if method == "POST" else None
         response = client.request(
             method, path.format(media_id=setup.private_id), json=body, headers=setup.restricted_user
         )
@@ -197,19 +193,12 @@ def check_autocomplete_hides(client: TestClient, setup: Setup) -> None:
 
 def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
     for media_id in (setup.private_id, setup.safe_id):  # the private one first: for an admin, the cover
-        client.patch(f"/api/v1/media/{media_id}", json={"add_tags": ["album:trip"]}, headers=setup.admin)
+        change_tags(client, setup.admin, media_id, ["album:trip"])
 
     response = client.get("/api/v1/albums", params={"include_hidden": True}, headers=setup.restricted_user)
 
     albums = [(album["name"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
     assert albums == [("trip", 1, setup.safe_id)]
-
-
-def check_delete_refuses(client: TestClient, setup: Setup) -> None:
-    """With the permission, so that the answer is about the item, not the user."""
-    client.app.state.auth.update_user(setup.restricted_user_id, may_delete_media=True)
-    assert client.delete(f"/api/v1/media/{setup.private_id}", headers=setup.restricted_user).status_code == 404
-    assert client.get(f"/api/v1/media/{setup.private_id}", headers=setup.admin).status_code == 200
 
 
 def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
@@ -222,7 +211,7 @@ def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
 def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
     """A restricted item can neither move nor be moved before; the others still can."""
     for media_id in (setup.safe_id, setup.private_id):
-        client.patch(f"/api/v1/media/{media_id}", json={"add_tags": ["album:trip"]}, headers=setup.admin)
+        change_tags(client, setup.admin, media_id, ["album:trip"])
 
     move = "/api/v1/albums/trip/order"
     for body in ({"media_ids": [setup.private_id], "before_media_id": None},
@@ -236,9 +225,8 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
 def check_album_rename_needs_a_visible_item(client: TestClient, setup: Setup) -> None:
     """An album of private items only does not exist for the user; with one item to see, it may be renamed, and the
     private one goes with it."""
-    client.patch(f"/api/v1/media/{setup.private_id}", json={"add_tags": ["album:secret", "album:trip"]},
-                 headers=setup.admin)
-    client.patch(f"/api/v1/media/{setup.safe_id}", json={"add_tags": ["album:trip"]}, headers=setup.admin)
+    change_tags(client, setup.admin, setup.private_id, ["album:secret", "album:trip"])
+    change_tags(client, setup.admin, setup.safe_id, ["album:trip"])
 
     rename = {"name": "journey"}
     assert client.post("/api/v1/albums/secret/rename", json=rename, headers=setup.restricted_user).status_code == 404
@@ -263,17 +251,15 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
     return check
 
 
-# Every route that reads or changes images, and how it must treat a restricted image. A new image route
+# Every route that reads or changes media, and how it must treat a restricted item. A new media route
 # must be added here; test_every_media_route_is_checked fails until it is.
 ACCESS_RULES = {
     ("GET", "/api/v1/media"): check_search_excludes,
     ("POST", "/api/v1/media"): check_upload_refuses,
     ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
-    ("DELETE", "/api/v1/media/{media_id}"): check_delete_refuses,
     ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),
     ("GET", "/api/v1/media/{media_id}/tag-counts"): expect_not_found("GET", "/api/v1/media/{media_id}/tag-counts"),
-    ("PATCH", "/api/v1/media/{media_id}"): expect_not_found("PATCH", "/api/v1/media/{media_id}"),
     ("GET", "/api/v1/media/{media_id}/file"): expect_not_found("GET", "/api/v1/media/{media_id}/file"),
     ("GET", "/api/v1/media/{media_id}/thumbnail"): expect_not_found("GET", "/api/v1/media/{media_id}/thumbnail"),
     ("GET", "/api/v1/media/{media_id}/storyboard"): expect_video_not_found("/api/v1/media/{media_id}/storyboard"),

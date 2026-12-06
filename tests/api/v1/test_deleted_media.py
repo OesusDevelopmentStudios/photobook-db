@@ -70,7 +70,7 @@ def everyone(setup: Setup) -> list[dict[str, str]]:
 
 def expect_not_found(method: str, path: str) -> Callable[[TestClient, Setup], None]:
     def check(client: TestClient, setup: Setup) -> None:
-        body = {"add_tags": ["beach"]} if method == "PATCH" else {"degrees": 90} if method == "POST" else None
+        body = {"degrees": 90} if method == "POST" else None
         for headers in everyone(setup):
             response = client.request(method, path.format(media_id=setup.deleted_id), json=body, headers=headers)
             assert response.status_code == 404
@@ -109,12 +109,6 @@ def check_bulk_refuses(client: TestClient, setup: Setup) -> None:
     body = {"media_ids": [setup.kept_id, setup.deleted_id], "add_tags": ["beach"]}
     assert client.post("/api/v1/media/bulk-tags", json=body, headers=setup.admin).status_code == 404
     assert "general:beach" not in client.get(f"/api/v1/media/{setup.kept_id}", headers=setup.admin).json()["tags"]
-
-
-def check_delete_refuses(client: TestClient, setup: Setup) -> None:
-    """With the permission, so that the answer is about the item, not the user."""
-    client.app.state.auth.update_user(setup.user_id, may_delete_media=True)
-    assert client.delete(f"/api/v1/media/{setup.deleted_id}", headers=setup.user).status_code == 404
 
 
 def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
@@ -164,10 +158,8 @@ DELETED_RULES = {
     ("POST", "/api/v1/media"): check_upload_brings_it_back,
     ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
-    ("DELETE", "/api/v1/media/{media_id}"): check_delete_refuses,
     ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),
     ("GET", "/api/v1/media/{media_id}/tag-counts"): check_tag_counts_leave_it_out,
-    ("PATCH", "/api/v1/media/{media_id}"): expect_not_found("PATCH", "/api/v1/media/{media_id}"),
     ("GET", "/api/v1/media/{media_id}/file"): expect_not_found("GET", "/api/v1/media/{media_id}/file"),
     ("GET", "/api/v1/media/{media_id}/thumbnail"): expect_not_found("GET", "/api/v1/media/{media_id}/thumbnail"),
     ("GET", "/api/v1/media/{media_id}/storyboard"): expect_video_not_found("/api/v1/media/{media_id}/storyboard"),

@@ -16,7 +16,7 @@ from photobook_db.db.models import Deletion, Media
 from photobook_db.services.auth import AuthService, Role
 from photobook_db.utils.time import utc_now
 
-from ...helpers import PASSWORD, jpeg_bytes
+from ...helpers import PASSWORD, change_tags, delete_media, jpeg_bytes
 
 COLOURS = ("red", "green", "blue")
 
@@ -64,9 +64,9 @@ def is_refused(response: Response) -> bool:
 
 
 def test_deletes_one(client: TestClient, deleter: dict[str, str], media_ids: list[int]) -> None:
-    response = client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
+    response = delete_media(client, deleter, media_ids[0])
 
-    assert response.status_code == 204
+    assert (response.status_code, response.json()) == (200, {"deleted": 1})
     assert not exists(client, deleter, media_ids[0])
     assert exists(client, deleter, media_ids[1])
     assert deletions(client) == [1]
@@ -83,7 +83,7 @@ def test_deletes_many_as_one_deletion(client: TestClient, deleter: dict[str, str
 
 
 def test_one_unknown_id_deletes_nothing(client: TestClient, deleter: dict[str, str], media_ids: list[int]) -> None:
-    response = client.post("/api/v1/media/bulk-delete", json={"media_ids": [*media_ids, 999]}, headers=deleter)
+    response = delete_media(client, deleter, *media_ids, 999)
 
     assert response.status_code == 404
     assert all(exists(client, deleter, media_id) for media_id in media_ids)
@@ -102,7 +102,7 @@ def test_without_the_permission_nothing_is_deleted(
     """Not the admin either, and not the uploader: deleter uploaded these, but no one else may delete them."""
     headers = log_in(client, "someone", role)
 
-    assert is_refused(client.delete(f"/api/v1/media/{media_ids[0]}", headers=headers))
+    assert is_refused(delete_media(client, headers, media_ids[0]))
     assert is_refused(client.post("/api/v1/media/bulk-delete", json={"media_ids": media_ids}, headers=headers))
     assert all(exists(client, deleter, media_id) for media_id in media_ids)
 
@@ -114,11 +114,11 @@ def test_a_permission_taken_back_applies_at_once(
 
     auth.update_user(user.id, may_delete_media=False)
 
-    assert is_refused(client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter))
+    assert is_refused(delete_media(client, deleter, media_ids[0]))
 
 
 def test_without_a_login_it_is_refused(client: TestClient, media_ids: list[int]) -> None:
-    assert client.delete(f"/api/v1/media/{media_ids[0]}").status_code == 401
+    assert delete_media(client, None, media_ids[0]).status_code == 401
 
 
 def upload_again(client: TestClient, headers: dict[str, str], colour: str, tags: list[str]) -> Response:
@@ -144,7 +144,7 @@ def test_an_upload_of_a_deleted_file_brings_it_back(
 def test_a_refused_tag_leaves_it_deleted(client: TestClient, deleter: dict[str, str], media_ids: list[int]) -> None:
     user = next(user for user in client.app.state.auth.list_users() if user.username == "restricted_user")
     client.app.state.access.set_restricted_tags(user.id, ["rating:private"])
-    client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
+    delete_media(client, deleter, media_ids[0])
 
     response = upload_again(client, deleter, COLOURS[0], ["rating:private"])
 
@@ -155,8 +155,8 @@ def test_a_refused_tag_leaves_it_deleted(client: TestClient, deleter: dict[str, 
 def test_what_the_user_could_not_see_stays_deleted(
     client: TestClient, deleter: dict[str, str], media_ids: list[int]
 ) -> None:
-    client.patch(f"/api/v1/media/{media_ids[0]}", json={"add_tags": ["rating:private"]}, headers=deleter)
-    client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
+    change_tags(client, deleter, media_ids[0], ["rating:private"])
+    delete_media(client, deleter, media_ids[0])
     restricted = log_in(client, "someone")
     someone = next(user for user in client.app.state.auth.list_users() if user.username == "someone")
     client.app.state.access.set_restricted_tags(someone.id, ["rating:private"])
@@ -171,7 +171,7 @@ def test_what_the_user_could_not_see_stays_deleted(
 def test_an_expired_deletion_is_not_brought_back_halfway(
     client: TestClient, deleter: dict[str, str], media_ids: list[int]
 ) -> None:
-    client.delete(f"/api/v1/media/{media_ids[0]}", headers=deleter)
+    delete_media(client, deleter, media_ids[0])
     with client.app.state.database.session() as session:
         session.execute(update(Deletion).values(created_at=utc_now() - timedelta(days=8)))
         session.commit()

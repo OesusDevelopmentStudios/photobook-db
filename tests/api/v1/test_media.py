@@ -20,7 +20,7 @@ from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.access import Restrictions
 from photobook_db.utils.exif_orientation import read_orientation
 
-from ...helpers import jpeg_bytes, user_tags
+from ...helpers import change_tags, jpeg_bytes, user_tags
 
 
 def noise_jpeg_bytes(size: tuple[int, int]) -> bytes:
@@ -472,22 +472,17 @@ def test_tag_counts_of_an_unknown_item_are_not_found(client: TestClient, user_he
     assert client.get("/api/v1/media/999/tag-counts", headers=user_headers).status_code == 404
 
 
-def test_patch_adds_and_removes_tags(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
-    body = {"add_tags": ["Sunset"], "remove_tags": ["summer"]}
-    response = client.patch(f"/api/v1/media/{uploaded['id']}", json=body, headers=user_headers)
+def test_adds_and_removes_tags(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    response = change_tags(client, user_headers, uploaded["id"], ["Sunset"], ["summer"])
 
     assert response.status_code == 200
-    assert user_tags(response.json()["tags"]) == ["category:photo", "general:sunset"]
+    assert user_tags(response.json()["items"][0]["tags"]) == ["category:photo", "general:sunset"]
 
 
-def test_patch_moves_the_file_with_a_folder_forming_tag(
-    client: TestClient, user_headers: dict[str, str], uploaded: dict
-) -> None:
-    response = client.patch(
-        f"/api/v1/media/{uploaded['id']}", json={"add_tags": ["category:artwork"]}, headers=user_headers
-    )
+def test_a_folder_forming_tag_moves_the_file(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
+    response = change_tags(client, user_headers, uploaded["id"], ["category:artwork"])
 
-    assert response.json()["storage_path"].startswith("artwork/")
+    assert response.json()["items"][0]["storage_path"].startswith("artwork/")
     file_response = client.get(f"/api/v1/media/{uploaded['id']}/file", headers=user_headers)
     assert file_response.content == uploaded["content"]
 
@@ -501,7 +496,7 @@ def test_patch_moves_the_file_with_a_folder_forming_tag(
         (None, {"remove_tags": ["meta:jpeg"]}, 422, "tag_read_only"),
     ],
 )
-def test_patch_refusals(
+def test_tag_change_refusals(
     client: TestClient,
     user_headers: dict[str, str],
     uploaded: dict,
@@ -510,7 +505,8 @@ def test_patch_refusals(
     status: int,
     code: str,
 ) -> None:
-    response = client.patch(f"/api/v1/media/{path_id or uploaded['id']}", json=body, headers=user_headers)
+    body = {"media_ids": [path_id or uploaded["id"]]} | body
+    response = client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
 
     assert (response.status_code, response.json()["code"]) == (status, code)
 

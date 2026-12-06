@@ -8,6 +8,8 @@ import time
 from collections.abc import Callable, Iterable
 
 import pytest
+from fastapi.testclient import TestClient
+from httpx2 import Response
 from PIL import Image
 
 from photobook_db.services.jobs import JobInfo, JobsService, JobStatus
@@ -32,6 +34,21 @@ def jpeg_bytes(colour: str = "teal", size: tuple[int, int] = (40, 30)) -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", size, colour).save(buffer, format="JPEG")
     return buffer.getvalue()
+
+
+def change_tags(
+    client: TestClient,
+    headers: dict[str, str],
+    media_id: int,
+    add_tags: Iterable[str] = (),
+    remove_tags: Iterable[str] = (),
+) -> Response:
+    body = {"media_ids": [media_id], "add_tags": list(add_tags), "remove_tags": list(remove_tags)}
+    return client.post("/api/v1/media/bulk-tags", json=body, headers=headers)
+
+
+def delete_media(client: TestClient, headers: dict[str, str] | None, *media_ids: int) -> Response:
+    return client.post("/api/v1/media/bulk-delete", json={"media_ids": list(media_ids)}, headers=headers)
 
 
 def wait_for_job(jobs: JobsService, job_id: int) -> JobInfo:
