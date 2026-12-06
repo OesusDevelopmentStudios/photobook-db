@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from PIL import Image
 from sqlalchemy import update
+from sqlalchemy.exc import OperationalError
 
 from photobook_db.config import Config
 from photobook_db.db.models import Media as MediaModel
@@ -349,6 +350,22 @@ def test_a_turn_waits_while_files_change(client: TestClient, uploaded: dict) -> 
     assert revisions == [1]
     assert not storage.absolute_path(uploaded["storage_path"]).exists()
     assert read_orientation(storage.absolute_path(moved_to).read_bytes()) == 6
+
+
+def test_a_failed_turn_leaves_the_file_as_it_was(
+    client: TestClient, user_headers: dict[str, str], uploaded: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def locked(*_arguments: object) -> None:
+        raise OperationalError("UPDATE media", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(client.app.state.media, "record_file_change", locked)
+
+    with pytest.raises(OperationalError):
+        client.app.state.rotation.rotate(uploaded["id"], 90, Restrictions([]))
+
+    assert image_file(client, user_headers, uploaded["id"]) == uploaded["content"]
+    assert not client.app.state.previews.thumbnail_path(uploaded["sha256"], 256, revision=1).exists()
+    assert client.app.state.previews.thumbnail_path(uploaded["sha256"], 256).exists()
 
 
 def test_turns_add_up(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:

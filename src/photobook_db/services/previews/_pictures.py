@@ -3,6 +3,7 @@
 
 import io
 import os
+import tempfile
 from pathlib import Path
 from typing import BinaryIO
 
@@ -36,11 +37,18 @@ def webp(image: Image.Image, quality: int) -> bytes:
 
 
 def write_atomically(path: Path, content: bytes) -> None:
-    """Under another name first, so a crash never leaves half a file."""
+    """Under a name of its own first, so a crash never leaves half a file and two writers at once, e.g. two uploads
+    of the same file, do not mix their halves."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".partial")
-    partial.write_bytes(content)
-    os.replace(partial, path)
+    descriptor, partial = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".partial")
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(content)
+
+        os.replace(partial, path)
+    except BaseException:
+        Path(partial).unlink(missing_ok=True)
+        raise
 
 
 def _webp_mode(image: Image.Image) -> str:

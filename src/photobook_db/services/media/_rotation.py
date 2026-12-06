@@ -45,13 +45,20 @@ class RotationService:
         with self._storage.changing_files():
             record = self._media.get_visible_media(media_id, restrictions)
             file_path = self._storage.absolute_path(record.storage_path)
-            content = _turned_file(file_path.read_bytes(), record.mime_type, clockwise_degrees)
+            original = file_path.read_bytes()
+            content = _turned_file(original, record.mime_type, clockwise_degrees)
             self._storage.replace_library_file(record.storage_path, content)
 
             quarter_turn = clockwise_degrees != 180
             width, height = (record.height, record.width) if quarter_turn else (record.width, record.height)
-            self._previews.create_thumbnails(file_path, record.sha256, record.revision + 1)
-            changed = self._media.record_file_change(media_id, width, height, len(content))
+            try:
+                self._previews.create_thumbnails(file_path, record.sha256, record.revision + 1)
+                changed = self._media.record_file_change(media_id, width, height, len(content))
+            except BaseException:  # the file as its record says, or turning again would turn it twice
+                self._storage.replace_library_file(record.storage_path, original)
+                self._previews.delete_thumbnails(record.sha256, record.revision + 1)
+                raise
+
             self._previews.delete_thumbnails(record.sha256, record.revision)
             return changed
 

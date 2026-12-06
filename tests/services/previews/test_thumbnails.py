@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import os
 from pathlib import Path
 
 import pytest
 from PIL import ExifTags, Image
 
-from photobook_db.services.previews import PreviewsService
+from photobook_db.services.previews import PreviewsService, _pictures
 from photobook_db.utils.problems import Problem
 from photobook_db.services.video_probe import VideoProbe
 
@@ -105,6 +106,23 @@ def test_leaves_no_partial_files(thumbnails: PreviewsService, tmp_path: Path) ->
     thumbnails.create_thumbnails(write_image(tmp_path / "image.png", (300, 200)), SHA256)
 
     assert list((tmp_path / "thumbnails").rglob("*.partial")) == []
+
+
+def test_two_writers_of_one_thumbnail_at_once_do_not_mix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "thumbnail.webp"
+    replace = os.replace
+
+    def another_writer_first(source: str, destination: Path) -> None:
+        monkeypatch.setattr(_pictures.os, "replace", replace)
+        _pictures.write_atomically(target, b"second")
+        replace(source, destination)
+
+    monkeypatch.setattr(_pictures.os, "replace", another_writer_first)
+
+    _pictures.write_atomically(target, b"first")
+
+    assert target.read_bytes() == b"first"
+    assert list(tmp_path.iterdir()) == [target]
 
 
 def test_keeps_each_revision_apart(thumbnails: PreviewsService, tmp_path: Path) -> None:
