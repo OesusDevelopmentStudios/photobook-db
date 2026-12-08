@@ -184,7 +184,7 @@ def test_makes_a_videos_thumbnails_again(library: Library) -> None:
 
 def test_a_video_is_never_turned(library: Library) -> None:
     record = library.import_media(incoming_video(library, *picture(), "-c:v", "mpeg4"), UploadMetadata("a.mp4"), None)
-    rotation = RotationService(library.images, library.storage, library.previews)
+    rotation = RotationService(library.media, library.storage, library.previews)
 
     with pytest.raises(Problem) as raised:
         rotation.rotate(record.id, 90, NO_RESTRICTIONS)

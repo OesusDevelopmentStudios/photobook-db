@@ -10,7 +10,7 @@ from photobook_db.db import Database
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
 from photobook_db.services.tags import TagName, TagsService
 
-# tag → number of images that carry it
+# tag → number of media that carry it
 TAGGED_IMAGES = {
     "author:sample_artist": 3,
     "general:samurai": 2,

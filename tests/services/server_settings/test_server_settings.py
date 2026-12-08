@@ -35,11 +35,11 @@ def server_settings(database: Database, tmp_path: Path) -> ServerSettings:
     settings = SettingsStore(database)
     tags = TagsService(database, lambda: storage.path_template_namespaces())
     storage = StorageService(database, settings, Path("/srv/library"), tags.namespace_names)
-    images = MediaService(database, tags, storage)
+    media = MediaService(database, tags, storage)
     importer = ImporterService(
-        images, tags, storage, PreviewsService(tmp_path / "thumbnails", VideoProbe()), settings, VideoProbe()
+        media, tags, storage, PreviewsService(tmp_path / "thumbnails", VideoProbe()), settings, VideoProbe()
     )
-    relayout = Relayout(JobsService(database), images)
+    relayout = Relayout(JobsService(database), media)
     return ServerSettings(storage, importer, relayout, settings)
 
 

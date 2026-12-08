@@ -33,12 +33,12 @@ class Library:
         settings = SettingsStore(database)
         tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
-        self.images = MediaService(database, tags, self.storage)
+        self.media = MediaService(database, tags, self.storage)
         self.importer = ImporterService(
-            self.images, tags, self.storage, PreviewsService(tmp_path / "t", VideoProbe()), settings, VideoProbe()
+            self.media, tags, self.storage, PreviewsService(tmp_path / "t", VideoProbe()), settings, VideoProbe()
         )
         self.jobs = JobsService(database)
-        self.meta_tagging = MetaTagging(self.jobs, self.images, self.storage, self.importer)
+        self.meta_tagging = MetaTagging(self.jobs, self.media, self.storage, self.importer)
         self.jobs.register(JobKind.META_TAGS, self.meta_tagging.run)
         self.admin = AuthService(database).create_user("admin_user", PASSWORD, Role.ADMIN)
 
@@ -71,7 +71,7 @@ class Library:
             session.commit()
 
     def tags_of(self, image: MediaRecord) -> list[str]:
-        return [str(tag) for tag in self.images.get_media(image.id).tags]
+        return [str(tag) for tag in self.media.get_media(image.id).tags]
 
     def finished(self, job: JobInfo) -> JobInfo:
         return wait_for_job(self.jobs, job.id)
@@ -114,7 +114,7 @@ def test_a_video_gets_the_meta_tags_of_a_video(library: Library, worker: None) -
 
 def test_nothing_to_do_when_every_item_has_them(library: Library) -> None:
     image = library.add_older_media("red")
-    library.images.set_meta_tags(image.id, [TagName("meta", "gif")])
+    library.media.set_meta_tags(image.id, [TagName("meta", "gif")])
 
     assert library.meta_tagging.start_if_needed() is None
 
@@ -140,8 +140,8 @@ def test_an_unreadable_file_is_reported_and_the_rest_tagged(library: Library, wo
 
 def test_new_meta_tags_replace_the_old_ones_only(library: Library) -> None:
     image = library.add_older_media("red")
-    library.images.set_meta_tags(image.id, [TagName("meta", "gif"), TagName("meta", "low_res")])
+    library.media.set_meta_tags(image.id, [TagName("meta", "gif"), TagName("meta", "low_res")])
 
-    library.images.set_meta_tags(image.id, [TagName("meta", "gif"), TagName("meta", "animated")])
+    library.media.set_meta_tags(image.id, [TagName("meta", "gif"), TagName("meta", "animated")])
 
     assert library.tags_of(image) == ["general:summer", "meta:animated", "meta:gif"]

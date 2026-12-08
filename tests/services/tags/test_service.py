@@ -81,7 +81,7 @@ def test_namespace_in_the_path_template_cannot_be_deleted(database: Database) ->
 
 
 def test_namespace_with_tags_is_not_deleted_on_its_own(tags: TagsService, database: Database) -> None:
-    """The tag admin takes the tags first, so that images, restrictions and hidden filters follow."""
+    """The tag admin takes the tags first, so that media, restrictions and hidden filters follow."""
     tags.create_namespace("weather", single_value=False)
     add_tag(database, "weather", "sunny")
 

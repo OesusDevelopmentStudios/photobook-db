@@ -70,9 +70,9 @@ def tags_of(client: TestClient, setup: Setup, media_id: int) -> list[str]:
     ids=["everything", "searching for the restricted tag", "without hidden filters"],
 )
 def test_search_never_shows_restricted_media(client: TestClient, setup: Setup, params: dict[str, object]) -> None:
-    images, effective_query = found(client, setup.restricted_user, params)
+    media_ids, effective_query = found(client, setup.restricted_user, params)
 
-    assert setup.private_id not in images
+    assert setup.private_id not in media_ids
     assert effective_query == params.get("q", "")  # restricted_user has no hidden filters; restrictions are never shown
 
 

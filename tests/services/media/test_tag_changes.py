@@ -34,9 +34,9 @@ class Library:
         settings = SettingsStore(database)
         tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, settings, self.library_dir, tags.namespace_names)
-        self.images = MediaService(database, tags, self.storage)
+        self.media = MediaService(database, tags, self.storage)
         thumbnails = PreviewsService(tmp_path / "thumbnails", VideoProbe())
-        self.importer = ImporterService(self.images, tags, self.storage, thumbnails, settings, VideoProbe())
+        self.importer = ImporterService(self.media, tags, self.storage, thumbnails, settings, VideoProbe())
 
     def add_media(self, colour: str, tags: tuple[str, ...]) -> MediaRecord:
         """Taken in 2024, so its folder is <category>/<author>/2024."""
@@ -49,10 +49,10 @@ class Library:
         )
 
     def change_tags(self, media_id: int, add_tags: list[str], remove_tags: list[str]) -> MediaRecord:
-        return self.images.change_tags(media_id, add_tags, remove_tags, NO_RESTRICTIONS)
+        return self.media.change_tags(media_id, add_tags, remove_tags, NO_RESTRICTIONS)
 
     def change_tags_of_many(self, media_ids: list[int], add_tags: list[str], remove_tags: list[str]) -> int:
-        return self.images.change_tags_of_many(media_ids, add_tags, remove_tags, NO_RESTRICTIONS)
+        return self.media.change_tags_of_many(media_ids, add_tags, remove_tags, NO_RESTRICTIONS)
 
     def folder_of(self, record: MediaRecord) -> str:
         return str(Path(record.storage_path).parent)
@@ -110,12 +110,12 @@ def test_adds_and_removes_tags(library: Library) -> None:
 @pytest.mark.parametrize("change", [{"add_tags": ["meta:video"]}, {"remove_tags": ["meta:jpeg"]}])
 def test_meta_tags_are_neither_added_nor_removed(library: Library, change: dict[str, list[str]]) -> None:
     image = library.add_media("red", ("summer",))
-    before = [str(tag) for tag in library.images.get_media(image.id).tags]
+    before = [str(tag) for tag in library.media.get_media(image.id).tags]
 
     problem = raised_problem(lambda: library.change_tags(image.id, **({"add_tags": [], "remove_tags": []} | change)))
 
     assert (problem.status, problem.code) == (422, "tag_read_only")
-    assert [str(tag) for tag in library.images.get_media(image.id).tags] == before
+    assert [str(tag) for tag in library.media.get_media(image.id).tags] == before
 
 
 def test_removing_a_tag_the_item_lacks_changes_nothing(library: Library) -> None:
@@ -182,7 +182,7 @@ def test_invalid_tag_changes_nothing(library: Library) -> None:
     problem = raised_problem(lambda: library.change_tags(image.id, add_tags=["ok", "a|b"], remove_tags=[]))
 
     assert (problem.status, problem.code) == (422, "invalid_tag")
-    assert library.images.get_media(image.id) == image
+    assert library.media.get_media(image.id) == image
 
 
 def test_unknown_item_is_not_found(library: Library) -> None:
@@ -215,7 +215,7 @@ def test_changes_many_items_and_moves_their_files(library: Library) -> None:
     )
 
     assert updated == 3
-    for record in library.images.get_media_list([image.id for image in images]):
+    for record in library.media.get_media_list([image.id for image in images]):
         assert tag_texts(record) == ["album:trip", "author:sample_artist", "category:photo"]
         assert library.folder_of(record) == "photo/sample_artist/2024"
         assert library.file_exists(record)
@@ -229,7 +229,7 @@ def test_unknown_id_changes_none_of_the_items(library: Library) -> None:
     )
 
     assert (problem.status, problem.detail) == (404, "One of the photos or videos does not exist.")
-    assert library.images.get_media(image.id) == image
+    assert library.media.get_media(image.id) == image
 
 
 def test_repeated_ids_count_once(library: Library) -> None:
@@ -244,8 +244,8 @@ def test_items_that_already_have_the_tag_are_not_touched(library: Library) -> No
 
     library.change_tags_of_many([tagged.id, untagged.id], add_tags=["summer"], remove_tags=[])
 
-    assert library.images.get_media(tagged.id).updated_at == tagged.updated_at
-    assert tag_texts(library.images.get_media(untagged.id)) == ["general:summer"]
+    assert library.media.get_media(tagged.id).updated_at == tagged.updated_at
+    assert tag_texts(library.media.get_media(untagged.id)) == ["general:summer"]
 
 
 LONG_AGO = datetime(2025, 1, 1, 12, 0)
@@ -278,7 +278,7 @@ def test_a_rename_keeps_the_time_and_a_merge_keeps_the_existing_one(library: Lib
     library.backdate(merged.id, "album:trip", LONG_AGO)
     library.backdate(merged.id, "album:journey", LONG_AGO.replace(year=2026))
 
-    library.images.replace_tag(TagName("album", "trip"), TagName("album", "journey"))
+    library.media.replace_tag(TagName("album", "trip"), TagName("album", "journey"))
 
     assert library.added_at(renamed.id, "album:journey") == LONG_AGO
     assert library.added_at(merged.id, "album:journey") == LONG_AGO.replace(year=2026)

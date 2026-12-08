@@ -32,7 +32,7 @@ BEACH = NewMedia(
 
 
 @pytest.fixture
-def images(database: Database, tmp_path: Path) -> MediaService:
+def media(database: Database, tmp_path: Path) -> MediaService:
     tags = TagsService(database, lambda: storage.path_template_namespaces())
     storage = StorageService(database, SettingsStore(database), tmp_path / "library", tags.namespace_names)
     return MediaService(database, tags, storage)
@@ -42,10 +42,10 @@ def another_image(number: int) -> NewMedia:
     return replace(BEACH, sha256=f"{number:064x}", storage_path=f"photo/{number}.jpg")
 
 
-def test_creates_and_returns_an_item(images: MediaService) -> None:
-    created = images.create_media(BEACH, [TagName("general", "summer")])
+def test_creates_and_returns_an_item(media: MediaService) -> None:
+    created = media.create_media(BEACH, [TagName("general", "summer")])
 
-    fetched = images.get_media(created.id)
+    fetched = media.get_media(created.id)
     assert fetched == created
     assert (fetched.sha256, fetched.storage_path, fetched.width, fetched.taken_at_source) == (
         BEACH.sha256,
@@ -56,64 +56,64 @@ def test_creates_and_returns_an_item(images: MediaService) -> None:
     assert fetched.imported_at == fetched.updated_at
 
 
-def test_tags_are_sorted_by_namespace_then_name(images: MediaService) -> None:
+def test_tags_are_sorted_by_namespace_then_name(media: MediaService) -> None:
     tags = [TagName("general", "summer"), TagName("category", "photo"), TagName("general", "beach")]
 
-    created = images.create_media(BEACH, tags)
+    created = media.create_media(BEACH, tags)
 
     assert [str(tag) for tag in created.tags] == ["category:photo", "general:beach", "general:summer"]
 
 
-def test_reuses_existing_tags_and_ignores_repeats(images: MediaService, database: Database) -> None:
-    images.create_media(BEACH, [TagName("general", "summer"), TagName("general", "summer")])
-    images.create_media(another_image(2), [TagName("general", "summer")])
+def test_reuses_existing_tags_and_ignores_repeats(media: MediaService, database: Database) -> None:
+    media.create_media(BEACH, [TagName("general", "summer"), TagName("general", "summer")])
+    media.create_media(another_image(2), [TagName("general", "summer")])
 
     with database.session() as session:
         assert session.scalar(select(func.count()).select_from(Tag).where(Tag.name == "summer")) == 1
 
 
-def test_same_sha256_is_a_duplicate(images: MediaService) -> None:
-    first = images.create_media(BEACH, [])
+def test_same_sha256_is_a_duplicate(media: MediaService) -> None:
+    first = media.create_media(BEACH, [])
 
     with pytest.raises(Problem) as raised:
-        images.create_media(replace(BEACH, storage_path="elsewhere.jpg"), [TagName("general", "new_tag")])
+        media.create_media(replace(BEACH, storage_path="elsewhere.jpg"), [TagName("general", "new_tag")])
 
     assert (raised.value.status, raised.value.code) == (409, "duplicate_media")
     assert raised.value.extra == {"sha256": BEACH.sha256, "existing_media_id": first.id}
-    assert images.get_media(first.id).tags == []  # tags are not merged into the existing image
+    assert media.get_media(first.id).tags == []  # tags are not merged into the existing image
 
 
-def test_taken_storage_path_is_not_reported_as_duplicate(images: MediaService) -> None:
-    images.create_media(BEACH, [])
+def test_taken_storage_path_is_not_reported_as_duplicate(media: MediaService) -> None:
+    media.create_media(BEACH, [])
 
     with pytest.raises(IntegrityError):
-        images.create_media(replace(BEACH, sha256="f" * 64), [])
+        media.create_media(replace(BEACH, sha256="f" * 64), [])
 
 
-def test_finds_media_by_sha256(images: MediaService) -> None:
-    created = images.create_media(BEACH, [])
+def test_finds_media_by_sha256(media: MediaService) -> None:
+    created = media.create_media(BEACH, [])
 
-    assert images.find_id_by_sha256(BEACH.sha256) == created.id
-    assert images.find_id_by_sha256("0" * 64) is None
+    assert media.find_id_by_sha256(BEACH.sha256) == created.id
+    assert media.find_id_by_sha256("0" * 64) is None
 
 
-def test_unknown_item_is_not_found(images: MediaService) -> None:
+def test_unknown_item_is_not_found(media: MediaService) -> None:
     with pytest.raises(Problem) as raised:
-        images.get_media(999)
+        media.get_media(999)
 
     assert (raised.value.status, raised.value.code) == (404, "not_found")
 
 
-def test_item_stays_when_its_importer_is_deleted(images: MediaService, database: Database) -> None:
+def test_item_stays_when_its_importer_is_deleted(media: MediaService, database: Database) -> None:
     with database.session() as session:
         user = User(username="restricted_user", password_hash="x", role="user", created_at=datetime(2026, 1, 1))
         session.add(user)
         session.commit()
         user_id = user.id
-    created = images.create_media(replace(BEACH, imported_by_user_id=user_id), [])
+    created = media.create_media(replace(BEACH, imported_by_user_id=user_id), [])
 
     with database.session() as session:
         session.execute(delete(User).where(User.id == user_id))
         session.commit()
 
-    assert images.get_media(created.id).imported_by_user_id is None
+    assert media.get_media(created.id).imported_by_user_id is None

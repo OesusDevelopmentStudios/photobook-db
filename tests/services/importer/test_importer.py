@@ -43,9 +43,9 @@ class Library:
         self.storage = StorageService(database, self.settings, self.library_dir, self.tags.namespace_names)
         self.video_probe = VideoProbe()
         self.previews = PreviewsService(self.previews_dir, self.video_probe)
-        self.images = MediaService(database, self.tags, self.storage)
+        self.media = MediaService(database, self.tags, self.storage)
         self.importer = ImporterService(
-            self.images,
+            self.media,
             self.tags,
             self.storage,
             self.previews,
@@ -191,7 +191,7 @@ def test_refuses_a_duplicate_and_keeps_the_existing_item(library: Library) -> No
     assert not again.exists()
     assert library.library_files() == [first.storage_path]
     assert library.previews.thumbnail_path(first.sha256, 256).exists()
-    assert user_tags(library.images.get_media(first.id).tags) == []
+    assert user_tags(library.media.get_media(first.id).tags) == []
 
 
 def test_refuses_an_invalid_tag(library: Library) -> None:
@@ -228,7 +228,7 @@ def test_removes_the_stored_file_when_recording_fails(library: Library, monkeypa
     def database_fails(*_arguments: object) -> None:
         raise RuntimeError("database is gone")
 
-    monkeypatch.setattr(library.images, "create_media", database_fails)
+    monkeypatch.setattr(library.media, "create_media", database_fails)
 
     with pytest.raises(RuntimeError):
         library.import_media(library.incoming_image(), UploadMetadata("a.jpg"), user_id=None)

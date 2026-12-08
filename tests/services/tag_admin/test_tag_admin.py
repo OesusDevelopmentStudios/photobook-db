@@ -31,15 +31,15 @@ class Library:
         settings = SettingsStore(database)
         self.tags = TagsService(database, lambda: self.storage.path_template_namespaces())
         self.storage = StorageService(database, settings, self.library_dir, self.tags.namespace_names)
-        self.images = MediaService(database, self.tags, self.storage)
+        self.media = MediaService(database, self.tags, self.storage)
         thumbnails = PreviewsService(tmp_path / "thumbnails", VideoProbe())
-        self.importer = ImporterService(self.images, self.tags, self.storage, thumbnails, settings, VideoProbe())
+        self.importer = ImporterService(self.media, self.tags, self.storage, thumbnails, settings, VideoProbe())
         self.access = AccessService(database, self.tags.namespace_names)
         self.preferences = PreferencesService(database, self.tags.namespace_names)
         self.jobs = JobsService(database)
-        relayout = Relayout(self.jobs, self.images)
+        relayout = Relayout(self.jobs, self.media)
         self.jobs.register(JobKind.RELAYOUT, relayout.run)
-        self.tag_admin = TagAdmin(self.tags, self.images, self.access, self.preferences, self.storage, relayout)
+        self.tag_admin = TagAdmin(self.tags, self.media, self.access, self.preferences, self.storage, relayout)
         auth = AuthService(database)
         self.admin = auth.create_user("admin_user", PASSWORD, Role.ADMIN)
         self.restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
@@ -59,10 +59,10 @@ class Library:
         return self.tag_admin.delete_tag(TagName(*tag.split(":")), self.admin.id)
 
     def tags_of(self, image: MediaRecord) -> list[str]:
-        return user_tags(self.images.get_media(image.id).tags)
+        return user_tags(self.media.get_media(image.id).tags)
 
     def folder_of(self, image: MediaRecord) -> str:
-        return str(PurePosixPath(self.images.get_media(image.id).storage_path).parent)
+        return str(PurePosixPath(self.media.get_media(image.id).storage_path).parent)
 
     def exists(self, tag: str) -> bool:
         return self.tags.tag_exists(TagName(*tag.split(":")))
@@ -107,7 +107,7 @@ def test_renaming_a_folder_tag_moves_the_files(library: Library) -> None:
 
     assert library.wait_for(job).result == {"moved": 1, "unchanged": 0, "failed": []}
     assert library.folder_of(image) == "photo/anon_two/2024"
-    assert (library.library_dir / library.images.get_media(image.id).storage_path).is_file()
+    assert (library.library_dir / library.media.get_media(image.id).storage_path).is_file()
 
 
 def test_new_tag_in_a_single_value_namespace_replaces_the_current_one(library: Library) -> None:
@@ -122,7 +122,7 @@ def test_new_tag_in_a_single_value_namespace_replaces_the_current_one(library: L
 
 def test_tag_without_media_is_renamed_too(library: Library) -> None:
     image = library.add_media("red", ("sunset",))
-    library.images.change_tags(image.id, add_tags=[], remove_tags=["sunset"], restrictions=Restrictions([]))
+    library.media.change_tags(image.id, add_tags=[], remove_tags=["sunset"], restrictions=Restrictions([]))
 
     assert library.rename("general:sunset", "dusk") == (TagName("general", "dusk"), None)
     assert library.exists("general:dusk") and not library.exists("general:sunset")
@@ -167,12 +167,12 @@ def test_invalid_new_tag_changes_nothing(library: Library) -> None:
 )
 def test_the_servers_own_tags_are_not_changed(library: Library, change: Callable[[Library], object]) -> None:
     image = library.add_media("red", ("sunset",))
-    before = [str(tag) for tag in library.images.get_media(image.id).tags]
+    before = [str(tag) for tag in library.media.get_media(image.id).tags]
 
     problem = raised_problem(lambda: change(library))
 
     assert (problem.status, problem.code) == (422, "namespace_read_only")
-    assert [str(tag) for tag in library.images.get_media(image.id).tags] == before
+    assert [str(tag) for tag in library.media.get_media(image.id).tags] == before
 
 
 def test_deletes_a_tag_from_every_item(library: Library) -> None:
@@ -201,7 +201,7 @@ def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> No
     assert library.access.restricted_tags(library.restricted_user.id) == ["character:*", "rating:secret"]
     assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:secret|rating:public", "beach"]
     restricted_user_restrictions = library.access.restrictions_for(library.restricted_user)
-    assert not library.images.is_visible(image.id, restricted_user_restrictions)
+    assert not library.media.is_visible(image.id, restricted_user_restrictions)
 
 
 def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -> None:
@@ -238,7 +238,7 @@ def test_restrictions_and_hidden_filters_lose_a_deleted_tag(library: Library) ->
 
     assert library.access.restricted_tags(library.restricted_user.id) == ["character:*"]
     assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:public"]
-    assert library.images.is_visible(image.id, library.access.restrictions_for(library.restricted_user))
+    assert library.media.is_visible(image.id, library.access.restrictions_for(library.restricted_user))
 
 
 def test_deleting_an_excepted_tag_keeps_the_hidden_filter(library: Library) -> None:
