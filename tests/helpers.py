@@ -12,7 +12,9 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from PIL import Image
+from sqlalchemy import update
 
+from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.jobs import JobInfo, JobsService, JobStatus
 from photobook_db.utils.problems import Problem
 
@@ -48,10 +50,12 @@ def upload(
     metadata: dict[str, object] | str | None = None,
     file_name: str = "beach.jpg",
     content_type: str = "image/jpeg",
+    tags: Iterable[str] = (),
 ) -> Response:
-    """POST /api/v1/media as the app sends it. Without metadata it is called beach.jpg; a str is sent as it is, e.g.
-    broken JSON."""
-    metadata_text = metadata if isinstance(metadata, str) else json.dumps(metadata or {"original_filename": file_name})
+    """POST /api/v1/media as the app sends it. Without metadata it is called file_name and has those tags; a str is
+    sent as it is, e.g. broken JSON."""
+    default_metadata = {"original_filename": file_name, "tags": list(tags)}
+    metadata_text = metadata if isinstance(metadata, str) else json.dumps(metadata or default_metadata)
     files = {"file": (file_name, content, content_type)}
     return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata_text})
 
@@ -60,11 +64,17 @@ def upload_jpeg(
     client: TestClient, headers: dict[str, str], colour: str, tags: Iterable[str] = (), name: str | None = None
 ) -> int:
     """A small JPEG of that colour, stored with those tags, by default as <colour>.jpg; its id."""
-    name = name or f"{colour}.jpg"
-    metadata = {"original_filename": name, "tags": list(tags)}
-    response = upload(client, headers, jpeg_bytes(colour, (8, 8)), metadata, name)
+    response = upload(client, headers, jpeg_bytes(colour, (8, 8)), file_name=name or f"{colour}.jpg", tags=tags)
     assert response.status_code == 201, response.text
     return response.json()["id"]
+
+
+def make_video(client: TestClient, media_id: int) -> None:
+    """Turns a stored image into a video in the database, for routes only videos have."""
+    with client.app.state.database.session() as session:
+        video = {"media_kind": "video", "duration_ms": 2000}
+        session.execute(update(MediaModel).where(MediaModel.id == media_id).values(**video))
+        session.commit()
 
 
 def change_tags(

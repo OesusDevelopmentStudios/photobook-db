@@ -16,6 +16,11 @@ def log_in(
 ) -> dict[str, str]:
     """Creates the user and returns the Bearer headers of a new token."""
     client.app.state.auth.create_user(username, PASSWORD, role, may_delete_media=may_delete_media)
+    return token_headers(client, username)
+
+
+def token_headers(client: TestClient, username: str) -> dict[str, str]:
+    """The Bearer headers of a new token of a user that exists."""
     login = {"username": username, "password": PASSWORD, "device_name": "t"}
     return {"Authorization": f"Bearer {client.post('/api/v1/auth/tokens', json=login).json()['token']}"}
 

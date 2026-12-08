@@ -5,20 +5,17 @@
 an upload of its file brings it back. The admin uploads two photos, both in the album trip and tagged summer, and
 deletes one of them."""
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx2 import Response
-from sqlalchemy import update
 
-from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import Role
 
-from ...helpers import PASSWORD, jpeg_bytes
+from ...helpers import PASSWORD, jpeg_bytes, make_video, upload
+from .conftest import token_headers
 
 
 @dataclass
@@ -31,35 +28,17 @@ class Setup:
     deleted_bytes: bytes
 
 
-def upload(client: TestClient, headers: dict[str, str], content: bytes, tags: list[str]) -> Response:
-    metadata = json.dumps({"original_filename": "a.jpg", "tags": tags})
-    files = {"file": ("a.jpg", content)}
-    return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata})
-
-
-def log_in(client: TestClient, username: str, role: Role) -> tuple[dict[str, str], int]:
-    user = client.app.state.auth.create_user(username, PASSWORD, role)
-    login = {"username": username, "password": PASSWORD, "device_name": "t"}
-    return {"Authorization": f"Bearer {client.post('/api/v1/auth/tokens', json=login).json()['token']}"}, user.id
-
-
-def make_video(client: TestClient, media_id: int) -> None:
-    with client.app.state.database.session() as session:
-        session.execute(
-            update(MediaModel).where(MediaModel.id == media_id).values(media_kind="video", duration_ms=2000)
-        )
-        session.commit()
-
-
 @pytest.fixture
 def setup(client: TestClient) -> Setup:
-    admin, admin_id = log_in(client, "admin_user", Role.ADMIN)
-    user, user_id = log_in(client, "restricted_user", Role.USER)
+    admin_id = client.app.state.auth.create_user("admin_user", PASSWORD, Role.ADMIN).id
+    admin = token_headers(client, "admin_user")
+    user_id = client.app.state.auth.create_user("restricted_user", PASSWORD).id
+    user = token_headers(client, "restricted_user")
     deleted_bytes = jpeg_bytes("red", (8, 8))
     # The deleted one first: in the album, it would be the cover.
     deleted_tags = ["album:trip", "album:gone", "summer", "only_deleted"]
-    deleted_id = upload(client, admin, deleted_bytes, deleted_tags).json()["id"]
-    kept_id = upload(client, admin, jpeg_bytes("green", (8, 8)), ["album:trip", "summer"]).json()["id"]
+    deleted_id = upload(client, admin, deleted_bytes, tags=deleted_tags).json()["id"]
+    kept_id = upload(client, admin, jpeg_bytes("green", (8, 8)), tags=["album:trip", "summer"]).json()["id"]
     deleter = client.app.state.auth.update_user(admin_id, may_delete_media=True)
     client.app.state.media.delete_media([deleted_id], deleter, Restrictions([]))
     return Setup(admin, user, user_id, kept_id, deleted_id, deleted_bytes)
@@ -100,7 +79,7 @@ def check_search_leaves_it_out(client: TestClient, setup: Setup) -> None:
 
 def check_upload_brings_it_back(client: TestClient, setup: Setup) -> None:
     """Its file uploaded again: as if Undo had brought it back, with the upload's tags too."""
-    response = upload(client, setup.user, setup.deleted_bytes, ["beach"])
+    response = upload(client, setup.user, setup.deleted_bytes, tags=["beach"])
     assert (response.status_code, response.json()["id"]) == (201, setup.deleted_id)
     assert {"general:beach", "general:summer", "album:trip"} <= set(response.json()["tags"])
     assert client.get(f"/api/v1/media/{setup.deleted_id}", headers=setup.admin).status_code == 200
@@ -194,8 +173,9 @@ def test_every_media_route_is_checked(client: TestClient) -> None:
 
 
 def test_a_stream_url_from_before_stops_working(client: TestClient) -> None:
-    admin, admin_id = log_in(client, "admin_user", Role.ADMIN)
-    video_id = upload(client, admin, jpeg_bytes("blue", (8, 8)), []).json()["id"]
+    admin_id = client.app.state.auth.create_user("admin_user", PASSWORD, Role.ADMIN).id
+    admin = token_headers(client, "admin_user")
+    video_id = upload(client, admin, jpeg_bytes("blue", (8, 8)), tags=[]).json()["id"]
     make_video(client, video_id)
     url = client.post(f"/api/v1/media/{video_id}/stream", headers=admin).json()["url"]
     assert client.get(url).status_code == 200

@@ -4,21 +4,18 @@
 """What a user with restricted tags can see and do. An admin uploads a public and a private image; the user
 "restricted_user" is restricted from rating:private."""
 
-import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx2 import Response
-from sqlalchemy import update
 
 from photobook_db.config import Config
-from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.auth import Role
 
-from ...helpers import PASSWORD, change_tags, jpeg_bytes
+from ...helpers import PASSWORD, change_tags, jpeg_bytes, make_video, upload
+from .conftest import log_in, token_headers
 
 
 @dataclass
@@ -31,27 +28,15 @@ class Setup:
     private_bytes: bytes
 
 
-def upload(client: TestClient, headers: dict[str, str], content: bytes, tags: list[str]) -> Response:
-    metadata = json.dumps({"original_filename": "a.jpg", "tags": tags})
-    files = {"file": ("a.jpg", content)}
-    return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata})
-
-
-def log_in(client: TestClient, username: str, role: Role) -> tuple[dict[str, str], int]:
-    user = client.app.state.auth.create_user(username, PASSWORD, role)
-    login = {"username": username, "password": PASSWORD, "device_name": "t"}
-    token = client.post("/api/v1/auth/tokens", json=login).json()["token"]
-    return {"Authorization": f"Bearer {token}"}, user.id
-
-
 @pytest.fixture
 def setup(client: TestClient) -> Setup:
-    admin, _admin_id = log_in(client, "admin_user", Role.ADMIN)
-    restricted_user, restricted_user_id = log_in(client, "restricted_user", Role.USER)
+    admin = log_in(client, "admin_user", Role.ADMIN)
+    restricted_user_id = client.app.state.auth.create_user("restricted_user", PASSWORD).id
     client.app.state.access.set_restricted_tags(restricted_user_id, ["rating:private"])
     private_bytes = jpeg_bytes("red", (8, 8))
-    safe_id = upload(client, admin, jpeg_bytes("green", (8, 8)), ["rating:public", "summer"]).json()["id"]
-    private_id = upload(client, admin, private_bytes, ["rating:private", "summer"]).json()["id"]
+    safe_id = upload(client, admin, jpeg_bytes("green", (8, 8)), tags=["rating:public", "summer"]).json()["id"]
+    private_id = upload(client, admin, private_bytes, tags=["rating:private", "summer"]).json()["id"]
+    restricted_user = token_headers(client, "restricted_user")
     return Setup(admin, restricted_user, restricted_user_id, safe_id, private_id, private_bytes)
 
 
@@ -103,7 +88,7 @@ def test_lifting_a_restriction_applies_at_once(client: TestClient, setup: Setup)
 
 
 def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setup, config: Config) -> None:
-    response = upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), ["rating:private"])
+    response = upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), tags=["rating:private"])
 
     assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
     assert response.json()["tag"] == "rating:private"
@@ -127,7 +112,7 @@ def test_an_album_cannot_get_a_restricted_name(client: TestClient, setup: Setup)
 
 
 def test_duplicate_of_a_restricted_item_does_not_say_which(client: TestClient, setup: Setup) -> None:
-    response = upload(client, setup.restricted_user, setup.private_bytes, ["summer"])
+    response = upload(client, setup.restricted_user, setup.private_bytes, tags=["summer"])
 
     assert response.status_code == 409
     assert "existing_media_id" not in response.json()
@@ -176,8 +161,8 @@ def check_search_excludes(client: TestClient, setup: Setup) -> None:
 
 
 def check_upload_refuses(client: TestClient, setup: Setup) -> None:
-    assert upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), ["rating:private"]).status_code == 422
-    duplicate = upload(client, setup.restricted_user, setup.private_bytes, [])
+    assert upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), tags=["rating:private"]).status_code == 422
+    duplicate = upload(client, setup.restricted_user, setup.private_bytes, tags=[])
     assert duplicate.status_code == 409 and "existing_media_id" not in duplicate.json()
 
 
@@ -238,12 +223,7 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
     """For a route only videos have: the private image is made a video first, so a 404 means it is hidden."""
 
     def check(client: TestClient, setup: Setup) -> None:
-        with client.app.state.database.session() as session:
-            session.execute(
-                update(MediaModel).where(MediaModel.id == setup.private_id).values(media_kind="video", duration_ms=2000)
-            )
-            session.commit()
-
+        make_video(client, setup.private_id)
         url = path.format(media_id=setup.private_id)
         assert client.request(method, url, headers=setup.admin).status_code != 404  # 200, or 503 without FFmpeg
         assert client.request(method, url, headers=setup.restricted_user).status_code == 404
