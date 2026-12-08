@@ -20,10 +20,12 @@ from photobook_db.services.server_management import (
     ServerManagement,
     UnitValues,
 )
+from photobook_db.services.updates import AvailableUpdate
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
 LIBRARY = "/home/kid/Pictures/photobook-library"
+RELEASES = "https://github.com/example/releases/tag/"
 
 
 def helper_status(**changes: Any) -> dict[str, Any]:
@@ -315,12 +317,40 @@ def test_estimates_how_long_a_move_takes(tmp_path: Path) -> None:
     assert management.move_estimate(RequestKind.DATA_DIR) == MOVE_RESTART_TIME + timedelta(seconds=0.02)
 
 
+def update_to(version: str, same_line: bool = True) -> AvailableUpdate:
+    return AvailableUpdate(version, same_line, RELEASES + version)
+
+
 def test_requests_an_update(shared: Path) -> None:
     write_status(shared, helper_status())
 
-    request_id = managing(shared).request_update("0.3.1")
+    request_id = managing(shared).request_update(update_to("0.3.1"))
 
     assert request_lines(shared) == [f"id={request_id}", "kind=update", "value=0.3.1"]
+
+
+def test_no_update_without_a_newer_release(shared: Path) -> None:
+    write_status(shared, helper_status())
+
+    with pytest.raises(Problem) as refused:
+        managing(shared).request_update(None)
+
+    assert (refused.value.status, refused.value.code) == (409, "no_update_available")
+    assert not (shared / "request").exists()
+
+
+def test_a_new_line_needs_a_confirmation(shared: Path) -> None:
+    write_status(shared, helper_status())
+
+    with pytest.raises(Problem) as refused:
+        managing(shared).request_update(update_to("0.4.0", same_line=False))
+
+    assert refused.value.extra["errors"] == [
+        {"field": "confirmation", "message": "Tick that the apps need their new version too"}
+    ]
+    assert not (shared / "request").exists()
+    request_id = managing(shared).request_update(update_to("0.4.0", same_line=False), new_line_confirmed=True)
+    assert request_lines(shared) == [f"id={request_id}", "kind=update", "value=0.4.0"]
 
 
 @pytest.mark.parametrize("version", ["v0.3.1", "0.3", "latest", "0.3.1;reboot", "0.3.1\nkind=port", ""])
@@ -328,7 +358,7 @@ def test_refuses_an_update_to_something_not_a_release(shared: Path, version: str
     write_status(shared, helper_status())
 
     with pytest.raises(Problem) as refused:
-        managing(shared).request_update(version)
+        managing(shared).request_update(update_to(version))
 
     assert refused.value.extra["errors"] == [{"field": "version", "message": "A release such as 0.3.1"}]
     assert not (shared / "request").exists()
@@ -338,6 +368,6 @@ def test_an_update_waits_like_any_change(shared: Path) -> None:
     write_status(shared, helper_status(state="working", outcome=None))
 
     with pytest.raises(Problem) as refused:
-        managing(shared).request_update("0.3.1")
+        managing(shared).request_update(update_to("0.3.1"))
 
     assert refused.value.code == "server_management_busy"

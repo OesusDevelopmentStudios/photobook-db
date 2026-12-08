@@ -20,7 +20,7 @@ from photobook_db.admin_web._theme import PLASMA_ACCENT_COLORS
 from photobook_db.services.importer import IMAGE_UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
 from photobook_db.services.server_management import ManagementState, RequestKind, ServerManagement
 from photobook_db.services.server_settings import ServerSettings, SettingsChanges
-from photobook_db.utils.problems import Problem, validation_error
+from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/settings")
 
@@ -140,20 +140,14 @@ def update_server(
     password: Annotated[str, Form()],
     new_line_confirmed: Annotated[bool, Form()] = False,  # unticked: not sent
 ) -> HTMLResponse:
-    """To the release the update check found, never to one a form names."""
     available = request.app.state.updates.available_update()
     try:
-        if available is None:
-            raise Problem(
-                409, "no_update_available", "No newer release", "The update check knows of no newer photobook-db."
-            )
-        if not available.same_line and not new_line_confirmed:
-            raise validation_error("confirmation", "Tick that the apps need their new version too")
         request.app.state.auth.confirm_password(session.user.id, password)
-        _server_management(request).request_update(available.version)
+        _server_management(request).request_update(available, new_line_confirmed)
     except Problem as problem:
         return _refused(request, session, "updates", _stored_form(request), problem)
 
+    assert available is not None  # request_update() refuses None
     sent = SentRequest(RequestKind.UPDATE, available.version, None, None)
     return _page(request, session, "updates", _stored_form(request), sent=sent)
 

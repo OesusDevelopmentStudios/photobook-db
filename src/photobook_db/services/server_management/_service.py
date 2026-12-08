@@ -12,6 +12,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from photobook_db.services.server_management._status import HelperStatus, read_status
+from photobook_db.services.updates import AvailableUpdate
 from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
 
@@ -121,15 +122,24 @@ class ServerManagement:
 
             return self._write(kind, folder)
 
-    def request_update(self, version: str) -> str:
-        """Updates the server to that release (as the update check names it, e.g. "0.3.1"); the request's id. Raises
-        like request_port."""
+    def request_update(self, update: AvailableUpdate | None, new_line_confirmed: bool = False) -> str:
+        """Updates the server to the release the update check found, never to one a form names; the request's id.
+        A new 0.x line needs new_line_confirmed, as the apps of this line cannot connect to it. Raises 409
+        no_update_available for None, 422 validation_error, or like request_port."""
+        if update is None:
+            raise Problem(
+                409, "no_update_available", "No newer release", "The update check knows of no newer photobook-db."
+            )
+
+        if not update.same_line and not new_line_confirmed:
+            raise validation_error("confirmation", "Tick that the apps need their new version too")
+
         with self._lock:
             self._ready()
-            if not _RELEASE_VERSION.fullmatch(version):
+            if not _RELEASE_VERSION.fullmatch(update.version):
                 raise validation_error("version", "A release such as 0.3.1")
 
-            return self._write(RequestKind.UPDATE, version)
+            return self._write(RequestKind.UPDATE, update.version)
 
     def move_estimate(self, kind: RequestKind) -> timedelta:
         """How long the server will be away while the library (with a database inside it) or the database moves."""
