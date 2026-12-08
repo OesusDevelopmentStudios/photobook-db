@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from photobook_db.services.auth import AuthService, Role
 
-from ...helpers import PASSWORD
+from ...helpers import PASSWORD, restrict
 
 
 def log_in(client: TestClient, username: str, device_name: str = "laptop") -> str:
@@ -171,7 +171,7 @@ def test_cannot_revoke_another_users_token(client: TestClient, auth: AuthService
 
 def test_me_never_names_the_restricted_tags(client: TestClient, auth: AuthService) -> None:
     restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
-    client.app.state.access.set_restricted_tags(restricted_user.id, ["rating:private"])
+    restrict(client.app.state, restricted_user.id, ["rating:private"])
 
     response = client.get("/api/v1/auth/me", headers=bearer(log_in(client, "restricted_user")))
 

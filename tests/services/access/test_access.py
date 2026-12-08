@@ -36,8 +36,12 @@ def access(database: Database) -> AccessService:
 
 
 @pytest.fixture
-def users(database: Database) -> dict[str, UserInfo]:
-    auth = AuthService(database)
+def auth(database: Database) -> AuthService:
+    return AuthService(database)
+
+
+@pytest.fixture
+def users(auth: AuthService) -> dict[str, UserInfo]:
     return {
         "restricted_user": auth.create_user("restricted_user", PASSWORD, Role.USER),
         "admin": auth.create_user("admin_user", PASSWORD, Role.ADMIN),
@@ -74,8 +78,8 @@ def library(database: Database) -> Database:
     return database
 
 
-def restrictions(access: AccessService, user: UserInfo, restricted: list[str]) -> Restrictions:
-    access.set_restricted_tags(user.id, restricted)
+def restrictions(access: AccessService, auth: AuthService, user: UserInfo, restricted: list[str]) -> Restrictions:
+    auth.update_user(user.id, restricted_tags=access.checked_restricted_tags(restricted))
     return access.restrictions_for(user)
 
 
@@ -89,47 +93,41 @@ def test_no_restrictions_until_set(access: AccessService, users: dict[str, UserI
     assert not access.restrictions_for(users["restricted_user"]).active
 
 
-def test_replaces_the_whole_list_sorted_and_without_repeats(access: AccessService, users: dict[str, UserInfo]) -> None:
-    access.set_restricted_tags(users["restricted_user"].id, ["rating:private", "character:*"])
-    stored = access.set_restricted_tags(
-        users["restricted_user"].id, [" rating:private ", "category:refs", "rating:private"]
-    )
+def test_checked_tags_are_sorted_and_without_repeats(access: AccessService) -> None:
+    checked = access.checked_restricted_tags([" rating:private ", "category:refs", "rating:private"])
 
-    assert stored == ["category:refs", "rating:private"]
-    assert access.restricted_tags(users["restricted_user"].id) == stored
+    assert checked == ["category:refs", "rating:private"]
 
 
-def test_tags_need_not_exist_yet(access: AccessService, users: dict[str, UserInfo]) -> None:
-    assert access.set_restricted_tags(users["restricted_user"].id, ["rating:secret"]) == ["rating:secret"]
+def test_tags_need_not_exist_yet(access: AccessService) -> None:
+    assert access.checked_restricted_tags(["rating:secret"]) == ["rating:secret"]
 
 
-def test_a_tag_is_kept_with_its_namespace(access: AccessService, users: dict[str, UserInfo]) -> None:
-    assert access.set_restricted_tags(users["restricted_user"].id, ["Beach", "author:an*"]) == [
-        "author:an*",
-        "general:beach",
-    ]
+def test_a_tag_is_kept_with_its_namespace(access: AccessService) -> None:
+    assert access.checked_restricted_tags(["Beach", "author:an*"]) == ["author:an*", "general:beach"]
 
 
 @pytest.mark.parametrize(
     "tag", ["two tags", "-rating:private", "rating:private|restricted", "rating:private,draft", "(a", "year:2024"]
 )
-def test_refuses_anything_but_a_tag_or_pattern(access: AccessService, users: dict[str, UserInfo], tag: str) -> None:
+def test_refuses_anything_but_a_tag_or_pattern(access: AccessService, tag: str) -> None:
     with pytest.raises(Problem) as raised:
-        access.set_restricted_tags(users["restricted_user"].id, ["rating:private", tag])
+        access.checked_restricted_tags(["rating:private", tag])
 
     assert raised.value.extra["errors"][0]["field"] == "body.restricted_tags.1"
-    assert access.restricted_tags(users["restricted_user"].id) == []
 
 
-def test_admins_are_never_restricted(access: AccessService, users: dict[str, UserInfo]) -> None:
-    access.set_restricted_tags(users["admin"].id, ["rating:private"])
+def test_admins_are_never_restricted(access: AccessService, auth: AuthService, users: dict[str, UserInfo]) -> None:
+    auth.update_user(users["admin"].id, restricted_tags=["rating:private"])
 
     assert access.restricted_tags(users["admin"].id) == ["rating:private"]  # kept, in case the role changes
     assert not access.restrictions_for(users["admin"]).active
 
 
-def test_restrictions_go_with_the_user(access: AccessService, users: dict[str, UserInfo], database: Database) -> None:
-    access.set_restricted_tags(users["restricted_user"].id, ["rating:private"])
+def test_restrictions_go_with_the_user(
+    access: AccessService, auth: AuthService, users: dict[str, UserInfo], database: Database
+) -> None:
+    auth.update_user(users["restricted_user"].id, restricted_tags=["rating:private"])
 
     with database.session() as session:
         session.execute(delete(User).where(User.id == users["restricted_user"].id))
@@ -148,9 +146,14 @@ def test_restrictions_go_with_the_user(access: AccessService, users: dict[str, U
     ],
 )
 def test_hides_media_with_any_restricted_tag(
-    access: AccessService, users: dict[str, UserInfo], library: Database, restricted: list[str], hidden: set[str]
+    access: AccessService,
+    auth: AuthService,
+    users: dict[str, UserInfo],
+    library: Database,
+    restricted: list[str],
+    hidden: set[str],
 ) -> None:
-    assert visible(library, restrictions(access, users["restricted_user"], restricted)) == set(LIBRARY) - hidden
+    assert visible(library, restrictions(access, auth, users["restricted_user"], restricted)) == set(LIBRARY) - hidden
 
 
 def test_unrestricted_user_sees_everything(
@@ -159,8 +162,10 @@ def test_unrestricted_user_sees_everything(
     assert visible(library, access.restrictions_for(users["restricted_user"])) == set(LIBRARY)
 
 
-def test_refuses_restricted_tags_as_invalid(access: AccessService, users: dict[str, UserInfo]) -> None:
-    user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:draft"])
+def test_refuses_restricted_tags_as_invalid(
+    access: AccessService, auth: AuthService, users: dict[str, UserInfo]
+) -> None:
+    user_restrictions = restrictions(access, auth, users["restricted_user"], ["rating:private", "general:draft"])
 
     with pytest.raises(Problem) as raised:
         user_restrictions.check_tags_allowed(tags("category:photo", "general:draft", "rating:private"))
@@ -169,8 +174,8 @@ def test_refuses_restricted_tags_as_invalid(access: AccessService, users: dict[s
     assert raised.value.extra == {"tag": "general:draft"}
 
 
-def test_allows_other_tags(access: AccessService, users: dict[str, UserInfo]) -> None:
-    user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "general:draft"])
+def test_allows_other_tags(access: AccessService, auth: AuthService, users: dict[str, UserInfo]) -> None:
+    user_restrictions = restrictions(access, auth, users["restricted_user"], ["rating:private", "general:draft"])
 
     user_restrictions.check_tags_allowed(tags("category:artwork", "general:photo"))
 
@@ -184,8 +189,8 @@ def test_allows_other_tags(access: AccessService, users: dict[str, UserInfo]) ->
     ],
 )
 def test_hides_restricted_tags_from_autocomplete(
-    access: AccessService, users: dict[str, UserInfo], tag: str, hidden: bool
+    access: AccessService, auth: AuthService, users: dict[str, UserInfo], tag: str, hidden: bool
 ) -> None:
-    user_restrictions = restrictions(access, users["restricted_user"], ["rating:private", "character:*"])
+    user_restrictions = restrictions(access, auth, users["restricted_user"], ["rating:private", "character:*"])
 
     assert user_restrictions.is_tag_hidden(tags(tag)[0]) is hidden

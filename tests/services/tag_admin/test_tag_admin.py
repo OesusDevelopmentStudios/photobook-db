@@ -17,7 +17,7 @@ from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagName
 
-from ...helpers import PASSWORD, raised_problem, user_tags, wait_for_job
+from ...helpers import PASSWORD, raised_problem, restrict, user_tags, wait_for_job
 from ..library_services import LibraryServices
 
 
@@ -29,9 +29,9 @@ class Library(LibraryServices):
         relayout = Relayout(self.jobs, self.media)
         self.jobs.register(JobKind.RELAYOUT, relayout.run)
         self.tag_admin = TagAdmin(self.tags, self.media, self.access, self.preferences, self.storage, relayout)
-        auth = AuthService(database)
-        self.admin = auth.create_user("admin_user", PASSWORD, Role.ADMIN)
-        self.restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
+        self.auth = AuthService(database)
+        self.admin = self.auth.create_user("admin_user", PASSWORD, Role.ADMIN)
+        self.restricted_user = self.auth.create_user("restricted_user", PASSWORD, Role.USER)
 
     def rename(self, old_tag: str, new_tag: str) -> tuple[TagName, JobInfo | None]:
         return self.tag_admin.rename_tag(TagName(*old_tag.split(":")), new_tag, self.admin.id)
@@ -173,7 +173,7 @@ def test_deleting_a_folder_tag_moves_the_files(library: Library) -> None:
 
 
 def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> None:
-    library.access.set_restricted_tags(library.restricted_user.id, ["rating:private", "character:*"])
+    restrict(library, library.restricted_user.id, ["rating:private", "character:*"])
     library.preferences.set_hidden_filters(library.restricted_user.id, ["rating:private|public", "beach"])
     image = library.add_media("red", ("rating:private",))
 
@@ -188,7 +188,7 @@ def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> No
 def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -> None:
     library.tags.create_namespace("weather", single_value=False)
     image = library.add_media("red", ("weather:sunny", "beach"))
-    library.access.set_restricted_tags(library.restricted_user.id, ["weather:*", "rating:private"])
+    restrict(library, library.restricted_user.id, ["weather:*", "rating:private"])
     # "weather:sunny|beach" would mean weather:beach too: a prefix at a term's start applies to all of it
     library.preferences.set_hidden_filters(library.restricted_user.id, ["weather:sunny|general:beach", "weather:*"])
 
@@ -202,7 +202,7 @@ def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -
 
 @pytest.mark.parametrize("name", ["album", "author"])  # built in; in the path template
 def test_namespaces_that_cannot_go_change_nothing(library: Library, name: str) -> None:
-    library.access.set_restricted_tags(library.restricted_user.id, [f"{name}:*"])
+    restrict(library, library.restricted_user.id, [f"{name}:*"])
 
     problem = raised_problem(lambda: library.tag_admin.delete_namespace(name))
 
@@ -211,7 +211,7 @@ def test_namespaces_that_cannot_go_change_nothing(library: Library, name: str) -
 
 
 def test_restrictions_and_hidden_filters_lose_a_deleted_tag(library: Library) -> None:
-    library.access.set_restricted_tags(library.restricted_user.id, ["rating:private", "character:*"])
+    restrict(library, library.restricted_user.id, ["rating:private", "character:*"])
     library.preferences.set_hidden_filters(library.restricted_user.id, ["rating:private|public"])
     image = library.add_media("red", ("rating:private",))
 
@@ -232,7 +232,7 @@ def test_deleting_an_excepted_tag_keeps_the_hidden_filter(library: Library) -> N
 
 
 def test_unknown_tag_leaves_the_lists_alone(library: Library) -> None:
-    library.access.set_restricted_tags(library.restricted_user.id, ["general:nobody_has_it"])
+    restrict(library, library.restricted_user.id, ["general:nobody_has_it"])
 
     raised_problem(lambda: library.delete("general:nobody_has_it"))
 

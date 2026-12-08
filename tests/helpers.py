@@ -7,6 +7,7 @@ import io
 import json
 import time
 from collections.abc import Callable, Iterable
+from typing import Protocol
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,8 @@ from PIL import Image
 from sqlalchemy import update
 
 from photobook_db.db.models import Media as MediaModel
+from photobook_db.services.access import AccessService
+from photobook_db.services.auth import AuthService
 from photobook_db.services.jobs import JobInfo, JobsService, JobStatus
 from photobook_db.utils.problems import Problem
 
@@ -35,6 +38,18 @@ def raised_problem(action: Callable[[], object]) -> Problem:
     with pytest.raises(Problem) as raised:
         action()
     return raised.value
+
+
+class UserServices(Protocol):
+    """The app's state, or a test's own set of services."""
+
+    auth: AuthService
+    access: AccessService
+
+
+def restrict(services: UserServices, user_id: int, tags: list[str]) -> None:
+    """Gives the user these restricted tags in place of any before, as the web admin saves them."""
+    services.auth.update_user(user_id, restricted_tags=services.access.checked_restricted_tags(tags))
 
 
 def jpeg_bytes(colour: str = "teal", size: tuple[int, int] = (40, 30)) -> bytes:

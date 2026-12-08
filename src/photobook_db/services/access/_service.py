@@ -64,8 +64,8 @@ class AccessService:
             return list(session.scalars(tags.order_by(UserRestriction.term)))
 
     def checked_restricted_tags(self, tags: list[str]) -> list[str]:
-        """As namespace:name, sorted, without repeats. Raises 422 validation_error; call it before changing
-        anything."""
+        """As namespace:name, sorted, without repeats, for AuthService to save; the tags need not exist yet. Raises 422
+        validation_error; call it before changing anything."""
         if len(tags) > MAX_TERMS:
             raise validation_error("body.restricted_tags", f"At most {MAX_TERMS} tags.")
 
@@ -73,16 +73,6 @@ class AccessService:
         return sorted({
             _checked_tag(tag, f"body.restricted_tags.{index}", namespace_names) for index, tag in enumerate(tags)
         })
-
-    def set_restricted_tags(self, user_id: int, tags: list[str]) -> list[str]:
-        """Replaces the whole list. The tags need not exist yet. Raises 422 validation_error."""
-        cleaned = self.checked_restricted_tags(tags)
-        with self._database.session() as session:
-            session.execute(delete(UserRestriction).where(UserRestriction.user_id == user_id))
-            session.add_all(UserRestriction(user_id=user_id, term=tag) for tag in cleaned)
-            session.commit()
-
-        return cleaned
 
     def rewrite_restricted_tags(self, rewrite: Callable[[str], str | None]) -> None:
         """After a tag rename or delete: every user's tags go through `rewrite`; None removes a tag."""

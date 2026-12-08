@@ -7,7 +7,7 @@ from httpx2 import Response
 
 from photobook_db.services.auth import AuthService, Role, UserInfo
 
-from ..helpers import PASSWORD, DiskFull
+from ..helpers import PASSWORD, DiskFull, restrict
 from .conftest import csrf_token_in
 
 NEW_PASSWORD = "a brand new password"
@@ -39,7 +39,7 @@ def logs_in_with_api(browser: TestClient, username: str, password: str) -> bool:
 
 
 def test_lists_users_with_their_restricted_tags(admin_browser: TestClient, restricted_user: UserInfo) -> None:
-    admin_browser.app.state.access.set_restricted_tags(restricted_user.id, ["rating:private"])
+    restrict(admin_browser.app.state, restricted_user.id, ["rating:private"])
 
     page = admin_browser.get("/admin/users").text
 
@@ -117,7 +117,7 @@ def test_new_user_that_cannot_be_created_shows_why(
 
 
 def test_shows_a_user(admin_browser: TestClient, restricted_user: UserInfo) -> None:
-    admin_browser.app.state.access.set_restricted_tags(restricted_user.id, ["rating:private", "character:*"])
+    restrict(admin_browser.app.state, restricted_user.id, ["rating:private", "character:*"])
 
     page = admin_browser.get(f"/admin/users/{restricted_user.id}").text
 
@@ -165,7 +165,7 @@ def test_gives_and_takes_the_delete_permission(
 
 
 def test_empty_restricted_tags_remove_them_all(admin_browser: TestClient, restricted_user: UserInfo) -> None:
-    admin_browser.app.state.access.set_restricted_tags(restricted_user.id, ["rating:private"])
+    restrict(admin_browser.app.state, restricted_user.id, ["rating:private"])
 
     post(admin_browser, f"/admin/users/{restricted_user.id}", username="restricted_user", restricted_tags="")
 

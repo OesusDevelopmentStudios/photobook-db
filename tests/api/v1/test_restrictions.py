@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from photobook_db.config import Config
 from photobook_db.services.auth import Role
 
-from ...helpers import PASSWORD, change_tags, jpeg_bytes, make_video, upload
+from ...helpers import PASSWORD, change_tags, jpeg_bytes, make_video, restrict, upload
 from .conftest import log_in, token_headers
 
 
@@ -32,7 +32,7 @@ class Setup:
 def setup(client: TestClient) -> Setup:
     admin = log_in(client, "admin_user", Role.ADMIN)
     restricted_user_id = client.app.state.auth.create_user("restricted_user", PASSWORD).id
-    client.app.state.access.set_restricted_tags(restricted_user_id, ["rating:private"])
+    restrict(client.app.state, restricted_user_id, ["rating:private"])
     private_bytes = jpeg_bytes("red", (8, 8))
     safe_id = upload(client, admin, jpeg_bytes("green", (8, 8)), tags=["rating:public", "summer"]).json()["id"]
     private_id = upload(client, admin, private_bytes, tags=["rating:private", "summer"]).json()["id"]
@@ -82,7 +82,7 @@ def test_restricted_tags_are_never_suggested(client: TestClient, setup: Setup) -
 
 
 def test_lifting_a_restriction_applies_at_once(client: TestClient, setup: Setup) -> None:
-    client.app.state.access.set_restricted_tags(setup.restricted_user_id, [])
+    restrict(client.app.state, setup.restricted_user_id, [])
 
     assert setup.private_id in found(client, setup.restricted_user, {"include_hidden": True})[0]
 
@@ -99,7 +99,7 @@ def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setu
 
 def test_an_album_cannot_get_a_restricted_name(client: TestClient, setup: Setup) -> None:
     """Even when an album has that name already: album_exists would tell that it exists."""
-    client.app.state.access.set_restricted_tags(setup.restricted_user_id, ["rating:private", "album:sweets"])
+    restrict(client.app.state, setup.restricted_user_id, ["rating:private", "album:sweets"])
     change_tags(client, setup.admin, setup.private_id, ["album:sweets"])
     change_tags(client, setup.admin, setup.safe_id, ["album:trip"])
 

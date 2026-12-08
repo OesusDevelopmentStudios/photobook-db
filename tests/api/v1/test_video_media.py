@@ -22,7 +22,7 @@ from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.utils.time import utc_now
 
-from ...helpers import upload_jpeg
+from ...helpers import restrict, upload_jpeg
 
 
 @pytest.fixture
@@ -187,7 +187,7 @@ def test_a_stream_url_ends_when_the_video_becomes_restricted(
     url = stream_url(client, user_headers, coast["video"])
     [user] = [user for user in client.app.state.auth.list_users() if user.username == "restricted_user"]
 
-    client.app.state.access.set_restricted_tags(user.id, ["general:coast"])
+    restrict(client.app.state, user.id, ["general:coast"])
 
     assert client.get(url).status_code == 404
 

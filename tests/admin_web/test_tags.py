@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from photobook_db.services.auth import Role
 from photobook_db.services.tags import TagName, TagsService
 
-from ..helpers import PASSWORD, jpeg_bytes
+from ..helpers import PASSWORD, jpeg_bytes, restrict
 from .conftest import post
 
 
@@ -118,7 +118,7 @@ def test_merging_into_a_path_tag_links_to_the_job_that_moves_the_files(
 
 def test_restricted_tags_follow_a_rename(admin_browser: TestClient, library: None) -> None:
     restricted_user = admin_browser.app.state.auth.create_user("restricted_user", PASSWORD, Role.USER)
-    admin_browser.app.state.access.set_restricted_tags(restricted_user.id, ["general:summer"])
+    restrict(admin_browser.app.state, restricted_user.id, ["general:summer"])
 
     post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="holiday")
 
