@@ -17,8 +17,37 @@ def test_a_form_value_fastapi_refuses_shows_the_error_page(admin_browser: TestCl
     assert "Max image upload mib: Input should be a valid integer" in response.text
 
 
-def test_an_unknown_address_shows_the_error_page(admin_browser: TestClient) -> None:
-    response = admin_browser.get("/admin/no-such-page")
+@pytest.mark.parametrize(
+    "path", ["/", "/login", "/admin/no-such-page", "/admin/settings/updates", "/admin/jobs/remove-finished"]
+)
+def test_an_address_without_a_page_leads_to_the_overview(admin_browser: TestClient, path: str) -> None:
+    response = admin_browser.get(path, follow_redirects=False)
+
+    assert (response.status_code, response.headers["location"]) == (303, "/admin")
+
+
+def test_logged_out_it_leads_to_the_login_page(admin_browser: TestClient) -> None:
+    admin_browser.cookies.clear()
+
+    response = admin_browser.get("/")
+
+    assert (response.status_code, str(response.url)) == (200, "http://testserver/admin/login?next=/admin")
+
+
+@pytest.mark.parametrize("path", ["/admin/static/no-such.css", "/api", "/api/v1/no-such-route"])
+def test_a_missing_file_or_an_api_address_stays_not_found(client: TestClient, path: str) -> None:
+    assert client.get(path, follow_redirects=False).status_code == 404
+
+
+def test_a_wrong_query_parameter_shows_the_error_page(admin_browser: TestClient) -> None:
+    response = admin_browser.get("/admin/recovery", params={"undone": "many"})
+
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("text/html")
+
+
+def test_a_form_sent_to_an_unknown_address_shows_the_error_page(admin_browser: TestClient) -> None:
+    response = post(admin_browser, "/admin/no-such-page")
 
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("text/html")

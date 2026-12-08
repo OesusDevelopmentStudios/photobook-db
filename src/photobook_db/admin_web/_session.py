@@ -59,8 +59,37 @@ def install_page_handlers(app: FastAPI) -> None:
     for error_class in (Problem, StarletteHTTPException, RequestValidationError, Exception):
         app.add_exception_handler(error_class, _as_page_under_admin(app.exception_handlers[error_class]))
 
+    for error_class in (StarletteHTTPException, RequestValidationError):
+        app.add_exception_handler(error_class, _overview_instead(app.exception_handlers[error_class]))
+
 
 ErrorHandler = Callable[[Request, Exception], Awaitable[Response]]
+
+
+def _overview_instead(handler: ErrorHandler) -> ErrorHandler:
+    """An address without a page leads to the overview, which sends a logged-out visitor to the login page first."""
+
+    async def no_such_page(request: Request, error: Exception) -> Response:
+        if _has_no_page(request, error):
+            return RedirectResponse("/admin", status_code=303)
+
+        return await handler(request, error)
+
+    return no_such_page
+
+
+def _has_no_page(request: Request, error: Exception) -> bool:
+    """No route has the address (404), e.g. the server's own address without /admin, only forms post to it (405), or
+    a part of it is not what the route takes, e.g. a job number. The API keeps its answers for the apps; a missing
+    static file stays a 404, and so does a form sent to an unknown address: a redirect would drop what it sent."""
+    path = request.url.path
+    if request.method not in ("GET", "HEAD") or path.startswith(("/api/", "/admin/static/")) or path == "/api":
+        return False
+
+    if isinstance(error, RequestValidationError):
+        return all(issue["loc"][0] == "path" for issue in error.errors())
+
+    return isinstance(error, StarletteHTTPException) and error.status_code in (404, 405)
 
 
 def _as_page_under_admin(api_handler: ErrorHandler) -> ErrorHandler:
