@@ -4,7 +4,7 @@
 import re
 
 from photobook_db.db.models import USERNAME_MAX_LENGTH
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import validation_error
 
 PASSWORD_MIN_LENGTH = 8  # NIST SP 800-63B minimum
 PASSWORD_MAX_LENGTH = 1024  # long passphrases are fine; only absurd inputs are refused
@@ -18,7 +18,7 @@ def normalized_username(username: str) -> str:
 
 def check_username(username: str) -> None:
     if not _USERNAME_PATTERN.fullmatch(username):
-        raise _invalid_field(
+        raise validation_error(
             "username",
             f"1 to {USERNAME_MAX_LENGTH} characters: letters a-z, digits, '.', '_' and '-'",
         )
@@ -26,14 +26,4 @@ def check_username(username: str) -> None:
 
 def check_password(password: str) -> None:
     if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
-        raise _invalid_field("password", f"{PASSWORD_MIN_LENGTH} to {PASSWORD_MAX_LENGTH} characters")
-
-
-def _invalid_field(field: str, message: str) -> Problem:
-    return Problem(
-        422,
-        "validation_error",
-        "Invalid request",
-        "The request body or parameters are invalid.",
-        errors=[{"field": field, "message": message}],
-    )
+        raise validation_error("password", f"{PASSWORD_MIN_LENGTH} to {PASSWORD_MAX_LENGTH} characters")

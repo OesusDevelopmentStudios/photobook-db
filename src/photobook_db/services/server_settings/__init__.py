@@ -9,7 +9,7 @@ from photobook_db.db import SettingsStore
 from photobook_db.services.importer import ImporterService, check_image_upload_limit, check_video_upload_limit
 from photobook_db.services.jobs import JobInfo, Relayout
 from photobook_db.services.storage import StorageService
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import validation_error
 
 WEB_ACCENT_COLOR_SETTING = "web_accent_color"
 _DEFAULT_WEB_ACCENT_COLOR = "#3daee9"  # the Plasma default, so the pages match a stock KDE desktop
@@ -99,13 +99,7 @@ def _checked_web_accent_color(text: str) -> str:
     """"#3DAEE9" → "#3daee9". Raises 422 validation_error."""
     color = text.strip().lower()
     if not _COLOR_PATTERN.fullmatch(color):
-        raise Problem(
-            422,
-            "validation_error",
-            "Invalid request",
-            "The request body or parameters are invalid.",
-            errors=[{"field": "web_accent_color", "message": "A colour as #rrggbb, e.g. #3daee9"}],
-        )
+        raise validation_error("web_accent_color", "A colour as #rrggbb, e.g. #3daee9")
 
     return color
 

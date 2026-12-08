@@ -12,7 +12,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from photobook_db.services.server_management._status import HelperStatus, read_status
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
 
 NEEDED_HELPER_VERSION = 1  # the first with port and folder requests
@@ -90,10 +90,10 @@ class ServerManagement:
         with self._lock:
             state = self._ready()
             if port not in PORT_RANGE:
-                raise _invalid("port", f"A port from {PORT_RANGE.start} to {PORT_RANGE.stop - 1}")
+                raise validation_error("port", f"A port from {PORT_RANGE.start} to {PORT_RANGE.stop - 1}")
             unit = state.status.unit if state.status else None
             if unit is not None and port == unit.port:
-                raise _invalid("port", f"The server uses port {port} already")
+                raise validation_error("port", f"The server uses port {port} already")
 
             return self._write(RequestKind.PORT, str(port))
 
@@ -106,16 +106,18 @@ class ServerManagement:
             if len(folder) > 1:
                 folder = folder.rstrip("/")
             if not folder.startswith("/"):
-                raise _invalid("folder", "A full path from /, e.g. /home/you/Pictures/photobook-library")
+                raise validation_error("folder", "A full path from /, e.g. /home/you/Pictures/photobook-library")
             if _FORBIDDEN_IN_FOLDERS.search(folder):
-                raise _invalid("folder", "A folder for the server cannot contain spaces, quotes or any of : % \\ $ `")
+                raise validation_error(
+                    "folder", "A folder for the server cannot contain spaces, quotes or any of : % \\ $ `"
+                )
 
             unit = state.status.unit if state.status else None
             current = None if unit is None else unit.library_dir if kind == RequestKind.LIBRARY_DIR else unit.data_dir
             if kind == RequestKind.DATA_DIR and current is not None and not current.startswith("/"):
-                raise _invalid("folder", f"The database is in the Podman volume {current}; move it by hand")
+                raise validation_error("folder", f"The database is in the Podman volume {current}; move it by hand")
             if folder == current:
-                raise _invalid("folder", "It is there already")
+                raise validation_error("folder", "It is there already")
 
             return self._write(kind, folder)
 
@@ -125,7 +127,7 @@ class ServerManagement:
         with self._lock:
             self._ready()
             if not _RELEASE_VERSION.fullmatch(version):
-                raise _invalid("version", "A release such as 0.3.1")
+                raise validation_error("version", "A release such as 0.3.1")
 
             return self._write(RequestKind.UPDATE, version)
 
@@ -191,13 +193,3 @@ class ServerManagement:
             written_at=written_at,
             timed_out=self._now() - written_at > REQUEST_TIMEOUT,
         )
-
-
-def _invalid(field: str, message: str) -> Problem:
-    return Problem(
-        422,
-        "validation_error",
-        "Invalid request",
-        "The request body or parameters are invalid.",
-        errors=[{"field": field, "message": message}],
-    )

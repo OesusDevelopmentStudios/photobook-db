@@ -5,6 +5,7 @@
 
 import logging
 import uuid
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -82,6 +83,25 @@ class Problem(Exception):
         self.extra = extra
 
 
+def validation_error(field: str, message: str) -> Problem:
+    """422 validation_error for one field, in the form FastAPI answers a request that does not fit its model."""
+    return _validation_problem([{"field": field, "message": message}])
+
+
+def validation_errors(issues: Iterable[Mapping[str, Any]], *location: str) -> Problem:
+    """From pydantic's errors(); `location` goes before each issue's own."""
+    return _validation_problem([
+        {"field": ".".join([*location, *(str(part) for part in issue["loc"])]), "message": issue["msg"]}
+        for issue in issues
+    ])
+
+
+def _validation_problem(errors: list[dict[str, str]]) -> Problem:
+    return Problem(
+        422, "validation_error", "Invalid request", "The request body or parameters are invalid.", errors=errors
+    )
+
+
 def install_problem_handlers(app: FastAPI) -> None:
     app.add_exception_handler(Problem, _handle_problem)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
@@ -133,14 +153,7 @@ async def _handle_http_exception(_request: Request, error: StarletteHTTPExceptio
 
 
 async def _handle_validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
-    errors = [
-        {"field": ".".join(str(part) for part in validation_error["loc"]), "message": validation_error["msg"]}
-        for validation_error in error.errors()
-    ]
-    return problem_response(
-        Problem(422, "validation_error", "Invalid request", "The request body or parameters are invalid.",
-                errors=errors)
-    )
+    return problem_response(validation_errors(error.errors()))
 
 
 # The client gets an id to report, and the full trace goes to the log under that id.

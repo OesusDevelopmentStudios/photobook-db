@@ -20,7 +20,7 @@ from photobook_db.admin_web._theme import PLASMA_ACCENT_COLORS
 from photobook_db.services.importer import IMAGE_UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
 from photobook_db.services.server_management import ManagementState, RequestKind, ServerManagement
 from photobook_db.services.server_settings import ServerSettings, SettingsChanges
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import Problem, validation_error
 
 router = APIRouter(prefix="/settings")
 
@@ -148,13 +148,7 @@ def update_server(
                 409, "no_update_available", "No newer release", "The update check knows of no newer photobook-db."
             )
         if not available.same_line and not new_line_confirmed:
-            raise Problem(
-                422,
-                "validation_error",
-                "Invalid request",
-                "The request body or parameters are invalid.",
-                errors=[{"field": "confirmation", "message": "Tick that the apps need their new version too"}],
-            )
+            raise validation_error("confirmation", "Tick that the apps need their new version too")
         request.app.state.auth.confirm_password(session.user.id, password)
         _server_management(request).request_update(available.version)
     except Problem as problem:

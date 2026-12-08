@@ -12,7 +12,7 @@ from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
 from photobook_db.services.importer import UploadProgress, file_too_large
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import validation_error
 
 FILE_PART = "file"
 METADATA_PART = "metadata"
@@ -56,7 +56,7 @@ async def receive_upload(request: Request, target: Path, max_file_bytes: int, pr
         _close_file(state)
         target.unlink(missing_ok=True)
         if isinstance(error, MultipartParseError):
-            raise _invalid("body", "Not a valid multipart/form-data body.") from error
+            raise validation_error("body", "Not a valid multipart/form-data body.") from error
 
         raise
 
@@ -67,7 +67,7 @@ async def receive_upload(request: Request, target: Path, max_file_bytes: int, pr
 def _boundary(request: Request) -> bytes:
     content_type, options = parse_options_header(request.headers.get("content-type"))
     if content_type != b"multipart/form-data" or b"boundary" not in options:
-        raise _invalid("body", "Send multipart/form-data with the parts 'file' and 'metadata'.")
+        raise validation_error("body", "Send multipart/form-data with the parts 'file' and 'metadata'.")
 
     return options[b"boundary"]
 
@@ -99,7 +99,7 @@ def _callbacks(state: _UploadState) -> dict[str, object]:
         _disposition, options = parse_options_header(state.content_disposition)
         part_name = options.get(b"name", b"").decode("utf-8", errors="replace")
         if part_name in state.seen_parts:
-            raise _invalid(part_name, "This part was sent twice.")
+            raise validation_error(part_name, "This part was sent twice.")
 
         state.seen_parts.add(part_name)
         state.current_part = part_name
@@ -120,7 +120,7 @@ def _callbacks(state: _UploadState) -> dict[str, object]:
         elif state.current_part == METADATA_PART:
             state.metadata += data[start:end]
             if len(state.metadata) > METADATA_MAX_BYTES:
-                raise _invalid(METADATA_PART, f"At most {METADATA_MAX_BYTES} bytes.")
+                raise validation_error(METADATA_PART, f"At most {METADATA_MAX_BYTES} bytes.")
 
     def on_part_end() -> None:
         if state.current_part == FILE_PART:
@@ -146,23 +146,13 @@ def _callbacks(state: _UploadState) -> dict[str, object]:
 def _check_complete(state: _UploadState) -> None:
     for part_name in (FILE_PART, METADATA_PART):
         if part_name not in state.seen_parts:
-            raise _invalid(part_name, "This part is missing.")
+            raise validation_error(part_name, "This part is missing.")
 
     if not state.ended:  # a file cut off is no file
-        raise _invalid("body", "The body ends before its closing boundary.")
+        raise validation_error("body", "The body ends before its closing boundary.")
 
 
 def _close_file(state: _UploadState) -> None:
     if state.file is not None:
         state.file.close()
         state.file = None
-
-
-def _invalid(field_name: str, message: str) -> Problem:
-    return Problem(
-        422,
-        "validation_error",
-        "Invalid request",
-        "The request body or parameters are invalid.",
-        errors=[{"field": field_name, "message": message}],
-    )

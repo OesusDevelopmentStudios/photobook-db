@@ -16,7 +16,7 @@ from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag,
 from photobook_db.services.access import Restrictions
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import ALBUM_NAMESPACE, META_NAMESPACE, TagName, TagsService, normalized_tag_name
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
 
 
@@ -349,10 +349,10 @@ class MediaService:
         id that is not in the album or that the user cannot see; 422 validation_error for an id given twice, or
         before_media_id among the moved ones."""
         if len(set(media_ids)) != len(media_ids):
-            raise _invalid("body.media_ids", "Each photo or video once")
+            raise validation_error("body.media_ids", "Each photo or video once")
 
         if before_media_id in media_ids:
-            raise _invalid("body.before_media_id", "Not one of the photos and videos that move")
+            raise validation_error("body.before_media_id", "Not one of the photos and videos that move")
 
         links = media_tag.c
         with self._database.session() as session:
@@ -771,13 +771,3 @@ def _positions_between(order: list[tuple[int, int]], index: int, count: int) -> 
         return None
 
     return [low + step * number for number in range(1, count + 1)]
-
-
-def _invalid(field: str, message: str) -> Problem:
-    return Problem(
-        422,
-        "validation_error",
-        "Invalid request",
-        "The request body or parameters are invalid.",
-        errors=[{"field": field, "message": message}],
-    )

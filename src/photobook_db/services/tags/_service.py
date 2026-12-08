@@ -19,7 +19,7 @@ from photobook_db.services.tags._names import (
     normalized_tag_name,
     split_tag,
 )
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
 
 
@@ -365,13 +365,7 @@ def _decode_cursor(cursor: str) -> TagCount:
 
         return TagCount(TagName(namespace, name), count)
     except (binascii.Error, ValueError, TypeError, KeyError, AttributeError, UnicodeDecodeError):
-        raise Problem(
-            422,
-            "validation_error",
-            "Invalid request",
-            "The request body or parameters are invalid.",
-            errors=[{"field": "query.cursor", "message": "Use next_cursor of the previous page."}],
-        ) from None
+        raise validation_error("query.cursor", "Use next_cursor of the previous page.") from None
 
 
 def _with_media(query: Select) -> Select:

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import PurePosixPath
 
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import validation_error
 
 DEFAULT_PATH_TEMPLATE = "{category}/{author}/{year}"
 DATE_PLACEHOLDERS = frozenset({"year", "month"})
@@ -75,7 +75,7 @@ def folder_name(text: str) -> str:
 
 def _parse_folder(folder_text: str, allowed_placeholders: set[str]) -> tuple[str | Placeholder, ...]:
     if folder_text in ("", ".", ".."):
-        raise _invalid_template(f"Folder names cannot be empty, '.' or '..': {folder_text!r}")
+        raise validation_error("path_template", f"Folder names cannot be empty, '.' or '..': {folder_text!r}")
 
     parts: list[str | Placeholder] = []
     position = 0
@@ -84,8 +84,8 @@ def _parse_folder(folder_text: str, allowed_placeholders: set[str]) -> tuple[str
         name = match.group(1)
         if name not in allowed_placeholders:
             allowed = [f"{{{placeholder}}}" for placeholder in sorted(allowed_placeholders - DATE_PLACEHOLDERS)]
-            raise _invalid_template(
-                f"Unknown placeholder {{{name}}}: use {', '.join(allowed + ['{year}'])} or {{month}}"
+            raise validation_error(
+                "path_template", f"Unknown placeholder {{{name}}}: use {', '.join(allowed + ['{year}'])} or {{month}}"
             )
 
         parts.append(Placeholder(name))
@@ -97,7 +97,9 @@ def _parse_folder(folder_text: str, allowed_placeholders: set[str]) -> tuple[str
 
 def _fixed_text(text: str) -> list[str]:
     if any(character in "{}\\" or unicodedata.category(character) == "Cc" for character in text):
-        raise _invalid_template(f"Fixed text cannot contain '{{', '}}', '\\' or control characters: {text!r}")
+        raise validation_error(
+            "path_template", f"Fixed text cannot contain '{{', '}}', '\\' or control characters: {text!r}"
+        )
 
     return [text] if text else []
 
@@ -137,13 +139,3 @@ def _file_stem(original_filename: str) -> str:
 def _cut_to_bytes(text: str, max_bytes: int) -> str:
     """At most max_bytes in UTF-8, cut between characters, never inside one."""
     return text.encode()[:max_bytes].decode(errors="ignore")
-
-
-def _invalid_template(message: str) -> Problem:
-    return Problem(
-        422,
-        "validation_error",
-        "Invalid request",
-        "The request body or parameters are invalid.",
-        errors=[{"field": "path_template", "message": message}],
-    )

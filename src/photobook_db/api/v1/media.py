@@ -34,7 +34,7 @@ from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
 from photobook_db.services.search import DEFAULT_LIMIT, MAX_LIMIT, MediaKind, Order, SearchRequest, Sort
 from photobook_db.services.storage import StorageService
-from photobook_db.utils.problems import Problem, problem_responses
+from photobook_db.utils.problems import Problem, problem_responses, validation_error, validation_errors
 from photobook_db.utils.time import as_utc
 
 router = APIRouter(prefix="/media", tags=["media"])
@@ -380,13 +380,7 @@ def get_media_thumbnail(
     rev: Revision = None,
 ) -> Response:
     if size not in THUMBNAIL_SIZES:  # query values arrive as text, so a Literal type would refuse every size
-        raise Problem(
-            422,
-            "validation_error",
-            "Invalid request",
-            "The request body or parameters are invalid.",
-            errors=[{"field": "query.size", "message": f"One of {list(THUMBNAIL_SIZES)}"}],
-        )
+        raise validation_error("query.size", f"One of {list(THUMBNAIL_SIZES)}")
 
     record = media_service.get_visible_media(media_id, restrictions)
     etag = f'"{record.sha256}-{record.revision}-{size}"'
@@ -489,16 +483,7 @@ def _parse_metadata(metadata_json: bytes) -> UploadMetadata:
     try:
         model = UploadMetadataModel.model_validate_json(metadata_json)
     except ValidationError as error:
-        raise Problem(
-            422,
-            "validation_error",
-            "Invalid request",
-            "The request body or parameters are invalid.",
-            errors=[
-                {"field": ".".join([METADATA_PART, *(str(part) for part in issue["loc"])]), "message": issue["msg"]}
-                for issue in error.errors()
-            ],
-        ) from None
+        raise validation_errors(error.errors(), METADATA_PART) from None
 
     return UploadMetadata(
         original_filename=model.original_filename,

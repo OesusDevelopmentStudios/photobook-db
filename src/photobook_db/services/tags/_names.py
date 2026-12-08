@@ -7,7 +7,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 
 from photobook_db.db.models import NAMESPACE_NAME_MAX_LENGTH, TAG_NAME_MAX_LENGTH
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import Problem, validation_error
 
 GENERAL_NAMESPACE = "general"  # the namespace of a tag written without one: "summer" is "general:summer"
 
@@ -58,12 +58,10 @@ def normalized_tag_name(name: str) -> str:
 def normalized_namespace_name(name: str) -> str:
     normalized = name.strip().lower()
     if not _NAMESPACE_NAME_PATTERN.fullmatch(normalized):
-        raise _invalid_namespace_name(
-            f"1 to {NAMESPACE_NAME_MAX_LENGTH} characters: letters a-z, digits and '_'"
-        )
+        raise validation_error("name", f"1 to {NAMESPACE_NAME_MAX_LENGTH} characters: letters a-z, digits and '_'")
 
     if normalized in RESERVED_NAMESPACE_NAMES:
-        raise _invalid_namespace_name(f"'{normalized}' is a search field: year, month and date are reserved")
+        raise validation_error("name", f"'{normalized}' is a search field: year, month and date are reserved")
 
     return normalized
 
@@ -92,13 +90,3 @@ def _tag_name_problem(name: str) -> str | None:
         return f"A tag name can have at most {TAG_NAME_MAX_LENGTH} characters."
 
     return None
-
-
-def _invalid_namespace_name(message: str) -> Problem:
-    return Problem(
-        422,
-        "validation_error",
-        "Invalid request",
-        "The request body or parameters are invalid.",
-        errors=[{"field": "name", "message": message}],
-    )

@@ -19,7 +19,7 @@ from photobook_db.services.search._conditions import matching_condition
 from photobook_db.services.search._hidden_filters import FilteredQuery, apply_hidden_filters
 from photobook_db.services.search._parser import parse_query
 from photobook_db.services.tags import ALBUM_NAMESPACE, normalized_tag_name
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import validation_error
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
@@ -196,13 +196,13 @@ def _in_album(statement: Select, links: Subquery | None) -> Select:
 def _sort_keys(sort: Sort, seed: int | None, links: Subquery | None) -> list[ColumnElement]:
     if sort == Sort.ALBUM:
         if links is None:
-            raise _invalid("query.sort", "sort=album needs an album: the order is the album's own.")
+            raise validation_error("query.sort", "sort=album needs an album: the order is the album's own.")
 
         return [links.c.position]
 
     if sort == Sort.RANDOM:
         if seed is None:
-            raise _invalid("query.seed", "Required for sort=random; the same seed gives the same order.")
+            raise validation_error("query.seed", "Required for sort=random; the same seed gives the same order.")
 
         return [func.shuffled_position(seed, Media.id)]  # registered on every database connection
 
@@ -241,14 +241,4 @@ def _decode_cursor(cursor: str, sort: Sort) -> tuple[list[object], int]:
 
         return [datetime.fromisoformat(value)], media_id
     except (binascii.Error, ValueError, TypeError, KeyError, UnicodeDecodeError):
-        raise _invalid("query.cursor", "Use next_cursor of the previous page, with the same sort.") from None
-
-
-def _invalid(field: str, message: str) -> Problem:
-    return Problem(
-        422,
-        "validation_error",
-        "Invalid request",
-        "The request body or parameters are invalid.",
-        errors=[{"field": field, "message": message}],
-    )
+        raise validation_error("query.cursor", "Use next_cursor of the previous page, with the same sort.") from None

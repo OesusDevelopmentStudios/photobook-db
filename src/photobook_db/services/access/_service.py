@@ -18,7 +18,7 @@ from photobook_db.services.search import (
     tag_matches,
 )
 from photobook_db.services.tags import TagName
-from photobook_db.utils.problems import Problem
+from photobook_db.utils.problems import Problem, validation_error
 
 
 class Restrictions:
@@ -67,7 +67,7 @@ class AccessService:
         """As namespace:name, sorted, without repeats. Raises 422 validation_error; call it before changing
         anything."""
         if len(tags) > MAX_TERMS:
-            raise _invalid("body.restricted_tags", f"At most {MAX_TERMS} tags.")
+            raise validation_error("body.restricted_tags", f"At most {MAX_TERMS} tags.")
 
         namespace_names = self._namespace_names()
         return sorted({
@@ -112,7 +112,8 @@ def _checked_tag(text: str, field: str, namespace_names: Collection[str]) -> str
     try:
         return term_text(_parsed(text.strip(), namespace_names))
     except (Problem, ValueError):
-        raise _invalid(field, "One tag, e.g. rating:private, or '*' at the end for many, e.g. character:*") from None
+        message = "One tag, e.g. rating:private, or '*' at the end for many, e.g. character:*"
+        raise validation_error(field, message) from None
 
 
 def _parsed(tag: str, namespace_names: Collection[str]) -> TagMatch:
@@ -125,13 +126,3 @@ def _parsed(tag: str, namespace_names: Collection[str]) -> TagMatch:
         raise ValueError(tag)
 
     return match
-
-
-def _invalid(field: str, message: str) -> Problem:
-    return Problem(
-        422,
-        "validation_error",
-        "Invalid request",
-        "The request body or parameters are invalid.",
-        errors=[{"field": field, "message": message}],
-    )
