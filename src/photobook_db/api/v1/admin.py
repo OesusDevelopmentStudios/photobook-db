@@ -47,9 +47,12 @@ class NewUser(BaseModel):
 def create_user(
     new_user: NewUser, _admin: CurrentAdmin, auth: AuthServiceDependency, access: AccessServiceDependency
 ) -> UserDetails:
-    restricted_tags = access.checked_restricted_tags(new_user.restricted_tags)  # before anything is created
-    user = auth.create_user(new_user.username, new_user.password, may_delete_media=new_user.may_delete_media)
-    access.set_restricted_tags(user.id, restricted_tags)
+    user = auth.create_user(
+        new_user.username,
+        new_user.password,
+        may_delete_media=new_user.may_delete_media,
+        restricted_tags=access.checked_restricted_tags(new_user.restricted_tags),
+    )
     return _user_details(user, access)
 
 

@@ -10,11 +10,16 @@ from pathlib import Path
 import pytest
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 from photobook_db.app import create_app
 from photobook_db.config import DEFAULT_HOST, DEFAULT_PORT, Config
 from photobook_db.db import DATABASE_FILE_NAME, Database, open_database
+from photobook_db.db.models import UserRestriction
 from photobook_db.services.auth import _passwords
+
+from .helpers import DiskFull
 
 
 @pytest.fixture(autouse=True)
@@ -59,3 +64,16 @@ def database(tmp_path: Path) -> Iterator[Database]:
 def client(config: Config) -> Iterator[TestClient]:
     with TestClient(create_app(config)) as started_client:  # starts the app, which opens the database
         yield started_client
+
+
+@pytest.fixture
+def failing_restriction_writes() -> Iterator[None]:
+    """Saving any restricted tag fails, as on a full disk."""
+
+    def fail(session: Session, *_arguments: object) -> None:
+        if any(isinstance(row, UserRestriction) for row in session.new):
+            raise DiskFull()
+
+    event.listen(Session, "before_flush", fail)
+    yield
+    event.remove(Session, "before_flush", fail)

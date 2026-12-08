@@ -7,7 +7,7 @@ from httpx2 import Response
 
 from photobook_db.services.auth import AuthService, Role, UserInfo
 
-from ..helpers import PASSWORD
+from ..helpers import PASSWORD, DiskFull
 from .conftest import csrf_token_in
 
 NEW_PASSWORD = "a brand new password"
@@ -204,6 +204,25 @@ def test_invalid_change_shows_why_and_changes_nothing(
     assert (auth.get_user(restricted_user.id).username, restricted_terms(admin_browser, restricted_user)) == (
         "restricted_user", []
     )
+
+
+@pytest.mark.usefixtures("failing_restriction_writes")
+def test_no_new_user_without_restricted_tags(admin_browser: TestClient, auth: AuthService) -> None:
+    with pytest.raises(DiskFull):
+        post(admin_browser, "/admin/users/new", username="restricted_user", password=PASSWORD,
+             password_repeated=PASSWORD, restricted_tags="rating:private")
+
+    assert [user.username for user in auth.list_users()] == ["admin_user"]
+
+
+@pytest.mark.usefixtures("failing_restriction_writes")
+def test_no_change_without_the_new_restricted_tags(
+    admin_browser: TestClient, auth: AuthService, restricted_user: UserInfo
+) -> None:
+    with pytest.raises(DiskFull):
+        post(admin_browser, f"/admin/users/{restricted_user.id}", username="username", restricted_tags="rating:private")
+
+    assert auth.get_user(restricted_user.id).username == "restricted_user"
 
 
 def test_admin_has_no_restricted_tags_and_cannot_be_removed(admin_browser: TestClient, admin_user: UserInfo) -> None:

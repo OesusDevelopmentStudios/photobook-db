@@ -56,9 +56,12 @@ def create_user(
     tags = _lines(restricted_tags)
     try:
         _check_passwords_match(password, password_repeated)
-        checked_tags = _access(request).checked_restricted_tags(tags)  # before the account is created
-        user = _auth(request).create_user(username, password, may_delete_media=may_delete_media)
-        _access(request).set_restricted_tags(user.id, checked_tags)
+        user = _auth(request).create_user(
+            username,
+            password,
+            may_delete_media=may_delete_media,
+            restricted_tags=_access(request).checked_restricted_tags(tags),
+        )
     except Problem as problem:
         form = UserForm(username, restricted_tags, may_delete_media)
         return _new_user_page(request, session, form, _message(problem, tags), problem.status)
@@ -89,7 +92,6 @@ def update_user(
     tags = _lines(restricted_tags)
     try:
         _check_passwords_match(password, password_repeated)
-        checked_tags = _access(request).checked_restricted_tags(tags) if restricted else []  # before anything changes
         # An empty password field keeps the password. A new one logs the user out everywhere, this browser too if
         # admins change their own.
         _auth(request).update_user(
@@ -97,9 +99,8 @@ def update_user(
             username=username,
             password=password or None,
             may_delete_media=may_delete_media if restricted else None,
+            restricted_tags=_access(request).checked_restricted_tags(tags) if restricted else None,
         )
-        if restricted:
-            _access(request).set_restricted_tags(user.id, checked_tags)
     except Problem as problem:
         form = UserForm(username, restricted_tags, may_delete_media)
         return _user_page(request, session, user, form, _message(problem, tags), problem.status)

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import ApiToken, User
+from photobook_db.db.models import ApiToken, User, UserRestriction
 from photobook_db.services.auth._login_attempts import LoginAttempts
 from photobook_db.services.auth._passwords import hash_password, needs_rehash, verify_password
 from photobook_db.services.auth._setup_code import generate_setup_code, setup_codes_match
@@ -91,8 +91,14 @@ class AuthService:
         return user
 
     def create_user(
-        self, username: str, password: str, role: Role = Role.USER, may_delete_media: bool = False
+        self,
+        username: str,
+        password: str,
+        role: Role = Role.USER,
+        may_delete_media: bool = False,
+        restricted_tags: Collection[str] = (),
     ) -> UserInfo:
+        """restricted_tags as AccessService.checked_restricted_tags() gives them; saved together with the account."""
         username = normalized_username(username)
         check_username(username)
         check_password(password)
@@ -110,10 +116,12 @@ class AuthService:
 
             session.add(user)
             try:
-                session.commit()
+                session.flush()  # gives the user an id
             except IntegrityError:
                 raise _username_taken(username) from None
 
+            _replace_restricted_tags(session, user.id, restricted_tags)
+            session.commit()
             return _user_info(user)
 
     def list_users(self) -> list[UserInfo]:
@@ -131,7 +139,9 @@ class AuthService:
         username: str | None = None,
         password: str | None = None,
         may_delete_media: bool | None = None,
+        restricted_tags: Collection[str] | None = None,
     ) -> UserInfo:
+        """None keeps a value. restricted_tags as AccessService.checked_restricted_tags() gives them."""
         if username is not None:
             username = normalized_username(username)
             check_username(username)
@@ -143,6 +153,10 @@ class AuthService:
             user = _existing_user(session, user_id)
             if username is not None:
                 user.username = username
+                try:
+                    session.flush()  # here, as any later query flushes it too
+                except IntegrityError:
+                    raise _username_taken(username) from None
 
             if password is not None:
                 user.password_hash = hash_password(password)
@@ -151,12 +165,10 @@ class AuthService:
             if may_delete_media is not None:
                 user.may_delete_media = may_delete_media
 
-            try:
-                session.commit()
-            except IntegrityError:
-                assert username is not None
-                raise _username_taken(username) from None
+            if restricted_tags is not None:
+                _replace_restricted_tags(session, user_id, restricted_tags)
 
+            session.commit()
             return _user_info(user)
 
     def delete_user(self, user_id: int) -> None:
@@ -305,6 +317,11 @@ def _existing_user(session: Session, user_id: int) -> User:
         raise Problem(404, "not_found", "User not found")
 
     return user
+
+
+def _replace_restricted_tags(session: Session, user_id: int, tags: Collection[str]) -> None:
+    session.execute(delete(UserRestriction).where(UserRestriction.user_id == user_id))
+    session.add_all(UserRestriction(user_id=user_id, term=tag) for tag in tags)
 
 
 def _user_info(user: User) -> UserInfo:

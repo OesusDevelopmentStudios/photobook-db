@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
 from photobook_db.services.auth import AuthService, Role
 
-from ...helpers import PASSWORD
+from ...helpers import PASSWORD, DiskFull
 from .conftest import log_in
 
 USERS = "/api/v1/admin/users"
@@ -70,6 +71,14 @@ def test_creates_a_user_with_restricted_tags(client: TestClient, admin_headers: 
 
     assert response.status_code == 201
     assert response.json()["restricted_tags"] == ["character:*", "rating:private"]
+
+
+@pytest.mark.usefixtures("failing_restriction_writes")
+def test_no_user_without_restricted_tags(client: TestClient, auth: AuthService, admin_headers: dict[str, str]) -> None:
+    with pytest.raises(DiskFull):
+        create(client, admin_headers, {"username": "restricted_user", "restricted_tags": ["rating:private"]})
+
+    assert [user.username for user in auth.list_users()] == ["admin_user"]
 
 
 def test_invalid_term_creates_no_user(client: TestClient, auth: AuthService, admin_headers: dict[str, str]) -> None:

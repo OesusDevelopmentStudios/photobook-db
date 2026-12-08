@@ -19,6 +19,10 @@ PASSWORD = "correct horse battery"
 NAMESPACES = frozenset({"category", "author", "character", "rating", "album", "general"})
 
 
+class DiskFull(Exception):
+    """A failure no service handles, as a full disk would cause."""
+
+
 def user_tags(tags: Iterable[object]) -> list[str]:
     """The tags as text, without the meta tags: the server adds those to every file it stores."""
     return [str(tag) for tag in tags if not str(tag).startswith("meta:")]

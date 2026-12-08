@@ -11,11 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from photobook_db.db import Database
-from photobook_db.db.models import ApiToken, User
+from photobook_db.db.models import ApiToken, User, UserRestriction
 from photobook_db.services.auth import AuthService, Role, _service
 from photobook_db.services.auth._login_attempts import ATTEMPT_WINDOW, MAX_FAILED_ATTEMPTS, LoginAttempts
 
-from ...helpers import PASSWORD, raised_problem
+from ...helpers import PASSWORD, DiskFull, raised_problem
 
 
 class TestClock:
@@ -41,6 +41,12 @@ def clock() -> TestClock:
 @pytest.fixture
 def auth(database: Database, clock: TestClock) -> AuthService:
     return AuthService(database, now=clock.now)
+
+
+def restricted_tags(database: Database, user_id: int) -> list[str]:
+    with database.session() as session:
+        tags = select(UserRestriction.term).where(UserRestriction.user_id == user_id)
+        return list(session.scalars(tags.order_by(UserRestriction.term)))
 
 
 def test_setup_is_required_until_an_admin_exists(auth: AuthService) -> None:
@@ -375,6 +381,46 @@ def test_renaming_refuses_taken_or_invalid_names(auth: AuthService, username: st
     restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
 
     assert raised_problem(lambda: auth.update_user(restricted_user.id, username=username)).code == code
+    assert auth.get_user(restricted_user.id).username == "restricted_user"
+
+
+def test_a_taken_name_with_a_new_password_changes_nothing(auth: AuthService) -> None:
+    auth.create_user("admin_user", PASSWORD, Role.ADMIN)
+    restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
+    token = auth.create_token("restricted_user", PASSWORD, "laptop")
+
+    problem = raised_problem(lambda: auth.update_user(restricted_user.id, username="admin_user", password="new one!"))
+
+    assert problem.code == "already_exists"
+    assert auth.authenticate(token.token).user.username == "restricted_user"
+
+
+def test_keeps_restricted_tags_with_the_account(auth: AuthService, database: Database) -> None:
+    restricted_user = auth.create_user("restricted_user", PASSWORD, restricted_tags=["rating:private"])
+    assert restricted_tags(database, restricted_user.id) == ["rating:private"]
+
+    auth.update_user(restricted_user.id, restricted_tags=["character:*", "rating:secret"])
+    assert restricted_tags(database, restricted_user.id) == ["character:*", "rating:secret"]
+
+    auth.update_user(restricted_user.id, username="username")
+    assert restricted_tags(database, restricted_user.id) == ["character:*", "rating:secret"]
+
+
+@pytest.mark.usefixtures("failing_restriction_writes")
+def test_no_account_without_its_restricted_tags(auth: AuthService) -> None:
+    with pytest.raises(DiskFull):
+        auth.create_user("restricted_user", PASSWORD, restricted_tags=["rating:private"])
+
+    assert auth.list_users() == []
+
+
+@pytest.mark.usefixtures("failing_restriction_writes")
+def test_no_change_without_the_new_restricted_tags(auth: AuthService) -> None:
+    restricted_user = auth.create_user("restricted_user", PASSWORD)
+
+    with pytest.raises(DiskFull):
+        auth.update_user(restricted_user.id, username="username", restricted_tags=["rating:private"])
+
     assert auth.get_user(restricted_user.id).username == "restricted_user"
 
 
