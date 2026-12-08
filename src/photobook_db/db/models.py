@@ -103,8 +103,8 @@ class Media(Base):
     imported_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"))
     # Counts changes to the file, e.g. a saved rotation; the sha256 stays the uploaded file's.
     revision: Mapped[int] = mapped_column(default=0, server_default="0")
-    # Only for videos; NULL for images.
     media_kind: Mapped[str] = mapped_column(default="image", server_default="image")
+    # Only for videos; NULL for images.
     duration_ms: Mapped[int | None]
     video_codec: Mapped[str | None]
     audio_codec: Mapped[str | None]  # NULL: no sound

@@ -29,7 +29,7 @@ class Sort(StrEnum):
     TAKEN_AT = "taken_at"
     IMPORTED_AT = "imported_at"
     RANDOM = "random"
-    ALBUM = "album"  # when the album tag was added, then by file name; only with an album
+    ALBUM = "album"  # the album's own order, as its media were added or moved; only with an album
 
 
 class MediaKind(StrEnum):
