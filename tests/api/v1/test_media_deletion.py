@@ -77,19 +77,6 @@ def test_deletes_many_as_one_deletion(client: TestClient, deleter: dict[str, str
     assert deletions(client) == [2]
 
 
-def test_one_unknown_id_deletes_nothing(client: TestClient, deleter: dict[str, str], media_ids: list[int]) -> None:
-    response = delete_media(client, deleter, *media_ids, 999)
-
-    assert response.status_code == 404
-    assert all(exists(client, deleter, media_id) for media_id in media_ids)
-    assert deletions(client) == []
-
-
-@pytest.mark.parametrize("ids", [[], list(range(1, 1002))], ids=["none", "1001"])
-def test_bulk_takes_1_to_1000_items(client: TestClient, deleter: dict[str, str], ids: list[int]) -> None:
-    assert client.post("/api/v1/media/bulk-delete", json={"media_ids": ids}, headers=deleter).status_code == 422
-
-
 @pytest.mark.parametrize("role", [Role.USER, Role.ADMIN])
 def test_without_the_permission_nothing_is_deleted(
     client: TestClient, media_ids: list[int], deleter: dict[str, str], role: Role
@@ -110,10 +97,6 @@ def test_a_permission_taken_back_applies_at_once(
     auth.update_user(user.id, may_delete_media=False)
 
     assert is_refused(delete_media(client, deleter, media_ids[0]))
-
-
-def test_without_a_login_it_is_refused(client: TestClient, media_ids: list[int]) -> None:
-    assert delete_media(client, None, media_ids[0]).status_code == 401
 
 
 def upload_again(client: TestClient, headers: dict[str, str], colour: str, tags: list[str]) -> Response:

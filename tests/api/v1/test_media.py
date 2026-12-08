@@ -181,9 +181,24 @@ def test_get_media_returns_the_same_object(client: TestClient, user_headers: dic
     assert response.json() == {key: value for key, value in uploaded.items() if key != "content"}
 
 
-def test_unknown_item_is_not_found(client: TestClient, user_headers: dict[str, str]) -> None:
-    for path in ("/api/v1/media/999", "/api/v1/media/999/file", "/api/v1/media/999/thumbnail"):
-        assert client.get(path, headers=user_headers).status_code == 404
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        ("GET", ""),
+        ("GET", "/file"),
+        ("GET", "/thumbnail"),
+        ("GET", "/tag-counts"),
+        ("GET", "/storyboard"),
+        ("GET", "/storyboard/sprite"),
+        ("POST", "/stream"),
+        ("POST", "/rotation"),
+    ],
+)
+def test_an_unknown_item_is_not_found(
+    client: TestClient, user_headers: dict[str, str], method: str, suffix: str
+) -> None:
+    body = {"degrees": 90} if suffix == "/rotation" else None
+    assert client.request(method, f"/api/v1/media/999{suffix}", json=body, headers=user_headers).status_code == 404
 
 
 def test_file_is_the_original(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
@@ -196,12 +211,13 @@ def test_file_is_the_original(client: TestClient, user_headers: dict[str, str], 
     assert response.headers["content-disposition"] == 'inline; filename="beach.jpg"'
 
 
-def test_file_unchanged_since_last_time_is_304(
-    client: TestClient, user_headers: dict[str, str], uploaded: dict
+@pytest.mark.parametrize(("suffix", "etag_end"), [("/file", "-0"), ("/thumbnail", "-0-256")])
+def test_unchanged_since_last_time_is_304(
+    client: TestClient, user_headers: dict[str, str], uploaded: dict, suffix: str, etag_end: str
 ) -> None:
-    response = client.get(
-        f"/api/v1/media/{uploaded['id']}/file", headers=user_headers | {"If-None-Match": f'"{uploaded["sha256"]}-0"'}
-    )
+    etag = f'"{uploaded["sha256"]}{etag_end}"'
+
+    response = client.get(f"/api/v1/media/{uploaded['id']}{suffix}", headers=user_headers | {"If-None-Match": etag})
 
     assert response.status_code == 304
     assert response.content == b""
@@ -231,16 +247,6 @@ def test_thumbnail_size_must_be_256_or_1024(client: TestClient, user_headers: di
     response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", params={"size": 512}, headers=user_headers)
 
     assert response.status_code == 422
-
-
-def test_thumbnail_unchanged_since_last_time_is_304(
-    client: TestClient, user_headers: dict[str, str], uploaded: dict
-) -> None:
-    etag = f'"{uploaded["sha256"]}-0-256"'
-
-    response = client.get(f"/api/v1/media/{uploaded['id']}/thumbnail", headers=user_headers | {"If-None-Match": etag})
-
-    assert response.status_code == 304
 
 
 def test_missing_thumbnail_is_made_again(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
@@ -393,10 +399,6 @@ def test_turns_only_by_quarters(client: TestClient, user_headers: dict[str, str]
     assert rotate(client, user_headers, uploaded["id"], 45).status_code == 422
 
 
-def test_cannot_turn_an_unknown_image(client: TestClient, user_headers: dict[str, str]) -> None:
-    assert rotate(client, user_headers, 999, 90).status_code == 404
-
-
 def test_search_returns_media_objects(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
     response = client.get("/api/v1/media", params={"q": "category:photo summer"}, headers=user_headers)
 
@@ -449,10 +451,6 @@ def test_counts_the_media_of_each_of_its_tags(client: TestClient, user_headers: 
     counts = {item["tag"]: item["media_count"] for item in response.json()["items"]}
     assert [item["tag"] for item in response.json()["items"]] == uploaded["tags"]
     assert (counts["general:summer"], counts["category:photo"], counts["meta:jpeg"]) == (2, 1, 2)
-
-
-def test_tag_counts_of_an_unknown_item_are_not_found(client: TestClient, user_headers: dict[str, str]) -> None:
-    assert client.get("/api/v1/media/999/tag-counts", headers=user_headers).status_code == 404
 
 
 def test_adds_and_removes_tags(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
@@ -526,11 +524,14 @@ def test_bulk_with_an_unknown_id_changes_nothing(
     assert "album:trip" not in client.get(f"/api/v1/media/{uploaded['id']}", headers=user_headers).json()["tags"]
 
 
+@pytest.mark.parametrize("route", ["bulk-tags", "bulk-delete"])
 @pytest.mark.parametrize("media_ids", [[], list(range(1, 1002))], ids=["none", "over 1000"])
-def test_bulk_takes_1_to_1000_items(client: TestClient, user_headers: dict[str, str], media_ids: list[int]) -> None:
-    body = {"media_ids": media_ids, "add_tags": ["x"]}
+def test_bulk_takes_1_to_1000_items(
+    client: TestClient, user_headers: dict[str, str], route: str, media_ids: list[int]
+) -> None:
+    body = {"media_ids": media_ids} | ({"add_tags": ["x"]} if route == "bulk-tags" else {})
 
-    response = client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
+    response = client.post(f"/api/v1/media/{route}", json=body, headers=user_headers)
 
     assert response.status_code == 422
     assert response.json()["errors"][0]["field"] == "body.media_ids"
