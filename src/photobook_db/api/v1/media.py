@@ -28,7 +28,6 @@ from photobook_db.api.v1.dependencies import (
 )
 from photobook_db.api.v1.tags import TagWithCount
 from photobook_db.services.access import Restrictions
-from photobook_db.services.auth import Authentication
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
@@ -286,8 +285,7 @@ def delete_many(
     media_service: MediaServiceDependency,
 ) -> DeletedCount:
     """403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user."""
-    _check_may_delete(authentication)
-    return DeletedCount(deleted=media_service.delete_media(deletion.media_ids, authentication.user.id, restrictions))
+    return DeletedCount(deleted=media_service.delete_media(deletion.media_ids, authentication.user, restrictions))
 
 
 @router.post(
@@ -453,16 +451,6 @@ def create_stream_url(
     record = _visible_video(media_id, restrictions, media_service)
     grant = streams.grant(record.id, authentication.token_id)
     return StreamUrl(url=f"/api/v1/media/{record.id}/file?{grant.query()}", expires_at=grant.expires_at)
-
-
-def _check_may_delete(authentication: Authentication) -> None:
-    if not authentication.user.may_delete_media:
-        raise Problem(
-            403,
-            "delete_not_allowed",
-            "Not allowed to delete",
-            "An admin can allow your account to delete photos and videos.",
-        )
 
 
 def _visible_video(media_id: int, restrictions: Restrictions, media_service: MediaService) -> MediaRecord:

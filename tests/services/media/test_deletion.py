@@ -15,12 +15,13 @@ from sqlalchemy.orm import Session
 from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import Deletion, Media, User, media_tag
 from photobook_db.services.access import Restrictions
+from photobook_db.services.auth import AuthService, UserInfo
 from photobook_db.services.media import MediaService, NewMedia
 from photobook_db.services.search import parse_query
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
 
-from ...helpers import raised_problem
+from ...helpers import PASSWORD, raised_problem
 
 NO_RESTRICTIONS = Restrictions([])
 SUMMER = TagName("general", "summer")
@@ -53,12 +54,8 @@ def media(database: Database, tags: TagsService, tmp_path: Path) -> MediaService
 
 
 @pytest.fixture
-def user_id(database: Database) -> int:
-    with database.session() as session:
-        user = User(username="restricted_user", password_hash="x", role="user", created_at=datetime(2026, 1, 1))
-        session.add(user)
-        session.commit()
-        return user.id
+def user(database: Database) -> UserInfo:
+    return AuthService(database).create_user("restricted_user", PASSWORD, may_delete_media=True)
 
 
 def add(media: MediaService, number: int, tags: list[TagName]) -> int:
@@ -96,32 +93,42 @@ def another_request_first(database: Database, monkeypatch: pytest.MonkeyPatch, r
     monkeypatch.setattr(database, "session", session_in_which_another_request_comes_first)
 
 
-def test_deleted_media_are_hidden_from_everyone(media: MediaService, user_id: int, database: Database) -> None:
+def test_deleted_media_are_hidden_from_everyone(media: MediaService, user: UserInfo, database: Database) -> None:
     kept, deleted = add(media, 1, [SUMMER]), add(media, 2, [SUMMER])
 
-    assert media.delete_media([deleted, deleted], user_id, NO_RESTRICTIONS) == 1
+    assert media.delete_media([deleted, deleted], user, NO_RESTRICTIONS) == 1
 
     assert not media.is_visible(deleted, NO_RESTRICTIONS)  # also for an admin, who has no restrictions
     assert media.is_visible(kept, NO_RESTRICTIONS)
     assert raised_problem(lambda: media.get_visible_media(deleted, NO_RESTRICTIONS)).status == 404
     assert media.media_count() == 1
-    assert deletions(database) == [(user_id, 1)]
+    assert deletions(database) == [(user.id, 1)]
 
 
-def test_tags_and_file_stay_so_that_it_can_come_back(media: MediaService, user_id: int, database: Database) -> None:
+def test_needs_the_delete_permission(media: MediaService, user: UserInfo, database: Database) -> None:
+    kept = add(media, 1, [SUMMER])
+
+    problem = raised_problem(lambda: media.delete_media([kept], replace(user, may_delete_media=False), NO_RESTRICTIONS))
+
+    assert (problem.status, problem.code) == (403, "delete_not_allowed")
+    assert media.is_visible(kept, NO_RESTRICTIONS)
+    assert deletions(database) == []
+
+
+def test_tags_and_file_stay_so_that_it_can_come_back(media: MediaService, user: UserInfo, database: Database) -> None:
     deleted = add(media, 1, [SUMMER])
 
-    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+    media.delete_media([deleted], user, NO_RESTRICTIONS)
 
     assert media.get_media(deleted).storage_path == "photo/1.jpg"
     with database.session() as session:
         assert session.scalar(select(func.count()).select_from(media_tag)) == 1
 
 
-def test_one_unknown_id_deletes_nothing(media: MediaService, user_id: int, database: Database) -> None:
+def test_one_unknown_id_deletes_nothing(media: MediaService, user: UserInfo, database: Database) -> None:
     first, second = add(media, 1, []), add(media, 2, [])
 
-    problem = raised_problem(lambda: media.delete_media([first, second, 999], user_id, NO_RESTRICTIONS))
+    problem = raised_problem(lambda: media.delete_media([first, second, 999], user, NO_RESTRICTIONS))
 
     assert (problem.status, problem.code) == (404, "not_found")
     assert media.is_visible(first, NO_RESTRICTIONS) and media.is_visible(second, NO_RESTRICTIONS)
@@ -129,28 +136,28 @@ def test_one_unknown_id_deletes_nothing(media: MediaService, user_id: int, datab
 
 
 def test_what_a_user_cannot_see_cannot_be_deleted(
-    media: MediaService, tags: TagsService, user_id: int, database: Database
+    media: MediaService, tags: TagsService, user: UserInfo, database: Database
 ) -> None:
     private = add(media, 1, [PRIVATE])
     restricted = Restrictions([parse_query("rating:private", tags.namespace_names())])
 
-    assert raised_problem(lambda: media.delete_media([private], user_id, restricted)).status == 404
+    assert raised_problem(lambda: media.delete_media([private], user, restricted)).status == 404
     assert media.is_visible(private, NO_RESTRICTIONS)
 
 
-def test_deleting_again_is_not_found(media: MediaService, user_id: int, database: Database) -> None:
+def test_deleting_again_is_not_found(media: MediaService, user: UserInfo, database: Database) -> None:
     deleted = add(media, 1, [])
-    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+    media.delete_media([deleted], user, NO_RESTRICTIONS)
 
-    assert raised_problem(lambda: media.delete_media([deleted], user_id, NO_RESTRICTIONS)).status == 404
-    assert deletions(database) == [(user_id, 1)]
+    assert raised_problem(lambda: media.delete_media([deleted], user, NO_RESTRICTIONS)).status == 404
+    assert deletions(database) == [(user.id, 1)]
 
 
-def test_tag_counts_leave_deleted_media_out(media: MediaService, tags: TagsService, user_id: int) -> None:
+def test_tag_counts_leave_deleted_media_out(media: MediaService, tags: TagsService, user: UserInfo) -> None:
     add(media, 1, [SUMMER])
     deleted = add(media, 2, [SUMMER, TagName("general", "winter")])
 
-    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+    media.delete_media([deleted], user, NO_RESTRICTIONS)
 
     assert [count.media_count for count in tags.media_counts([SUMMER, TagName("general", "winter")])] == [1, 0]
     assert tags.media_count(SUMMER) == 1
@@ -159,21 +166,21 @@ def test_tag_counts_leave_deleted_media_out(media: MediaService, tags: TagsServi
     assert tags.namespace_usage("general") == (2, 1)
 
 
-def test_a_removed_user_leaves_the_deletion(media: MediaService, user_id: int, database: Database) -> None:
-    media.delete_media([add(media, 1, [])], user_id, NO_RESTRICTIONS)
+def test_a_removed_user_leaves_the_deletion(media: MediaService, user: UserInfo, database: Database) -> None:
+    media.delete_media([add(media, 1, [])], user, NO_RESTRICTIONS)
 
     with database.session() as session:
-        session.delete(session.get(User, user_id))
+        session.delete(session.get(User, user.id))
         session.commit()
 
     assert deletions(database) == [(None, 1)]
 
 
-def test_the_history_shows_the_first_to_go_first(media: MediaService, user_id: int, database: Database) -> None:
+def test_the_history_shows_the_first_to_go_first(media: MediaService, user: UserInfo, database: Database) -> None:
     first = add(media, 1, [])
-    media.delete_media([first], user_id, NO_RESTRICTIONS)
+    media.delete_media([first], user, NO_RESTRICTIONS)
     later = [add(media, number, []) for number in range(2, 10)]
-    media.delete_media(later, user_id, NO_RESTRICTIONS)
+    media.delete_media(later, user, NO_RESTRICTIONS)
 
     oldest, newest = media.list_deletions()
 
@@ -183,18 +190,18 @@ def test_the_history_shows_the_first_to_go_first(media: MediaService, user_id: i
     assert [(item.id, item.original_filename) for item in newest.items] == [(id_, "beach.jpg") for id_ in later]
 
 
-def test_the_history_keeps_a_removed_users_deletions(media: MediaService, user_id: int, database: Database) -> None:
-    media.delete_media([add(media, 1, [])], user_id, NO_RESTRICTIONS)
+def test_the_history_keeps_a_removed_users_deletions(media: MediaService, user: UserInfo, database: Database) -> None:
+    media.delete_media([add(media, 1, [])], user, NO_RESTRICTIONS)
     with database.session() as session:
-        session.delete(session.get(User, user_id))
+        session.delete(session.get(User, user.id))
         session.commit()
 
     assert [deletion.username for deletion in media.list_deletions()] == [None]
 
 
-def test_undo_brings_the_media_back_as_they_were(media: MediaService, user_id: int, database: Database) -> None:
+def test_undo_brings_the_media_back_as_they_were(media: MediaService, user: UserInfo, database: Database) -> None:
     deleted = add(media, 1, [SUMMER, TagName("album", "trip")])
-    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+    media.delete_media([deleted], user, NO_RESTRICTIONS)
     (deletion,) = media.list_deletions()
 
     assert media.undo_deletion(deletion.id) == 1
@@ -205,42 +212,42 @@ def test_undo_brings_the_media_back_as_they_were(media: MediaService, user_id: i
     assert raised_problem(lambda: media.undo_deletion(deletion.id)).status == 404
 
 
-def test_only_deleted_media_are_read_for_the_history(media: MediaService, user_id: int) -> None:
+def test_only_deleted_media_are_read_for_the_history(media: MediaService, user: UserInfo) -> None:
     kept, deleted = add(media, 1, []), add(media, 2, [])
-    media.delete_media([deleted], user_id, NO_RESTRICTIONS)
+    media.delete_media([deleted], user, NO_RESTRICTIONS)
 
     assert media.get_deleted_media(deleted).id == deleted
     assert raised_problem(lambda: media.get_deleted_media(kept)).status == 404
     assert raised_problem(lambda: media.get_deleted_media(999)).status == 404
 
 
-def test_one_file_comes_back_and_the_rest_stay_deleted(media: MediaService, user_id: int, database: Database) -> None:
+def test_one_file_comes_back_and_the_rest_stay_deleted(media: MediaService, user: UserInfo, database: Database) -> None:
     first, second = add(media, 1, [SUMMER]), add(media, 2, [])
-    media.delete_media([first, second], user_id, NO_RESTRICTIONS)
+    media.delete_media([first, second], user, NO_RESTRICTIONS)
 
     media.undo_media_deletion(first)
 
     assert media.is_visible(first, NO_RESTRICTIONS) and not media.is_visible(second, NO_RESTRICTIONS)
     assert [item.id for item in media.list_deletions()[0].items] == [second]
-    assert deletions(database) == [(user_id, 1)]
+    assert deletions(database) == [(user.id, 1)]
     assert raised_problem(lambda: media.undo_media_deletion(first)).status == 404
 
 
 def test_two_deletions_at_once_do_not_take_each_others_media(
-    media: MediaService, user_id: int, database: Database, monkeypatch: pytest.MonkeyPatch
+    media: MediaService, user: UserInfo, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     beach = add(media, 1, [])
-    another_request_first(database, monkeypatch, lambda: media.delete_media([beach], user_id, NO_RESTRICTIONS))
+    another_request_first(database, monkeypatch, lambda: media.delete_media([beach], user, NO_RESTRICTIONS))
 
-    assert raised_problem(lambda: media.delete_media([beach], user_id, NO_RESTRICTIONS)).status == 404
-    assert deletions(database) == [(user_id, 1)]
+    assert raised_problem(lambda: media.delete_media([beach], user, NO_RESTRICTIONS)).status == 404
+    assert deletions(database) == [(user.id, 1)]
 
 
 def test_two_files_back_at_once_end_their_deletion(
-    media: MediaService, user_id: int, database: Database, monkeypatch: pytest.MonkeyPatch
+    media: MediaService, user: UserInfo, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first, second = add(media, 1, []), add(media, 2, [])
-    media.delete_media([first, second], user_id, NO_RESTRICTIONS)
+    media.delete_media([first, second], user, NO_RESTRICTIONS)
     another_request_first(database, monkeypatch, lambda: media.undo_media_deletion(second))
 
     media.undo_media_deletion(first)
@@ -248,9 +255,9 @@ def test_two_files_back_at_once_end_their_deletion(
     assert deletions(database) == []
 
 
-def test_the_last_file_back_ends_its_deletion(media: MediaService, user_id: int, database: Database) -> None:
+def test_the_last_file_back_ends_its_deletion(media: MediaService, user: UserInfo, database: Database) -> None:
     only = add(media, 1, [])
-    media.delete_media([only], user_id, NO_RESTRICTIONS)
+    media.delete_media([only], user, NO_RESTRICTIONS)
 
     media.undo_media_deletion(only)
 

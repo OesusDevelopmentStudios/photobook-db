@@ -53,7 +53,7 @@ class Library:
 
     def delete(self, *records: MediaRecord, days_ago: float = 0) -> int:
         """Gives the deletion's id."""
-        self.media.delete_media([record.id for record in records], self.user.id, EVERYONE)
+        self.media.delete_media([record.id for record in records], self.user, EVERYONE)
         with self.database.session() as session:
             deletion_id = session.scalar(select(func.max(Deletion.id)))
             session.execute(

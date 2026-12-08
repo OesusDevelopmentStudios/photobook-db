@@ -60,7 +60,8 @@ def setup(client: TestClient) -> Setup:
     deleted_tags = ["album:trip", "album:gone", "summer", "only_deleted"]
     deleted_id = upload(client, admin, deleted_bytes, deleted_tags).json()["id"]
     kept_id = upload(client, admin, jpeg_bytes("green", (8, 8)), ["album:trip", "summer"]).json()["id"]
-    client.app.state.media.delete_media([deleted_id], admin_id, Restrictions([]))
+    deleter = client.app.state.auth.update_user(admin_id, may_delete_media=True)
+    client.app.state.media.delete_media([deleted_id], deleter, Restrictions([]))
     return Setup(admin, user, user_id, kept_id, deleted_id, deleted_bytes)
 
 
@@ -199,6 +200,7 @@ def test_a_stream_url_from_before_stops_working(client: TestClient) -> None:
     url = client.post(f"/api/v1/media/{video_id}/stream", headers=admin).json()["url"]
     assert client.get(url).status_code == 200
 
-    client.app.state.media.delete_media([video_id], admin_id, Restrictions([]))
+    deleter = client.app.state.auth.update_user(admin_id, may_delete_media=True)
+    client.app.state.media.delete_media([video_id], deleter, Restrictions([]))
 
     assert client.get(url).status_code == 404

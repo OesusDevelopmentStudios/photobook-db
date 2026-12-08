@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag, User, media_tag
 from photobook_db.services.access import Restrictions
+from photobook_db.services.auth import UserInfo
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import ALBUM_NAMESPACE, META_NAMESPACE, TagName, TagsService, normalized_tag_name
 from photobook_db.utils.problems import Problem, validation_error
@@ -265,13 +266,22 @@ class MediaService:
 
         return changed_ids
 
-    def delete_media(self, media_ids: list[int], user_id: int, restrictions: Restrictions) -> int:
+    def delete_media(self, media_ids: list[int], user: UserInfo, restrictions: Restrictions) -> int:
         """Hides them from everyone as one deletion, which the admin can undo until it is deleted for good; their
-        files, tags and album places stay meanwhile. All or nothing: raises 404 not_found, without saying which id,
-        for one the user cannot see, also one deleted already. Gives how many were deleted."""
+        files, tags and album places stay meanwhile. Raises 403 delete_not_allowed without the user's delete
+        permission. All or nothing: raises 404 not_found, without saying which id, for one the user cannot see, also
+        one deleted already. Gives how many were deleted."""
+        if not user.may_delete_media:
+            raise Problem(
+                403,
+                "delete_not_allowed",
+                "Not allowed to delete",
+                "An admin can allow your account to delete photos and videos.",
+            )
+
         unique_ids = list(dict.fromkeys(media_ids))
         with self._database.session() as session:
-            deletion = Deletion(user_id=user_id, created_at=utc_now())
+            deletion = Deletion(user_id=user.id, created_at=utc_now())
             session.add(deletion)
             session.flush()  # for its id, and the write lock: no one else deletes them between the check and the change
             deleted = session.execute(

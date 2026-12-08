@@ -25,6 +25,7 @@ from ...helpers import PASSWORD, wait_for_job
 
 class Library:
     def __init__(self, database: Database, tmp_path: Path) -> None:
+        self.database = database
         self.library_dir = tmp_path / "library"
         settings = SettingsStore(database)
         tags = TagsService(database, lambda: self.storage.path_template_namespaces())
@@ -66,7 +67,8 @@ def library(database: Database, tmp_path: Path) -> Iterator[Library]:
 # Undo must find its file where the layout says, so a deleted one moves like the rest.
 def test_moves_the_files_of_deleted_media_too(library: Library) -> None:
     deleted = library.add_media("red", ("category:photo",))
-    library.media.delete_media([deleted.id], library.admin.id, Restrictions([]))
+    deleter = AuthService(library.database).create_user("restricted_user", PASSWORD, may_delete_media=True)
+    library.media.delete_media([deleted.id], deleter, Restrictions([]))
     library.storage.set_path_template("{year}/{category}")
 
     assert library.run_relayout().result == {"moved": 1, "unchanged": 0, "failed": []}
