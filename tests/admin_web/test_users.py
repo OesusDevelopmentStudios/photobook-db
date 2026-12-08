@@ -15,11 +15,6 @@ BACK_BUTTON = '<a class="button back" href="/admin/users" aria-label="Back to al
 
 
 @pytest.fixture
-def auth(admin_browser: TestClient) -> AuthService:
-    return admin_browser.app.state.auth
-
-
-@pytest.fixture
 def admin_user(auth: AuthService) -> UserInfo:
     return auth.list_users()[0]  # the admin the browser is logged in as
 

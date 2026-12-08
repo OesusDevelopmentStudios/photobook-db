@@ -3,7 +3,6 @@
 
 """The Recovery tab: what users deleted in the app, with Undo."""
 
-import json
 import re
 from datetime import timedelta
 
@@ -15,7 +14,7 @@ from photobook_db.admin_web.recovery import time_left
 from photobook_db.db.models import Deletion
 from photobook_db.services.auth import Role
 
-from ..helpers import PASSWORD, jpeg_bytes
+from ..helpers import PASSWORD, upload_jpeg
 from .conftest import post
 
 COLOURS = ("red", "green", "blue", "teal", "navy", "olive", "maroon", "purple")
@@ -33,10 +32,8 @@ def app_user(admin_browser: TestClient) -> dict[str, str]:
     return log_in_app(admin_browser)
 
 
-def upload(client: TestClient, headers: dict[str, str], colour: str) -> int:
-    metadata = json.dumps({"original_filename": f"{colour}.jpg", "tags": ["album:trip"]})
-    files = {"file": (f"{colour}.jpg", jpeg_bytes(colour, (8, 8)))}
-    return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata}).json()["id"]
+def upload_to_trip(client: TestClient, headers: dict[str, str], colour: str) -> int:
+    return upload_jpeg(client, headers, colour, ["album:trip"])
 
 
 def delete(client: TestClient, headers: dict[str, str], media_ids: list[int]) -> None:
@@ -56,7 +53,7 @@ def test_says_when_nothing_is_deleted(admin_browser: TestClient) -> None:
 
 
 def test_lists_each_deletion_with_a_few_thumbnails(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    media_ids = [upload(admin_browser, app_user, colour) for colour in COLOURS]
+    media_ids = [upload_to_trip(admin_browser, app_user, colour) for colour in COLOURS]
     delete(admin_browser, app_user, media_ids)
 
     page = admin_browser.get("/admin/recovery").text
@@ -71,7 +68,7 @@ def test_lists_each_deletion_with_a_few_thumbnails(admin_browser: TestClient, ap
 
 
 def test_a_single_file_needs_no_list(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    delete(admin_browser, app_user, [upload(admin_browser, app_user, "red")])
+    delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
 
     page = admin_browser.get("/admin/recovery").text
 
@@ -79,15 +76,16 @@ def test_a_single_file_needs_no_list(admin_browser: TestClient, app_user: dict[s
 
 
 def test_the_first_to_go_is_on_top(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    delete(admin_browser, app_user, [upload(admin_browser, app_user, "red")])
-    delete(admin_browser, app_user, [upload(admin_browser, app_user, "green"), upload(admin_browser, app_user, "blue")])
+    delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
+    later = [upload_to_trip(admin_browser, app_user, colour) for colour in ("green", "blue")]
+    delete(admin_browser, app_user, later)
     oldest, newest = admin_browser.app.state.media.list_deletions()
 
     assert deletion_ids(admin_browser.get("/admin/recovery").text) == [oldest.id, newest.id]
 
 
 def test_brings_back_one_file_and_leaves_the_rest(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    first, second = upload(admin_browser, app_user, "red"), upload(admin_browser, app_user, "green")
+    first, second = upload_to_trip(admin_browser, app_user, "red"), upload_to_trip(admin_browser, app_user, "green")
     delete(admin_browser, app_user, [first, second])
 
     response = post(admin_browser, f"/admin/recovery/media/{first}/undo")
@@ -102,7 +100,7 @@ def test_brings_back_one_file_and_leaves_the_rest(admin_browser: TestClient, app
 def test_a_thumbnail_is_for_the_admin_and_deleted_media_only(
     admin_browser: TestClient, app_user: dict[str, str]
 ) -> None:
-    kept, deleted = upload(admin_browser, app_user, "red"), upload(admin_browser, app_user, "green")
+    kept, deleted = upload_to_trip(admin_browser, app_user, "red"), upload_to_trip(admin_browser, app_user, "green")
     delete(admin_browser, app_user, [deleted])
 
     thumbnail = admin_browser.get(f"/admin/recovery/media/{deleted}/thumbnail")
@@ -116,7 +114,7 @@ def test_a_thumbnail_is_for_the_admin_and_deleted_media_only(
 
 
 def test_a_missing_thumbnail_is_made_again(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    deleted = upload(admin_browser, app_user, "green")
+    deleted = upload_to_trip(admin_browser, app_user, "green")
     delete(admin_browser, app_user, [deleted])
     sha256 = admin_browser.app.state.media.get_deleted_media(deleted).sha256
     admin_browser.app.state.previews.delete_thumbnails(sha256)
@@ -127,7 +125,7 @@ def test_a_missing_thumbnail_is_made_again(admin_browser: TestClient, app_user: 
 
 
 def test_undo_asks_first_then_brings_them_back(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    media_ids = [upload(admin_browser, app_user, colour) for colour in COLOURS[:3]]
+    media_ids = [upload_to_trip(admin_browser, app_user, colour) for colour in COLOURS[:3]]
     delete(admin_browser, app_user, media_ids)
     (deletion_id,) = deletion_ids(admin_browser.get("/admin/recovery").text)
 
@@ -146,7 +144,7 @@ def test_undo_asks_first_then_brings_them_back(admin_browser: TestClient, app_us
 
 
 def test_undo_needs_the_forms_token(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    delete(admin_browser, app_user, [upload(admin_browser, app_user, "red")])
+    delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
     (deletion_id,) = deletion_ids(admin_browser.get("/admin/recovery").text)
 
     response = admin_browser.post(f"/admin/recovery/{deletion_id}/undo", data={}, follow_redirects=False)
@@ -156,7 +154,7 @@ def test_undo_needs_the_forms_token(admin_browser: TestClient, app_user: dict[st
 
 
 def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    delete(admin_browser, app_user, [upload(admin_browser, app_user, "red")])
+    delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
     (deletion_id,) = deletion_ids(admin_browser.get("/admin/recovery").text)
     post(admin_browser, f"/admin/recovery/{deletion_id}/undo")
 
@@ -182,14 +180,14 @@ def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict
 def test_says_how_much_time_is_left(
     admin_browser: TestClient, app_user: dict[str, str], after: timedelta, text: str
 ) -> None:
-    delete(admin_browser, app_user, [upload(admin_browser, app_user, "red")])
+    delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
     (deletion,) = admin_browser.app.state.media.list_deletions()
 
     assert time_left(deletion, deletion.created_at + after) == text
 
 
 def test_an_expired_deletion_waits_for_the_cleanup(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    first, second = upload(admin_browser, app_user, "red"), upload(admin_browser, app_user, "green")
+    first, second = upload_to_trip(admin_browser, app_user, "red"), upload_to_trip(admin_browser, app_user, "green")
     delete(admin_browser, app_user, [first, second])
     (deletion,) = admin_browser.app.state.media.list_deletions()
     with admin_browser.app.state.database.session() as session:

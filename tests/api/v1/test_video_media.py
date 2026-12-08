@@ -22,26 +22,14 @@ from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.utils.time import utc_now
 
-from ...helpers import jpeg_bytes
-
-
-def upload(client: TestClient, headers: dict[str, str], file_name: str, colour: str) -> int:
-    metadata = {"original_filename": file_name, "tags": ["general:coast"]}
-    response = client.post(
-        "/api/v1/media",
-        headers=headers,
-        files={"file": (file_name, jpeg_bytes(colour), "image/jpeg")},
-        data={"metadata": json.dumps(metadata)},
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["id"]
+from ...helpers import upload_jpeg
 
 
 @pytest.fixture
 def coast(client: TestClient, user_headers: dict[str, str]) -> dict[str, int]:
     """A photo and a video of the coast."""
-    photo = upload(client, user_headers, "photo.jpg", "teal")
-    video = upload(client, user_headers, "waves.jpg", "navy")
+    photo = upload_jpeg(client, user_headers, "teal", ["general:coast"], "photo.jpg")
+    video = upload_jpeg(client, user_headers, "navy", ["general:coast"], "waves.jpg")
     with client.app.state.database.session() as session:
         session.execute(
             update(MediaModel)

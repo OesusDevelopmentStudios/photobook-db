@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from photobook_db.services.auth import AuthService, Role
+from photobook_db.services.auth import Role
 from photobook_db.services.tags import TagsService
 
 from ..helpers import PASSWORD
@@ -27,11 +27,6 @@ def admin_browser(client: TestClient) -> TestClient:
     response = client.post("/admin/login", data={"username": "admin_user", "password": PASSWORD})
     assert response.status_code == 200  # followed the redirect to the overview
     return client
-
-
-@pytest.fixture
-def auth(client: TestClient) -> AuthService:
-    return client.app.state.auth
 
 
 @pytest.fixture

@@ -3,7 +3,6 @@
 
 import hashlib
 import io
-import json
 import os
 import threading
 from pathlib import PurePosixPath
@@ -20,7 +19,7 @@ from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.access import Restrictions
 from photobook_db.utils.exif_orientation import read_orientation
 
-from ...helpers import change_tags, jpeg_bytes, user_tags
+from ...helpers import change_tags, jpeg_bytes, upload, user_tags
 
 
 def noise_jpeg_bytes(size: tuple[int, int]) -> bytes:
@@ -28,22 +27,6 @@ def noise_jpeg_bytes(size: tuple[int, int]) -> bytes:
     buffer = io.BytesIO()
     Image.effect_noise(size, 100).convert("RGB").save(buffer, format="JPEG")
     return buffer.getvalue()
-
-
-def upload(
-    client: TestClient,
-    headers: dict[str, str],
-    content: bytes,
-    metadata: dict[str, object] | str | None = None,
-) -> Response:
-    default_metadata = {"original_filename": "beach.jpg"}
-    metadata_text = metadata if isinstance(metadata, str) else json.dumps(metadata or default_metadata)
-    return client.post(
-        "/api/v1/media",
-        headers=headers,
-        files={"file": ("beach.jpg", content, "image/jpeg")},
-        data={"metadata": metadata_text},
-    )
 
 
 def incoming_files(config: Config) -> list[str]:

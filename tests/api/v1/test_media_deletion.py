@@ -16,20 +16,15 @@ from photobook_db.db.models import Deletion, Media
 from photobook_db.services.auth import AuthService, Role
 from photobook_db.utils.time import utc_now
 
-from ...helpers import PASSWORD, change_tags, delete_media, jpeg_bytes
+from ...helpers import change_tags, delete_media, jpeg_bytes
+from .conftest import log_in
 
 COLOURS = ("red", "green", "blue")
 
 
-def log_in(client: TestClient, username: str, role: Role = Role.USER, may_delete: bool = False) -> dict[str, str]:
-    client.app.state.auth.create_user(username, PASSWORD, role, may_delete_media=may_delete)
-    login = {"username": username, "password": PASSWORD, "device_name": "t"}
-    return {"Authorization": f"Bearer {client.post('/api/v1/auth/tokens', json=login).json()['token']}"}
-
-
 @pytest.fixture
 def deleter(client: TestClient) -> dict[str, str]:
-    return log_in(client, "restricted_user", may_delete=True)
+    return log_in(client, "restricted_user", may_delete_media=True)
 
 
 @pytest.fixture

@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import json
 
 import pytest
 from fastapi.testclient import TestClient
 
 
-from ...helpers import jpeg_bytes
+from ...helpers import upload_jpeg
 
 
 def test_returns_items_with_tag_and_count(client: TestClient, user_headers: dict[str, str]) -> None:
@@ -65,15 +64,9 @@ def test_a_damaged_cursor_is_refused(client: TestClient, user_headers: dict[str,
     assert (response.status_code, response.json()["errors"][0]["field"]) == (422, "query.cursor")
 
 
-def upload(client: TestClient, headers: dict[str, str], tags: list[str], colour: str = "teal") -> int:
-    metadata = json.dumps({"original_filename": "beach.jpg", "tags": tags})
-    files = {"file": ("beach.jpg", jpeg_bytes(colour, (8, 8)))}
-    return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata}).json()["id"]
-
-
 def test_a_tag_nothing_has_yet_is_suggested_last(client: TestClient, user_headers: dict[str, str]) -> None:
-    upload(client, user_headers, ["summer", "beach"], colour="red")
-    upload(client, user_headers, ["summer"], colour="green")
+    upload_jpeg(client, user_headers, "red", ["summer", "beach"])
+    upload_jpeg(client, user_headers, "green", ["summer"])
     client.app.state.tag_admin.create_tag("lake")
 
     pages = general_tag_pages(client, user_headers, limit=1)

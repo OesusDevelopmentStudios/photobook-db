@@ -17,7 +17,7 @@ from photobook_db.app import create_app
 from photobook_db.config import DEFAULT_HOST, DEFAULT_PORT, Config
 from photobook_db.db import DATABASE_FILE_NAME, Database, open_database
 from photobook_db.db.models import UserRestriction
-from photobook_db.services.auth import _passwords
+from photobook_db.services.auth import AuthService, _passwords
 
 from .helpers import DiskFull
 
@@ -58,6 +58,11 @@ def database(tmp_path: Path) -> Iterator[Database]:
     opened_database = open_database(tmp_path / DATABASE_FILE_NAME)
     yield opened_database
     opened_database.close()
+
+
+@pytest.fixture
+def auth(client: TestClient) -> AuthService:
+    return client.app.state.auth
 
 
 @pytest.fixture

@@ -4,6 +4,7 @@
 """Plain functions and constants that tests in several folders share."""
 
 import io
+import json
 import time
 from collections.abc import Callable, Iterable
 
@@ -38,6 +39,32 @@ def jpeg_bytes(colour: str = "teal", size: tuple[int, int] = (40, 30)) -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", size, colour).save(buffer, format="JPEG")
     return buffer.getvalue()
+
+
+def upload(
+    client: TestClient,
+    headers: dict[str, str],
+    content: bytes,
+    metadata: dict[str, object] | str | None = None,
+    file_name: str = "beach.jpg",
+    content_type: str = "image/jpeg",
+) -> Response:
+    """POST /api/v1/media as the app sends it. Without metadata it is called beach.jpg; a str is sent as it is, e.g.
+    broken JSON."""
+    metadata_text = metadata if isinstance(metadata, str) else json.dumps(metadata or {"original_filename": file_name})
+    files = {"file": (file_name, content, content_type)}
+    return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata_text})
+
+
+def upload_jpeg(
+    client: TestClient, headers: dict[str, str], colour: str, tags: Iterable[str] = (), name: str | None = None
+) -> int:
+    """A small JPEG of that colour, stored with those tags, by default as <colour>.jpg; its id."""
+    name = name or f"{colour}.jpg"
+    metadata = {"original_filename": name, "tags": list(tags)}
+    response = upload(client, headers, jpeg_bytes(colour, (8, 8)), metadata, name)
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
 
 
 def change_tags(

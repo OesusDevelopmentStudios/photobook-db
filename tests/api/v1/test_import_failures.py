@@ -3,7 +3,6 @@
 
 """Uploads refused for the file itself are kept as warnings for the admins."""
 
-import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,17 +10,14 @@ from httpx2 import Response
 
 from photobook_db.services.importer import ImportFailureInfo
 
-from ...helpers import jpeg_bytes
+from ...helpers import jpeg_bytes, upload
 
 
-def upload(client: TestClient, headers: dict[str, str], content: bytes, metadata: dict[str, object]) -> Response:
+def upload_with_part_name(
+    client: TestClient, headers: dict[str, str], content: bytes, metadata: dict[str, object]
+) -> Response:
     """The file part is named differently from original_filename, to show which name is kept."""
-    return client.post(
-        "/api/v1/media",
-        headers=headers,
-        files={"file": ("part-name.jpg", content, "application/octet-stream")},
-        data={"metadata": json.dumps(metadata)},
-    )
+    return upload(client, headers, content, metadata, "part-name.jpg", "application/octet-stream")
 
 
 def failures(client: TestClient) -> list[ImportFailureInfo]:
@@ -33,7 +29,7 @@ def user_id(client: TestClient, username: str) -> int:
 
 
 def test_a_file_that_is_not_an_image_is_kept(client: TestClient, user_headers: dict[str, str]) -> None:
-    response = upload(client, user_headers, b"not an image", {"original_filename": "notes.jpg"})
+    response = upload_with_part_name(client, user_headers, b"not an image", {"original_filename": "notes.jpg"})
 
     assert response.status_code == 415
     [failure] = failures(client)
@@ -54,7 +50,7 @@ def test_a_file_too_large_is_kept_under_its_part_name(
     client.app.state.settings.set("max_image_upload_bytes", 1000)
     client.app.state.settings.set("max_video_upload_bytes", 1000)
 
-    response = upload(client, user_headers, b"x" * size_bytes, {"original_filename": "dunes.jpg"})
+    response = upload_with_part_name(client, user_headers, b"x" * size_bytes, {"original_filename": "dunes.jpg"})
 
     assert response.status_code == 413
     assert [(failure.file_name, failure.code) for failure in failures(client)] == [("part-name.jpg", "file_too_large")]
@@ -65,7 +61,7 @@ def test_a_refusal_after_receiving_keeps_the_original_file_name(
 ) -> None:
     client.app.state.settings.set("max_image_upload_bytes", 100)  # a JPEG of 40×30 is larger, a video may be
 
-    response = upload(client, user_headers, jpeg_bytes(), {"original_filename": "dunes.jpg"})
+    response = upload_with_part_name(client, user_headers, jpeg_bytes(), {"original_filename": "dunes.jpg"})
 
     assert response.status_code == 413
     assert [failure.file_name for failure in failures(client)] == ["dunes.jpg"]
@@ -83,16 +79,17 @@ def test_a_refusal_after_receiving_keeps_the_original_file_name(
 def test_problems_of_the_request_are_not_kept(
     client: TestClient, user_headers: dict[str, str], metadata: dict[str, object], code: str
 ) -> None:
-    response = upload(client, user_headers, jpeg_bytes(), metadata)
+    response = upload_with_part_name(client, user_headers, jpeg_bytes(), metadata)
 
     assert response.json()["code"] == code
     assert failures(client) == []
 
 
 def test_uploads_taken_and_duplicates_are_not_kept(client: TestClient, user_headers: dict[str, str]) -> None:
-    assert upload(client, user_headers, jpeg_bytes(), {"original_filename": "beach.jpg"}).status_code == 201
+    beach = {"original_filename": "beach.jpg"}
+    assert upload_with_part_name(client, user_headers, jpeg_bytes(), beach).status_code == 201
 
-    response = upload(client, user_headers, jpeg_bytes(), {"original_filename": "beach.jpg"})
+    response = upload_with_part_name(client, user_headers, jpeg_bytes(), beach)
 
     assert response.json()["code"] == "duplicate_media"
     assert failures(client) == []

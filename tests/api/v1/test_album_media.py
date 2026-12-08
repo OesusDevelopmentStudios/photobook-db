@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import json
 from datetime import datetime
 
 import pytest
@@ -11,15 +10,7 @@ from sqlalchemy import select, update
 from photobook_db.db.models import Namespace, Tag, media_tag
 from photobook_db.services.auth import Role
 
-from ...helpers import PASSWORD, jpeg_bytes
-
-
-def upload(client: TestClient, headers: dict[str, str], file_name: str, colour: str, tags: list[str]) -> int:
-    metadata = json.dumps({"original_filename": file_name, "tags": tags})
-    files = {"file": (file_name, jpeg_bytes(colour, (8, 8)))}
-    response = client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata})
-    assert response.status_code == 201
-    return response.json()["id"]
+from ...helpers import PASSWORD, upload_jpeg
 
 
 def added_to_album(client: TestClient, media_id: int, album: str, when: datetime) -> None:
@@ -39,10 +30,10 @@ def trip(client: TestClient, admin_headers: dict[str, str]) -> dict[str, int]:
     """An album "trip" of lake.jpg, hills.jpg and beach.jpg, in that order; city.jpg is elsewhere. The times they were
     added are older than their order says, as after an upgrade from 0.2: the order no longer follows them."""
     ids = {
-        "lake": upload(client, admin_headers, "lake.jpg", "blue", ["album:trip", "summer"]),
-        "hills": upload(client, admin_headers, "hills.jpg", "green", ["album:trip"]),
-        "beach": upload(client, admin_headers, "beach.jpg", "yellow", ["album:trip", "summer"]),
-        "city": upload(client, admin_headers, "city.jpg", "grey", ["album:holiday", "summer"]),
+        "lake": upload_jpeg(client, admin_headers, "blue", ["album:trip", "summer"], "lake.jpg"),
+        "hills": upload_jpeg(client, admin_headers, "green", ["album:trip"], "hills.jpg"),
+        "beach": upload_jpeg(client, admin_headers, "yellow", ["album:trip", "summer"], "beach.jpg"),
+        "city": upload_jpeg(client, admin_headers, "grey", ["album:holiday", "summer"], "city.jpg"),
     }
     added_to_album(client, ids["hills"], "trip", datetime(2025, 1, 1))
     added_to_album(client, ids["lake"], "trip", datetime(2025, 2, 1))

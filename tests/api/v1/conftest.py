@@ -6,19 +6,16 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from photobook_db.services.auth import AuthService, Role
+from photobook_db.services.auth import Role
 
 from ...helpers import PASSWORD
 
 
-@pytest.fixture
-def auth(client: TestClient) -> AuthService:
-    return client.app.state.auth
-
-
-def log_in(client: TestClient, username: str, role: Role) -> dict[str, str]:
+def log_in(
+    client: TestClient, username: str, role: Role = Role.USER, may_delete_media: bool = False
+) -> dict[str, str]:
     """Creates the user and returns the Bearer headers of a new token."""
-    client.app.state.auth.create_user(username, PASSWORD, role)
+    client.app.state.auth.create_user(username, PASSWORD, role, may_delete_media=may_delete_media)
     login = {"username": username, "password": PASSWORD, "device_name": "t"}
     return {"Authorization": f"Bearer {client.post('/api/v1/auth/tokens', json=login).json()['token']}"}
 

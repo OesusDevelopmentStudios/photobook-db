@@ -8,16 +8,7 @@ from fastapi.testclient import TestClient
 
 from photobook_db.services.importer import UploadProgress
 
-from ...helpers import jpeg_bytes
-
-
-def upload(client: TestClient, headers: dict[str, str], content: bytes) -> int:
-    return client.post(
-        "/api/v1/media",
-        headers=headers,
-        files={"file": ("part-name.jpg", content, "application/octet-stream")},
-        data={"metadata": '{"original_filename": "beach.jpg"}'},
-    ).status_code
+from ...helpers import jpeg_bytes, upload
 
 
 def test_an_upload_is_listed_while_it_is_stored(
@@ -34,7 +25,7 @@ def test_an_upload_is_listed_while_it_is_stored(
     monkeypatch.setattr(importer, "import_media", import_and_look)
     content = jpeg_bytes()
 
-    assert upload(client, user_headers, content) == 201
+    assert upload(client, user_headers, content, {"original_filename": "beach.jpg"}, "part-name.jpg").status_code == 201
 
     [listed] = seen
     user_id = client.app.state.auth.list_users()[0].id
@@ -45,6 +36,6 @@ def test_an_upload_is_listed_while_it_is_stored(
 
 
 def test_a_refused_upload_is_no_longer_listed(client: TestClient, user_headers: dict[str, str]) -> None:
-    assert upload(client, user_headers, b"not an image") == 415
+    assert upload(client, user_headers, b"not an image").status_code == 415
 
     assert client.app.state.uploads_in_progress.current() == []
