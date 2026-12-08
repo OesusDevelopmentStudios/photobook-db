@@ -164,17 +164,3 @@ def test_deleting_an_unknown_tag_is_a_404_page(admin_browser: TestClient, method
 
     assert response.status_code == 404
     assert "This tag does not exist" in response.text
-
-
-@pytest.mark.parametrize(
-    ("old_path", "new_path"),
-    [
-        ("/admin/tags", "/admin/namespaces"),
-        ("/admin/tags/author/sam_other", "/admin/namespaces/author/tags?search=sam_other"),
-        ("/admin/tags/author/sam_other/delete", "/admin/namespaces/author/tags/sam_other/delete"),
-    ],
-)
-def test_old_addresses_lead_to_the_namespace_pages(client: TestClient, old_path: str, new_path: str) -> None:
-    response = client.get(old_path, follow_redirects=False)
-
-    assert (response.status_code, response.headers["location"]) == (301, new_path)

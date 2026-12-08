@@ -17,7 +17,6 @@ from photobook_db.services.tags import TagName
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces/{namespace}/tags/{name}")
-old_urls = APIRouter(prefix="/tags")  # bookmarks may still lead here
 
 
 @router.post("/rename", response_class=HTMLResponse)
@@ -71,21 +70,6 @@ def delete_tag(request: Request, session: AdminForm, namespace: str, name: str) 
         raise PageError(problem.status, problem_message(problem)) from None
 
     return RedirectResponse(_with_job(f"{tags_path(namespace)}?deleted=true", job), status_code=303)
-
-
-@old_urls.get("")
-def moved_tags_page() -> RedirectResponse:
-    return RedirectResponse("/admin/namespaces", status_code=301)
-
-
-@old_urls.get("/{namespace}/{name}")
-def moved_tag_page(namespace: str, name: str) -> RedirectResponse:
-    return RedirectResponse(f"{tags_path(namespace)}?search={quote(name)}", status_code=301)
-
-
-@old_urls.get("/{namespace}/{name}/delete")
-def moved_deletion(namespace: str, name: str) -> RedirectResponse:
-    return RedirectResponse(f"{tag_path(TagName(namespace, name))}/delete", status_code=301)
 
 
 def _in_namespace(request: Request, namespace: str, typed: str) -> str:

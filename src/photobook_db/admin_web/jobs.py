@@ -13,16 +13,9 @@ from photobook_db.services.jobs import JobInfo, JobStatus
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/jobs")
-old_urls = APIRouter(prefix="/import")  # the jobs' tab before they moved to the overview; bookmarks may lead here
 
 REFRESH_SECONDS = 2  # the worker writes progress about once a second
 UNFINISHED = (JobStatus.QUEUED, JobStatus.RUNNING)
-
-
-@router.get("")
-@router.get("/import")  # the folder import form, gone
-def jobs_are_on_the_overview() -> RedirectResponse:
-    return RedirectResponse("/admin", status_code=301)
 
 
 @router.post("/remove-finished")
@@ -45,14 +38,6 @@ def job_page(request: Request, session: AdminPage, job_id: int) -> HTMLResponse:
         "refresh_seconds": REFRESH_SECONDS if job.status in UNFINISHED else None,
     }
     return templates.TemplateResponse(request, "job.html", context)
-
-
-@old_urls.get("")
-@old_urls.get("/{rest:path}")
-def moved_to_jobs(rest: str = "") -> RedirectResponse:
-    """The target always stays under /admin, whatever `rest` holds."""
-    target = "/admin" if rest.strip("/") in ("", "new") else f"/admin/jobs/{rest}"
-    return RedirectResponse(target, status_code=301)
 
 
 def usernames(request: Request) -> dict[int, str]:

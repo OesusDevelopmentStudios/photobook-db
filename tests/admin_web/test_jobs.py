@@ -5,7 +5,6 @@
 
 import re
 
-import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import update
@@ -116,24 +115,6 @@ def test_removes_the_finished_jobs(admin_browser: TestClient) -> None:
     page = admin_browser.get(response.headers["location"]).text
     assert "1 finished job removed." in page
     assert '<span class="disabled-reason" title="There are no finished jobs.">' in page
-
-
-@pytest.mark.parametrize(
-    "old_url, new_url",
-    [
-        ("/admin/import", "/admin"),
-        ("/admin/import/", "/admin"),
-        ("/admin/import/new", "/admin"),  # the folder import form, gone
-        ("/admin/jobs", "/admin"),
-        ("/admin/jobs/import", "/admin"),  # its address before that
-        ("/admin/import/7", "/admin/jobs/7"),
-        ("/admin/import//elsewhere.example", "/admin/jobs//elsewhere.example"),  # never leaves /admin
-    ],
-)
-def test_old_addresses_lead_to_the_overview_and_the_job_pages(client: TestClient, old_url: str, new_url: str) -> None:
-    response = client.get(old_url, follow_redirects=False)
-
-    assert (response.status_code, response.headers["location"]) == (301, new_url)
 
 
 def test_shows_a_meta_tags_job(admin_browser: TestClient) -> None:
