@@ -97,6 +97,23 @@ def test_stores_thumbnails_by_size_and_hash(thumbnails: PreviewsService, tmp_pat
     assert path == tmp_path / "thumbnails" / "256" / "ab" / f"{SHA256}.webp"
 
 
+def test_a_missing_thumbnail_is_made_again(thumbnails: PreviewsService, tmp_path: Path) -> None:
+    source = write_image(tmp_path / "image.png", (300, 200))
+    thumbnails.create_thumbnails(source, SHA256)
+    thumbnails.delete_thumbnails(SHA256)
+
+    assert thumbnails.thumbnail_file(source, SHA256, 256) == thumbnails.thumbnail_path(SHA256, 256)
+    assert thumbnail(thumbnails, 256).size == (256, 171)
+
+
+def test_an_existing_thumbnail_is_kept(thumbnails: PreviewsService, tmp_path: Path) -> None:
+    source = write_image(tmp_path / "image.png", (300, 200))
+    thumbnails.create_thumbnails(source, SHA256)
+    source.unlink()
+
+    assert thumbnails.thumbnail_file(source, SHA256, 1024).exists()
+
+
 def test_refuses_unknown_sizes(thumbnails: PreviewsService) -> None:
     with pytest.raises(ValueError):
         thumbnails.thumbnail_path(SHA256, 512)

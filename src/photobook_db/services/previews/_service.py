@@ -56,6 +56,17 @@ class PreviewsService:
             picture.thumbnail((size, size))  # each smaller size from the previous one, not the original
             write_atomically(self.thumbnail_path(sha256, size, revision), webp(picture, THUMBNAIL_QUALITY))
 
+    def thumbnail_file(
+        self, source: Path, sha256: str, size: int, revision: int = 0, video_duration_ms: int | None = None
+    ) -> Path:
+        """Made again from the source if missing, e.g. after the thumbnail folder was cleared. Raises as
+        create_thumbnails()."""
+        path = self.thumbnail_path(sha256, size, revision)
+        if not path.exists():
+            self.create_thumbnails(source, sha256, revision, video_duration_ms)
+
+        return path
+
     def delete_thumbnails(self, sha256: str, revision: int = 0) -> None:
         for size in THUMBNAIL_SIZES:
             self.thumbnail_path(sha256, size, revision).unlink(missing_ok=True)

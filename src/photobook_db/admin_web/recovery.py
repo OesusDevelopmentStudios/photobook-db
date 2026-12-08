@@ -64,15 +64,10 @@ def deleted_media_thumbnail(request: Request, _session: AdminPage, media_id: int
     except Problem as problem:
         raise PageError(problem.status, "This photo or video is not deleted.") from None
 
-    thumbnail = state.previews.thumbnail_path(record.sha256, THUMBNAIL_SIZE, record.revision)
-    if not thumbnail.exists():
-        state.previews.create_thumbnails(
-            state.storage.absolute_path(record.storage_path),
-            record.sha256,
-            record.revision,
-            record.duration_ms if record.media_kind == "video" else None,
-        )
-
+    source = state.storage.absolute_path(record.storage_path)
+    thumbnail = state.previews.thumbnail_file(
+        source, record.sha256, THUMBNAIL_SIZE, record.revision, record.duration_ms
+    )
     return FileResponse(thumbnail, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"})
 
 

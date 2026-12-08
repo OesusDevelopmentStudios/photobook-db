@@ -394,15 +394,8 @@ def get_media_thumbnail(
     if _client_has(request, etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
 
-    thumbnail = previews.thumbnail_path(record.sha256, size, record.revision)
-    if not thumbnail.exists():  # e.g. the thumbnail folder was cleared: make them again
-        previews.create_thumbnails(
-            storage.absolute_path(record.storage_path),
-            record.sha256,
-            record.revision,
-            record.duration_ms if record.media_kind == "video" else None,
-        )
-
+    source = storage.absolute_path(record.storage_path)
+    thumbnail = previews.thumbnail_file(source, record.sha256, size, record.revision, record.duration_ms)
     return FileResponse(thumbnail, media_type="image/webp", headers=headers)
 
 

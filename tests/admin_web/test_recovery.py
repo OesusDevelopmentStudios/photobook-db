@@ -115,6 +115,17 @@ def test_a_thumbnail_is_for_the_admin_and_deleted_media_only(
     assert response.status_code == 303
 
 
+def test_a_missing_thumbnail_is_made_again(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    deleted = upload(admin_browser, app_user, "green")
+    delete(admin_browser, app_user, [deleted])
+    sha256 = admin_browser.app.state.media.get_deleted_media(deleted).sha256
+    admin_browser.app.state.previews.delete_thumbnails(sha256)
+
+    thumbnail = admin_browser.get(f"/admin/recovery/media/{deleted}/thumbnail")
+
+    assert (thumbnail.status_code, thumbnail.headers["content-type"]) == (200, "image/webp")
+
+
 def test_undo_asks_first_then_brings_them_back(admin_browser: TestClient, app_user: dict[str, str]) -> None:
     media_ids = [upload(admin_browser, app_user, colour) for colour in COLOURS[:3]]
     delete(admin_browser, app_user, media_ids)
