@@ -12,32 +12,22 @@ import pytest
 from PIL import Image
 from sqlalchemy import delete, select
 
-from photobook_db.db import Database, SettingsStore
+from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, Role
-from photobook_db.services.media import MediaRecord, MediaService
-from photobook_db.services.importer import ImporterService, UploadMetadata
-from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.jobs import JobInfo, JobKind, JobsService, MetaTagging
-from photobook_db.services.storage import StorageService
-from photobook_db.services.tags import TagName, TagsService
-from photobook_db.services.previews import PreviewsService
+from photobook_db.services.media import MediaRecord
+from photobook_db.services.importer import UploadMetadata
+from photobook_db.services.jobs import JobInfo, JobKind, MetaTagging
+from photobook_db.services.tags import TagName
 
 from ...helpers import PASSWORD, wait_for_job
+from ..library_services import LibraryServices
 
 
-class Library:
+class Library(LibraryServices):
     def __init__(self, database: Database, tmp_path: Path) -> None:
-        self.database = database
-        settings = SettingsStore(database)
-        tags = TagsService(database, lambda: self.storage.path_template_namespaces())
-        self.storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
-        self.media = MediaService(database, tags, self.storage)
-        self.importer = ImporterService(
-            self.media, tags, self.storage, PreviewsService(tmp_path / "t", VideoProbe()), settings, VideoProbe()
-        )
-        self.jobs = JobsService(database)
+        super().__init__(database, tmp_path)
         self.meta_tagging = MetaTagging(self.jobs, self.media, self.storage, self.importer)
         self.jobs.register(JobKind.META_TAGS, self.meta_tagging.run)
         self.admin = AuthService(database).create_user("admin_user", PASSWORD, Role.ADMIN)

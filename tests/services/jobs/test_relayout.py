@@ -7,44 +7,23 @@ from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
 import pytest
-from PIL import ExifTags, Image
 
-from photobook_db.db import Database, SettingsStore
+from photobook_db.db import Database
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, Role
-from photobook_db.services.media import MediaRecord, MediaService
-from photobook_db.services.importer import ImporterService, UploadMetadata
-from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.jobs import JobInfo, JobKind, JobsService, JobStatus, Relayout
-from photobook_db.services.storage import StorageService
-from photobook_db.services.tags import TagsService
-from photobook_db.services.previews import PreviewsService
+from photobook_db.services.media import MediaRecord
+from photobook_db.services.jobs import JobInfo, JobKind, JobStatus, Relayout
 
 from ...helpers import PASSWORD, wait_for_job
+from ..library_services import LibraryServices
 
 
-class Library:
+class Library(LibraryServices):
     def __init__(self, database: Database, tmp_path: Path) -> None:
-        self.database = database
-        self.library_dir = tmp_path / "library"
-        settings = SettingsStore(database)
-        tags = TagsService(database, lambda: self.storage.path_template_namespaces())
-        self.storage = StorageService(database, settings, self.library_dir, tags.namespace_names)
-        self.media = MediaService(database, tags, self.storage)
-        thumbnails = PreviewsService(tmp_path / "thumbnails", VideoProbe())
-        self.importer = ImporterService(self.media, tags, self.storage, thumbnails, settings, VideoProbe())
-        self.jobs = JobsService(database)
+        super().__init__(database, tmp_path)
         self.relayout = Relayout(self.jobs, self.media)
         self.jobs.register(JobKind.RELAYOUT, self.relayout.run)
         self.admin = AuthService(database).create_user("admin_user", PASSWORD, Role.ADMIN)
-
-    def add_media(self, colour: str, tags: tuple[str, ...]) -> MediaRecord:
-        """Taken in 2024."""
-        incoming = self.importer.new_incoming_path()
-        exif = Image.Exif()
-        exif.get_ifd(ExifTags.IFD.Exif)[ExifTags.Base.DateTimeOriginal] = "2024:05:01 10:00:00"
-        Image.new("RGB", (8, 8), colour).save(incoming, format="JPEG", exif=exif)
-        return self.importer.import_media(incoming, UploadMetadata(f"{colour}.jpg", tags=tags), None, Restrictions([]))
 
     def run_relayout(self) -> JobInfo:
         return wait_for_job(self.jobs, self.relayout.start(self.admin.id).id)

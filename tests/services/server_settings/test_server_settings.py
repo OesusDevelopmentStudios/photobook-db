@@ -34,7 +34,7 @@ def server_settings(database: Database, tmp_path: Path) -> ServerSettings:
     """The worker is not started: relayout jobs stay queued."""
     settings = SettingsStore(database)
     tags = TagsService(database, lambda: storage.path_template_namespaces())
-    storage = StorageService(database, settings, Path("/srv/library"), tags.namespace_names)
+    storage = StorageService(database, settings, Path("/srv/library"), tags.folder_namespace_names)
     media = MediaService(database, tags, storage)
     importer = ImporterService(
         media, tags, storage, PreviewsService(tmp_path / "thumbnails", VideoProbe()), settings, VideoProbe()

@@ -13,35 +13,26 @@ import pytest
 from PIL import Image
 from sqlalchemy import func, select, update
 
-from photobook_db.db import Database, SettingsStore
+from photobook_db.db import Database
 from photobook_db.db.models import Deletion, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, Role
-from photobook_db.services.importer import ImporterService, UploadMetadata
-from photobook_db.services.jobs import JobKind, JobsService, Purge
-from photobook_db.services.media import MediaRecord, MediaService
-from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService
-from photobook_db.services.storage import StorageService
-from photobook_db.services.tags import TagsService
-from photobook_db.services.video_probe import VideoProbe
+from photobook_db.services.importer import UploadMetadata
+from photobook_db.services.jobs import JobKind, Purge
+from photobook_db.services.media import MediaRecord
+from photobook_db.services.previews import THUMBNAIL_SIZES
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
 from ...helpers import PASSWORD, raised_problem, wait_for_job
+from ..library_services import LibraryServices
 
 EVERYONE = Restrictions([])
 
 
-class Library:
+class Library(LibraryServices):
     def __init__(self, database: Database, tmp_path: Path) -> None:
-        self.database = database
-        settings = SettingsStore(database)
-        tags = TagsService(database, lambda: self.storage.path_template_namespaces())
-        self.storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
-        self.media = MediaService(database, tags, self.storage)
-        self.previews = PreviewsService(tmp_path / "previews", VideoProbe())
-        self.importer = ImporterService(self.media, tags, self.storage, self.previews, settings, VideoProbe())
-        self.jobs = JobsService(database)
+        super().__init__(database, tmp_path)
         self.purge = Purge(self.jobs, self.media, self.storage, self.previews)
         self.jobs.register(JobKind.PURGE_DELETIONS, self.purge.run)
         self.user = AuthService(database).create_user("restricted_user", PASSWORD, Role.USER, may_delete_media=True)

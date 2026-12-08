@@ -34,7 +34,7 @@ BEACH = NewMedia(
 @pytest.fixture
 def media(database: Database, tmp_path: Path) -> MediaService:
     tags = TagsService(database, lambda: storage.path_template_namespaces())
-    storage = StorageService(database, SettingsStore(database), tmp_path / "library", tags.namespace_names)
+    storage = StorageService(database, SettingsStore(database), tmp_path / "library", tags.folder_namespace_names)
     return MediaService(database, tags, storage)
 
 

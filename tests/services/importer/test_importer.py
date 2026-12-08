@@ -11,48 +11,27 @@ import pytest
 from PIL import ExifTags, Image
 from sqlalchemy import func, select
 
-from photobook_db.db import Database, SettingsStore
+from photobook_db.db import Database
 from photobook_db.db.models import Media as MediaRow
 from photobook_db.db.models import User
 from photobook_db.services.access import Restrictions
-from photobook_db.services.media import MediaRecord, MediaService
+from photobook_db.services.media import MediaRecord
 from photobook_db.services.importer import (
     DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
     DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
-    ImporterService,
     UploadMetadata,
 )
-from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.storage import StorageService
-from photobook_db.services.tags import TagsService
-from photobook_db.services.previews import PreviewsService
 
 from ...helpers import raised_problem, user_tags
+from ..library_services import LibraryServices
 
 IMPORT_TIME = datetime(2026, 11, 12, 9, 30)
 NO_RESTRICTIONS = Restrictions([])
 
 
-class Library:
+class Library(LibraryServices):
     def __init__(self, database: Database, tmp_path: Path) -> None:
-        self.database = database
-        self.library_dir = tmp_path / "library"
-        self.previews_dir = tmp_path / "thumbnails"
-        self.settings = SettingsStore(database)
-        self.tags = TagsService(database, lambda: self.storage.path_template_namespaces())
-        self.storage = StorageService(database, self.settings, self.library_dir, self.tags.namespace_names)
-        self.video_probe = VideoProbe()
-        self.previews = PreviewsService(self.previews_dir, self.video_probe)
-        self.media = MediaService(database, self.tags, self.storage)
-        self.importer = ImporterService(
-            self.media,
-            self.tags,
-            self.storage,
-            self.previews,
-            self.settings,
-            self.video_probe,
-            now=lambda: IMPORT_TIME,
-        )
+        super().__init__(database, tmp_path, now=lambda: IMPORT_TIME)
 
     def import_media(self, incoming: Path, metadata: UploadMetadata, user_id: int | None) -> MediaRecord:
         return self.importer.import_media(incoming, metadata, user_id, NO_RESTRICTIONS)

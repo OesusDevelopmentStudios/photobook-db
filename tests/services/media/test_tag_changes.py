@@ -8,45 +8,22 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from PIL import ExifTags, Image
 from sqlalchemy import select, update
 
-from photobook_db.db import Database, SettingsStore
+from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag, media_tag
 from photobook_db.services.access import Restrictions
-from photobook_db.services.media import MediaRecord, MediaService
-from photobook_db.services.importer import ImporterService, UploadMetadata
-from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.storage import StorageService
-from photobook_db.services.tags import TagName, TagsService
-from photobook_db.services.previews import PreviewsService
+from photobook_db.services.media import MediaRecord
+from photobook_db.services.tags import TagName
 from photobook_db.utils.time import utc_now
 
 from ...helpers import raised_problem, user_tags
+from ..library_services import LibraryServices
 
 NO_RESTRICTIONS = Restrictions([])
 
 
-class Library:
-    def __init__(self, database: Database, tmp_path: Path) -> None:
-        self.database = database
-        self.library_dir = tmp_path / "library"
-        settings = SettingsStore(database)
-        tags = TagsService(database, lambda: self.storage.path_template_namespaces())
-        self.storage = StorageService(database, settings, self.library_dir, tags.namespace_names)
-        self.media = MediaService(database, tags, self.storage)
-        thumbnails = PreviewsService(tmp_path / "thumbnails", VideoProbe())
-        self.importer = ImporterService(self.media, tags, self.storage, thumbnails, settings, VideoProbe())
-
-    def add_media(self, colour: str, tags: tuple[str, ...]) -> MediaRecord:
-        """Taken in 2024, so its folder is <category>/<author>/2024."""
-        incoming = self.importer.new_incoming_path()
-        exif = Image.Exif()
-        exif.get_ifd(ExifTags.IFD.Exif)[ExifTags.Base.DateTimeOriginal] = "2024:05:01 10:00:00"
-        Image.new("RGB", (8, 8), colour).save(incoming, format="JPEG", exif=exif)
-        return self.importer.import_media(
-            incoming, UploadMetadata(f"{colour}.jpg", tags=tags), user_id=None, restrictions=NO_RESTRICTIONS
-        )
+class Library(LibraryServices):
 
     def change_tags(self, media_id: int, add_tags: list[str], remove_tags: list[str]) -> MediaRecord:
         return self.media.change_tags(media_id, add_tags, remove_tags, NO_RESTRICTIONS)

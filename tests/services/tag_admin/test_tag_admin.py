@@ -7,50 +7,31 @@ from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 
 import pytest
-from PIL import ExifTags, Image
 
-from photobook_db.db import Database, SettingsStore
+from photobook_db.db import Database
 from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.auth import AuthService, Role
-from photobook_db.services.media import MediaRecord, MediaService
-from photobook_db.services.importer import ImporterService, UploadMetadata
-from photobook_db.services.video_probe import VideoProbe
-from photobook_db.services.jobs import JobInfo, JobKind, JobsService, Relayout
+from photobook_db.services.media import MediaRecord
+from photobook_db.services.jobs import JobInfo, JobKind, Relayout
 from photobook_db.services.preferences import PreferencesService
-from photobook_db.services.storage import StorageService
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import TagName, TagsService
-from photobook_db.services.previews import PreviewsService
+from photobook_db.services.tags import TagName
 
 from ...helpers import PASSWORD, raised_problem, user_tags, wait_for_job
+from ..library_services import LibraryServices
 
 
-class Library:
+class Library(LibraryServices):
     def __init__(self, database: Database, tmp_path: Path) -> None:
-        self.library_dir = tmp_path / "library"
-        settings = SettingsStore(database)
-        self.tags = TagsService(database, lambda: self.storage.path_template_namespaces())
-        self.storage = StorageService(database, settings, self.library_dir, self.tags.namespace_names)
-        self.media = MediaService(database, self.tags, self.storage)
-        thumbnails = PreviewsService(tmp_path / "thumbnails", VideoProbe())
-        self.importer = ImporterService(self.media, self.tags, self.storage, thumbnails, settings, VideoProbe())
+        super().__init__(database, tmp_path)
         self.access = AccessService(database, self.tags.namespace_names)
         self.preferences = PreferencesService(database, self.tags.namespace_names)
-        self.jobs = JobsService(database)
         relayout = Relayout(self.jobs, self.media)
         self.jobs.register(JobKind.RELAYOUT, relayout.run)
         self.tag_admin = TagAdmin(self.tags, self.media, self.access, self.preferences, self.storage, relayout)
         auth = AuthService(database)
         self.admin = auth.create_user("admin_user", PASSWORD, Role.ADMIN)
         self.restricted_user = auth.create_user("restricted_user", PASSWORD, Role.USER)
-
-    def add_media(self, colour: str, tags: tuple[str, ...]) -> MediaRecord:
-        """Taken in 2024, so its folder is <category>/<author>/2024."""
-        incoming = self.importer.new_incoming_path()
-        exif = Image.Exif()
-        exif.get_ifd(ExifTags.IFD.Exif)[ExifTags.Base.DateTimeOriginal] = "2024:05:01 10:00:00"
-        Image.new("RGB", (8, 8), colour).save(incoming, format="JPEG", exif=exif)
-        return self.importer.import_media(incoming, UploadMetadata(f"{colour}.jpg", tags=tags), None, Restrictions([]))
 
     def rename(self, old_tag: str, new_tag: str) -> tuple[TagName, JobInfo | None]:
         return self.tag_admin.rename_tag(TagName(*old_tag.split(":")), new_tag, self.admin.id)
