@@ -19,7 +19,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 class LoginRequest(BaseModel):
     username: str = Field(max_length=100)
     password: str = Field(max_length=PASSWORD_MAX_LENGTH)
-    device_name: str = Field(min_length=1, max_length=DEVICE_NAME_MAX_LENGTH, examples=["laptop (photobook 0.2.0)"])
+    device_name: str = Field(min_length=1, max_length=DEVICE_NAME_MAX_LENGTH, examples=["laptop (photobook 0.3.0)"])
 
 
 class UserSummary(BaseModel):

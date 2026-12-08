@@ -3,10 +3,10 @@
 #
 # Publishes the container image for amd64 and arm64 when a version tag is pushed:
 #
-#   git tag v0.2.0 && git push origin v0.2.0
+#   git tag v0.3.0 && git push origin v0.3.0
 #
-# The tag must match the version in pyproject.toml. The image gets the tags 0.2.0, 0.2 and, unless it is a
-# pre-release such as v0.3.0-rc1, latest.
+# The tag must match the version in pyproject.toml. The image gets the tags 0.3.0, 0.3 and, unless it is a
+# pre-release such as v0.4.0-rc1, latest.
 
 name: Release
 

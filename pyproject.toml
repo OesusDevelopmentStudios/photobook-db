@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "photobook-db"
-version = "0.3.0.dev0"
+version = "0.3.0"
 description = "Photo and video library server for Photobook: stores photos, videos, tags and thumbnails"
 readme = "README.md"
 license = "GPL-3.0-or-later"

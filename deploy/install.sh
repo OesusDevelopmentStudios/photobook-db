@@ -7,7 +7,7 @@
 # adds the host helper for the web admin's Server Management and tells you how to create the admin account.
 #
 #   curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh
-#   curl -fsSL …/install.sh | sh -s -- --version 0.2.0     # a fixed release instead of the latest
+#   curl -fsSL …/install.sh | sh -s -- --version 0.3.0     # a fixed release instead of the latest
 #   sh install.sh --help                                   # every question as an option
 
 set -eu
@@ -40,7 +40,7 @@ Usage: install.sh [options]
   --boot           start the server at boot, also before you log in (default); asks before turning on
                    lingering, which starts all your user services at boot
   --no-boot        start it when you log in (to the desktop, if lingering stays on)
-  --version X      a fixed release, e.g. 0.2.0, not updated by itself (default: the latest, updated daily
+  --version X      a fixed release, e.g. 0.3.0, not updated by itself (default: the latest, updated daily
                    if podman-auto-update.timer is on)
   --replace        replace an existing photobook-db unit; its answers are the defaults
   --yes            ask nothing: use the options given and the defaults
