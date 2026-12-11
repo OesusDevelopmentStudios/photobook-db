@@ -17,6 +17,7 @@
     --hover: color-mix(in srgb, var(--accent) 22%, transparent);
     --link: color-mix(in srgb, var(--accent) 70%, var(--text));  /* readable on dark, whatever the accent */
     --radius: 3px;
+    --bar-padding: 1.1rem;
 }
 
 body {
@@ -56,7 +57,7 @@ nav a { display: flex; align-items: center; padding: 0 1rem; color: var(--text);
 nav a:hover { background: var(--hover); color: var(--text); }
 nav a[aria-current="page"] { background: var(--hover); box-shadow: inset 0 -3px 0 var(--accent); }
 nav a.brand {
-    gap: 0.5rem; padding: 001.1rem; margin-right: 0.5rem; font-weight: 700;
+    gap: 0.5rem; padding: 0 var(--bar-padding); margin-right: 0.5rem; font-weight: 700;
     background: var(--accent); color: var(--accent-text);
 }
 
@@ -65,7 +66,8 @@ nav.menu-bar { display: grid; grid-template-columns: 1fr auto 1fr; }
 nav.menu-bar a.brand { justify-self: start; }
 .tabs { display: flex; flex-wrap: wrap; justify-content: center; }
 .bar-end { justify-self: end; display: flex; align-items: stretch; }
-.user-menu { position: relative; }
+/* The user menu fills the bar's height, its name in the middle, whatever the height of the row it is in. */
+.user-menu { position: relative; display: flex; }
 /* A newer photobook-db: in the accent's colours, beside the user menu. */
 nav a.update-notice {
     margin: 0.45rem 0.5rem; padding: 0 0.8rem; border-radius: var(--radius); font-size: 0.9rem; white-space: nowrap;
@@ -73,7 +75,7 @@ nav a.update-notice {
 }
 nav a.update-notice:hover { background: var(--accent); color: var(--accent-text); filter: brightness(1.1); }
 .user-menu summary {
-    display: flex; align-items: center; gap: 0.4rem; min-height: 2.9rem; padding: 0 1rem;
+    flex: 1; display: flex; align-items: center; gap: 0.4rem; min-height: 2.9rem; padding: 0 1rem;
     list-style: none; cursor: pointer;
 }
 .user-menu summary::-webkit-details-marker { display: none; }
@@ -92,10 +94,12 @@ nav a.update-notice:hover { background: var(--accent); color: var(--accent-text)
     background: none; color: var(--text); border: none; border-radius: 0;
 }
 .user-menu .menu button:hover { background: var(--hover); filter: none; }
-/* Too narrow for all three in one row: the tabs get a row of their own, under the name and the menu. */
+/* Too narrow for all three in one row: the tabs get a row of their own, under the name and the menu, and the menu
+   keeps as much room to the edge as the name. */
 @media (max-width: 56rem) {
     nav.menu-bar { grid-template-columns: 1fr auto; }
     .tabs { grid-row: 2; grid-column: 1 / -1; min-height: 2.9rem; }
+    .user-menu summary { padding: 0 var(--bar-padding); }
 }
 /* The notice of a newer photobook-db takes room: first it gives up its first words, then the tabs move to a row of
    their own earlier than without it. */
