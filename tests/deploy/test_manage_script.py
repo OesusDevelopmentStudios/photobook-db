@@ -250,7 +250,7 @@ def host(tmp_path: Path) -> Host:
     state.mkdir()
     (state / "images").write_text(f"{IMAGE}:latest sha-old\n")
     (state / "running").write_text("sha-old\n")
-    (state / "versions").write_text("sha-old 0.3.0\nsha-new 0.3.1\n")
+    (state / "versions").write_text("sha-old 0.3.1\nsha-new 0.3.2\n")
     for name, body in FAKE_COMMANDS.items():
         fake = fakes / name
         fake.write_text(f'#!/bin/sh\necho "{name} $*" >> "$FAKE_CALLS"\n{body}\n')
@@ -942,7 +942,7 @@ DATABASE = LIBRARY_FILES[".photobook/photobook.sqlite3"]
 
 def test_updates_a_server_on_latest(host: Host) -> None:
     unit_before = host.unit_file.read_text()
-    host.request("id=9\nkind=update\nvalue=0.3.1\n")
+    host.request("id=9\nkind=update\nvalue=0.3.2\n")
 
     result = run_helper(host)
 
@@ -951,7 +951,7 @@ def test_updates_a_server_on_latest(host: Host) -> None:
     assert image_id(host, f"{IMAGE}:latest") == "sha-new"
     assert host.unit_file.read_text() == unit_before  # latest stays latest
     [backup] = backups(host)
-    assert backup.name.startswith("photobook-0.3.0-")  # the version it was made by
+    assert backup.name.startswith("photobook-0.3.1-")  # the version it was made by
     assert backup.read_bytes() == DATABASE
     calls = host.calls()
     pulled = calls.index(f"podman pull -q {IMAGE}:latest")
@@ -961,10 +961,10 @@ def test_updates_a_server_on_latest(host: Host) -> None:
     status = host.status()
     assert status["outcome"] == "done"
     assert status["message"] == (
-        f"photobook-db is updated to 0.3.1. The database as it was before is in {host.library}/.photobook/backups/"
+        f"photobook-db is updated to 0.3.2. The database as it was before is in {host.library}/.photobook/backups/"
         f"{backup.name}."
     )
-    assert status["request"] == {"id": "9", "kind": "update", "value": "0.3.1"}
+    assert status["request"] == {"id": "9", "kind": "update", "value": "0.3.2"}
     assert_left_nothing_behind(host)
 
 
@@ -995,7 +995,7 @@ def test_keeps_its_helper_when_the_new_image_has_none(host: Host) -> None:
 
 
 @pytest.mark.parametrize(
-    ("tag", "version", "new_tag"), [("0.3.0", "0.3.1", "0.3.1"), ("0.3", "0.4.0", "0.4")]
+    ("tag", "version", "new_tag"), [("0.3.1", "0.3.2", "0.3.2"), ("0.3", "0.4.0", "0.4")]
 )
 def test_moves_a_pinned_release_to_the_new_one(host: Host, tag: str, version: str, new_tag: str) -> None:
     pin(host, tag)
@@ -1057,7 +1057,7 @@ def test_puts_the_old_version_and_its_database_back_when_the_new_one_does_not_st
     host: Host, pinned: bool
 ) -> None:
     if pinned:
-        pin(host, "0.3.0")
+        pin(host, "0.3.1")
     unit_before = host.unit_file.read_text()
     host.environment |= {"FAKE_SICK_ID": "sha-new", "FAKE_MIGRATES_ID": "sha-new"}
     host.request("kind=update\nvalue=0.3.1\n")
@@ -1070,7 +1070,7 @@ def test_puts_the_old_version_and_its_database_back_when_the_new_one_does_not_st
     assert status["message"] == "photobook-db 0.3.1 did not start; the old version and its database are back."
     assert running_image(host) == "sha-old"
     assert host.unit_file.read_text() == unit_before
-    assert image_id(host, f"{IMAGE}:{'0.3.0' if pinned else 'latest'}") == "sha-old"
+    assert image_id(host, f"{IMAGE}:{'0.3.1' if pinned else 'latest'}") == "sha-old"
     assert (host.library / ".photobook" / "photobook.sqlite3").read_bytes() == DATABASE  # not as the new one left it
     assert len(host.restarts()) == 2
     assert len(backups(host)) == 1  # kept
@@ -1110,7 +1110,7 @@ def test_keeps_the_last_three_backups(host: Host) -> None:
     run_helper(host)
 
     kept = [backup.name[:16] for backup in backups(host)]
-    assert kept == ["photobook-0.2.1-", "photobook-0.2.2-", "photobook-0.3.0-"]  # the oldest went
+    assert kept == ["photobook-0.2.1-", "photobook-0.2.2-", "photobook-0.3.1-"]  # the oldest went
 
 
 @pytest.mark.parametrize(

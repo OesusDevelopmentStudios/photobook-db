@@ -277,7 +277,7 @@ def update(browser: TestClient, **fields: str) -> Response:
 
 def test_no_update_without_a_newer_release(admin_browser: TestClient, shared: Path) -> None:
     helper_says(shared)
-    github_says(admin_browser, "v0.3.0")
+    github_says(admin_browser, "v0.3.1")
 
     page = admin_browser.get(UPDATES).text
 
@@ -290,17 +290,17 @@ def test_no_update_without_a_newer_release(admin_browser: TestClient, shared: Pa
 
 def test_updates_to_the_newer_release(admin_browser: TestClient, shared: Path) -> None:
     helper_says(shared)
-    github_says(admin_browser, "v0.3.1")
+    github_says(admin_browser, "v0.3.2")
 
     page = admin_browser.get(UPDATES).text
-    assert "Update to 0.3.1" in page
+    assert "Update to 0.3.2" in page
     assert 'name="new_line_confirmed"' not in page  # the same line
     response = update(admin_browser, password=PASSWORD, version="9.9.9")  # a version the form names is not used
 
     assert response.status_code == 200
-    assert request_lines(shared) == ["kind=update", "value=0.3.1"]
+    assert request_lines(shared) == ["kind=update", "value=0.3.2"]
     text = text_of(response.text)
-    assert "Sent to the host helper. It downloads photobook-db 0.3.1 while the server runs" in text
+    assert "Sent to the host helper. It downloads photobook-db 0.3.2 while the server runs" in text
     assert "The server should come back online in a few minutes. Please do not restart the host machine" in text
 
 
@@ -334,7 +334,7 @@ def test_a_new_line_is_confirmed_a_second_time(admin_browser: TestClient, shared
 
 def test_the_update_waits_while_the_helper_works(admin_browser: TestClient, shared: Path) -> None:
     helper_says(shared, state="working", outcome=None)
-    github_says(admin_browser, "v0.3.1")
+    github_says(admin_browser, "v0.3.2")
 
     page = admin_browser.get(UPDATES).text
 
@@ -343,7 +343,7 @@ def test_the_update_waits_while_the_helper_works(admin_browser: TestClient, shar
 
 
 def test_without_server_management_says_how_to_update(admin_browser: TestClient) -> None:
-    github_says(admin_browser, "v0.3.1")
+    github_says(admin_browser, "v0.3.2")
 
     page = admin_browser.get(UPDATES).text
 
@@ -357,7 +357,7 @@ def test_the_update_can_be_searched_for_while_there_is_one(
     admin_browser: TestClient, shared: Path, newer: bool
 ) -> None:
     helper_says(shared)
-    github_says(admin_browser, "v0.3.1" if newer else "v0.3.0")
+    github_says(admin_browser, "v0.3.2" if newer else "v0.3.1")
 
     page = admin_browser.get(UPDATES).text
 

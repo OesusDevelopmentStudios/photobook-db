@@ -14,7 +14,7 @@ The install script does all of this for you. It asks where things go, each with 
 curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh
 ```
 
-Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.3.0` for a fixed release.
+Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.3.1` for a fixed release.
 
 The script also adds a small helper next to the container. With it, the web admin changes the server's port and
 folders and installs updates: see [Server Management](#server-management).

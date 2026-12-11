@@ -29,7 +29,7 @@ RELEASE_URL = "https://github.com/OesusDevelopmentStudios/photobook-db/releases/
 class FakeGitHub:
     """Answers with a release, or fails; counts the questions."""
 
-    def __init__(self, tag: str = "v0.3.1") -> None:
+    def __init__(self, tag: str = "v0.3.2") -> None:
         self.tag = tag
         self.failure: str | None = None
         self.asked = 0
@@ -52,13 +52,13 @@ def github() -> FakeGitHub:
     return FakeGitHub()
 
 
-def checker(settings: SettingsStore, github: FakeGitHub, current: str = "0.3.0") -> UpdateCheck:
+def checker(settings: SettingsStore, github: FakeGitHub, current: str = "0.3.1") -> UpdateCheck:
     return UpdateCheck(settings, current, github)
 
 
 @pytest.mark.parametrize(
     ("text", "version"),
-    [("0.3.1", (0, 3, 1, 1)), ("v1.12.0", (1, 12, 0, 1)), ("0.3.0.dev0", (0, 3, 0, 0)), ("0.4.0rc1", (0, 4, 0, 0)),
+    [("0.3.1", (0, 3, 1, 1)), ("v1.12.0", (1, 12, 0, 1)), ("0.3.1.dev0", (0, 3, 1, 0)), ("0.4.0rc1", (0, 4, 0, 0)),
      ("latest", None), ("0.3", None), ("", None)],
 )
 def test_reads_versions(text: str, version: tuple[int, ...] | None) -> None:
@@ -67,7 +67,7 @@ def test_reads_versions(text: str, version: tuple[int, ...] | None) -> None:
 
 @pytest.mark.parametrize(
     ("first", "second", "same"),
-    [("0.3.0", "0.3.5", True), ("0.3.0", "0.4.0", False), ("1.0.0", "1.4.2", True), ("1.4.0", "2.0.0", False),
+    [("0.3.1", "0.3.5", True), ("0.3.2", "0.4.0", False), ("1.0.0", "1.4.2", True), ("1.4.0", "2.0.0", False),
      ("0.9.0", "1.0.0", False)],
 )
 def test_a_line_is_a_0x_or_a_major_version(first: str, second: str, same: bool) -> None:
@@ -79,11 +79,11 @@ def test_a_line_is_a_0x_or_a_major_version(first: str, second: str, same: bool) 
 @pytest.mark.parametrize(
     ("current", "latest", "update"),
     [
-        ("0.3.0", "v0.3.1", AvailableUpdate("0.3.1", True, RELEASE_URL)),
-        ("0.3.0", "v0.4.0", AvailableUpdate("0.4.0", False, RELEASE_URL)),
-        ("0.3.0.dev0", "v0.3.0", AvailableUpdate("0.3.0", True, RELEASE_URL)),  # a build before the release
-        ("0.3.0", "v0.3.0", None),
-        ("0.3.1", "v0.3.0", None),
+        ("0.3.1", "v0.3.2", AvailableUpdate("0.3.2", True, RELEASE_URL)),
+        ("0.3.1", "v0.4.0", AvailableUpdate("0.4.0", False, RELEASE_URL)),
+        ("0.3.1.dev0", "v0.3.1", AvailableUpdate("0.3.1", True, RELEASE_URL)),  # a build before the release
+        ("0.3.1", "v0.3.1", None),
+        ("0.3.1", "v0.3.1", None),
         ("0.4.0.dev0", "v0.3.2", None),
     ],
 )
@@ -129,7 +129,7 @@ def test_a_failed_check_is_kept_and_tried_again_the_next_day(settings: SettingsS
     age(settings, timedelta(days=1))
     github.failure = None
     assert updates.check_if_due() is not None
-    assert updates.available_update() == AvailableUpdate("0.3.1", True, RELEASE_URL)
+    assert updates.available_update() == AvailableUpdate("0.3.2", True, RELEASE_URL)
 
 
 def test_a_release_without_a_version_is_a_failed_check(settings: SettingsStore) -> None:

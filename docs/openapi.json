@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "photobook-db",
-    "version": "0.3.0"
+    "version": "0.3.1"
   },
   "paths": {
     "/api/v1/server/info": {
@@ -2314,7 +2314,7 @@
             "minLength": 1,
             "title": "Device Name",
             "examples": [
-              "laptop (photobook 0.3.0)"
+              "laptop (photobook 0.3.1)"
             ]
           }
         },

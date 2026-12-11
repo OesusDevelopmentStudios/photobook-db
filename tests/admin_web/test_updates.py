@@ -16,7 +16,7 @@ from .conftest import csrf_token_in
 UPDATES = "/admin/settings?section=updates"
 
 
-def github_says(browser: TestClient, tag: str | None, current: str = "0.3.0") -> None:
+def github_says(browser: TestClient, tag: str | None, current: str = "0.3.1") -> None:
     """A check whose answer is the given release, or a failure; this server is `current`."""
 
     def fetch() -> Release:
@@ -67,24 +67,24 @@ def test_turns_the_check_off_and_on(admin_browser: TestClient) -> None:
 
 
 def test_shows_an_up_to_date_server(admin_browser: TestClient) -> None:
-    github_says(admin_browser, "v0.3.0")
+    github_says(admin_browser, "v0.3.1")
 
     page = admin_browser.get(UPDATES).text
 
-    up_to_date = r"This server 0\.3\.0 Last check \S+ \S+ UTC Latest release 0\.3\.0 · this server is up to date\."
+    up_to_date = r"This server 0\.3\.1 Last check \S+ \S+ UTC Latest release 0\.3\.1 · this server is up to date\."
     assert re.fullmatch(up_to_date, section_text(page))
     assert notice(page) is None
 
 
 def test_a_newer_release_is_noticed_on_every_page(admin_browser: TestClient) -> None:
-    github_says(admin_browser, "v0.3.1")
+    github_says(admin_browser, "v0.3.2")
 
     for path in ("/admin", "/admin/users", "/admin/recovery", UPDATES):
-        assert notice(admin_browser.get(path).text) == "photobook-db 0.3.1 is available", path
+        assert notice(admin_browser.get(path).text) == "photobook-db 0.3.2 is available", path
 
     page = admin_browser.get(UPDATES).text
     assert 'href="/admin/settings?section=updates#last-update-check"' in page
-    assert '<a href="https://github.com/example/releases/tag/v0.3.1">0.3.1</a>' in page
+    assert '<a href="https://github.com/example/releases/tag/v0.3.2">0.3.2</a>' in page
     assert "· newer than this server." in section_text(page)
     assert "new 0.x line" not in page
 
