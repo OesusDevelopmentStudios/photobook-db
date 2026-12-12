@@ -237,3 +237,39 @@ def test_unknown_tag_leaves_the_lists_alone(library: Library) -> None:
     raised_problem(lambda: library.delete("general:nobody_has_it"))
 
     assert library.access.restricted_tags(library.restricted_user.id) == ["general:nobody_has_it"]
+
+
+def rename_hero(library: Library, old_tag: str, new_tag: str) -> None:
+    library.tag_admin.rename_tag(library.tags.parse_tag(old_tag), new_tag, library.admin.id)
+
+
+def test_a_restriction_without_owner_keeps_blocking_the_namesakes_of_a_renamed_tag(library: Library) -> None:
+    restrict(library, library.restricted_user.id, ["character:hero"])
+    renamed = library.add_media("red", ("character:hero",))
+    namesake = library.add_media("green", ("character:hero@studio_a",))
+
+    rename_hero(library, "character:hero", "character:villain")
+
+    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero", "character:villain"]
+    restrictions = library.access.restrictions_for(library.restricted_user)
+    assert not library.media.is_visible(renamed.id, restrictions)
+    assert not library.media.is_visible(namesake.id, restrictions)
+
+
+def test_an_owner_given_to_a_restricted_tag_leaves_the_restriction(library: Library) -> None:
+    restrict(library, library.restricted_user.id, ["character:hero"])
+    library.add_media("red", ("character:hero",))
+
+    rename_hero(library, "character:hero", "character:hero@studio_a")
+
+    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero"]
+
+
+def test_deleting_one_owners_tag_keeps_a_restriction_on_the_name(library: Library) -> None:
+    restrict(library, library.restricted_user.id, ["character:hero", "character:hero@studio_a"])
+    library.add_media("red", ("character:hero@studio_a",))
+    library.add_media("green", ("character:hero@studio_b",))
+
+    library.tag_admin.delete_tag(library.tags.parse_tag("character:hero@studio_a"), library.admin.id)
+
+    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero"]

@@ -25,7 +25,7 @@ def checked_terms(terms: list[str], field: str, namespace_names: Collection[str]
 
 def tag_matches(match: TagMatch, tag: TagName) -> bool:
     """The same meaning as the database condition built from the match, for a media item not stored yet."""
-    if tag.namespace != match.namespace:
+    if tag.namespace != match.namespace or (match.owner is not None and tag.owner != match.owner):
         return False
 
     return tag.name.startswith(match.name) if match.any_name_starting else tag.name == match.name

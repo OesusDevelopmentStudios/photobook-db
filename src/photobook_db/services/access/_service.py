@@ -10,6 +10,7 @@ from photobook_db.db.models import NOT_DELETED, UserRestriction
 from photobook_db.services.auth import Role, UserInfo
 from photobook_db.services.search import (
     MAX_TERMS,
+    AnyOf,
     TERM_MAX_LENGTH,
     TagMatch,
     matching_condition,
@@ -75,14 +76,17 @@ class AccessService:
         })
 
     def rewrite_restricted_tags(self, rewrite: Callable[[str], str | None]) -> None:
-        """After a tag rename or delete: every user's tags go through `rewrite`; None removes a tag."""
+        """After a tag rename or delete: every user's tags go through `rewrite`; None removes a tag, and either of two
+        (hero|villain, when namesakes of a renamed tag remain) becomes both."""
+        namespace_names = self._namespace_names()
         tags_by_user: dict[int, list[str]] = {}
         with self._database.session() as session:
             for restriction in session.scalars(select(UserRestriction)):
                 tags_by_user.setdefault(restriction.user_id, []).append(restriction.term)
 
             for user_id, tags in tags_by_user.items():
-                new_tags = sorted({new_tag for new_tag in map(rewrite, tags) if new_tag is not None})
+                rewritten = (new_tag for new_tag in map(rewrite, tags) if new_tag is not None)
+                new_tags = sorted({tag for term in rewritten for tag in _each_tag(term, namespace_names)})
                 if new_tags != sorted(tags):
                     session.execute(delete(UserRestriction).where(UserRestriction.user_id == user_id))
                     session.add_all(UserRestriction(user_id=user_id, term=tag) for tag in new_tags)
@@ -104,6 +108,11 @@ def _checked_tag(text: str, field: str, namespace_names: Collection[str]) -> str
     except (Problem, ValueError):
         message = "One tag, e.g. rating:private, or '*' at the end for many, e.g. character:*"
         raise validation_error(field, message) from None
+
+
+def _each_tag(term: str, namespace_names: Collection[str]) -> list[str]:
+    [tree] = parse_query(term, namespace_names).operands
+    return [term_text(operand) for operand in tree.operands] if isinstance(tree, AnyOf) else [term]
 
 
 def _parsed(tag: str, namespace_names: Collection[str]) -> TagMatch:

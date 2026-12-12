@@ -30,6 +30,8 @@ PRIVATE = TagName("rating", "private")
         "author:an*",
         "year:2024",
         "date:2024-05-01..2024-06-30,general:beach",  # a prefix applies to the values after it
+        "character:hero@sample_studio",
+        "character:(hero@studio_a|villain),-general:kid@studio_b",
     ],
 )
 def test_text_parses_back_to_the_same_term(term: str) -> None:
@@ -92,3 +94,47 @@ def test_a_deleted_tag_is_read_as_one_no_item_has(term: str, remaining: str | No
 )
 def test_a_removed_namespace_takes_its_tags_and_patterns_out_of_terms(term: str, remaining: str | None) -> None:
     assert without_namespace_in_term(term, "character", NAMESPACES) == remaining
+
+
+HERO = TagName("character", "hero")
+HERO_A = TagName("character", "hero", "studio_a")
+HERO_B = TagName("character", "hero", "studio_b")
+VILLAIN = TagName("character", "villain")
+VILLAIN_A = TagName("character", "villain", "studio_a")
+
+
+@pytest.mark.parametrize(
+    ("term", "old_tag", "new_tag", "namesakes_remain", "renamed"),
+    [
+        pytest.param("character:hero", HERO, HERO_B, True, "character:hero", id="still_names_it_with_an_owner"),
+        pytest.param("character:hero", HERO, VILLAIN, True, "character:hero|character:villain", id="keeps_the_others"),
+        pytest.param("character:hero", HERO, VILLAIN, False, "character:villain", id="none_left"),
+        pytest.param(
+            "character:hero", HERO_A, VILLAIN_A, True, "character:hero|character:villain@studio_a", id="an_owners_tag"
+        ),
+        pytest.param(
+            "character:hero@studio_a", HERO_A, VILLAIN_A, True, "character:villain@studio_a", id="exactly_that_one"
+        ),
+        pytest.param("character:hero@studio_b", HERO_A, VILLAIN_A, True, "character:hero@studio_b", id="another_owner"),
+    ],
+)
+def test_a_name_without_owner_keeps_naming_its_namesakes(
+    term: str, old_tag: TagName, new_tag: TagName, namesakes_remain: bool, renamed: str
+) -> None:
+    assert renamed_in_term(term, old_tag, new_tag, NAMESPACES, namesakes_remain) == renamed
+
+
+@pytest.mark.parametrize(
+    ("term", "tag", "namesakes_remain", "remaining"),
+    [
+        pytest.param("character:hero", HERO_A, True, "character:hero", id="still_names_the_others"),
+        pytest.param("character:hero", HERO, True, "character:hero", id="still_names_the_owners_tags"),
+        pytest.param("character:hero", HERO_A, False, None, id="none_left"),
+        pytest.param("character:hero@studio_a", HERO_A, True, None, id="exactly_that_one"),
+        pytest.param("character:hero@studio_b|villain", HERO_A, True, "character:hero@studio_b|villain", id="other"),
+    ],
+)
+def test_a_deleted_tag_leaves_a_name_that_still_names_others(
+    term: str, tag: TagName, namesakes_remain: bool, remaining: str | None
+) -> None:
+    assert without_tag_in_term(term, tag, NAMESPACES, namesakes_remain) == remaining

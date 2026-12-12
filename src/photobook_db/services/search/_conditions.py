@@ -7,6 +7,7 @@ from sqlalchemy import ColumnElement, and_, not_, or_, select, true
 
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
 from photobook_db.services.search._parser import All, DateMatch, Node, Not, TagMatch
+from photobook_db.services.tags import owned_by
 
 # Sorts after every other character: names from `prefix` up to `prefix + this` start with `prefix`.
 _LAST_CHARACTER = "\U0010ffff"
@@ -38,6 +39,9 @@ def _has_tag(match: TagMatch) -> ColumnElement[bool]:
             matching_tags = matching_tags.where(Tag.name >= match.name, Tag.name < match.name + _LAST_CHARACTER)
     else:
         matching_tags = matching_tags.where(Tag.name == match.name)
+
+    if match.owner is not None:
+        matching_tags = matching_tags.where(owned_by(match.owner))
 
     media_with_tag = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_(matching_tags))
     return Media.id.in_(media_with_tag)

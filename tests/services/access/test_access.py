@@ -103,6 +103,10 @@ def test_tags_need_not_exist_yet(access: AccessService) -> None:
     assert access.checked_restricted_tags(["rating:secret"]) == ["rating:secret"]
 
 
+def test_an_owners_tag_is_kept_normalized(access: AccessService) -> None:
+    assert access.checked_restricted_tags(["Character:Hero@Sample_Studio"]) == ["character:hero@sample_studio"]
+
+
 def test_a_tag_is_kept_with_its_namespace(access: AccessService) -> None:
     assert access.checked_restricted_tags(["Beach", "author:an*"]) == ["author:an*", "general:beach"]
 

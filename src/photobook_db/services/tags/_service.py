@@ -145,6 +145,16 @@ class TagsService:
         with self._database.session() as session:
             return session.scalar(query) is not None
 
+    def has_namesakes(self, tag: TagName) -> bool:
+        """Whether another tag has its namespace and name: another owner's, or the one without owner."""
+        query = (
+            select(Tag.id)
+            .join(Namespace, Tag.namespace_id == Namespace.id)
+            .where(Namespace.name == tag.namespace, Tag.name == tag.name, ~is_tag(tag))
+        )
+        with self._database.session() as session:
+            return session.scalar(query.limit(1)) is not None
+
     def media_count(self, tag: TagName) -> int | None:
         """Counts all media, also hidden ones, but not deleted ones; None if the tag does not exist."""
         query = (

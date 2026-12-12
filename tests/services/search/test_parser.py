@@ -133,6 +133,10 @@ def test_dates(text: str, first: date, last: date) -> None:
         ("date:2025-13-01", 5, "No such date: 2025-13-01"),
         ("date:2025-06-30..2025-01-01", 5, "The range ends before it starts"),
         ("date:2025-01-01..later", 17, "Expected a date like 2025-07-14"),
+        ("hero@studio_*", 12, "'*' cannot be combined with an owner"),
+        ("@sample_studio", 0, "Expected a tag name before '@'"),
+        ("hero@", 5, "Expected one owner's name after '@'"),
+        ("hero@a@b", 5, "Expected one owner's name after '@'"),
         pytest.param(
             "summer beach,,sand", 13, "Expected a value", id="error_position_counts_from_the_start_of_the_whole_query"
         ),
@@ -144,3 +148,14 @@ def test_errors_say_what_was_expected_and_where(text: str, position: int, detail
 
     assert (raised.value.status, raised.value.code) == (400, "invalid_query")
     assert (raised.value.extra["position"], raised.value.detail) == (position, detail)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("character:Hero@Sample_Studio", query(TagMatch("character", "hero", owner="sample_studio"))),
+        ("hero@studio_a|hero", query(AnyOf((TagMatch("general", "hero", owner="studio_a"), tag("general", "hero"))))),
+    ],
+)
+def test_an_owner_follows_the_name(text: str, expected: All) -> None:
+    assert parsed(text) == expected

@@ -8,11 +8,12 @@
     or_expr  := and_expr ( "|" and_expr )*
     and_expr := operand ( "," operand )*
     operand  := [ "-" ] [ prefix ":" ] ( "(" or_expr ")" | value )
-    value    := name [ "*" ] | date [ ".." date ]
+    value    := name [ "*" ] | name "@" owner | date [ ".." date ]
     prefix   := an existing namespace, or one of the date fields year, month, date
 
 A value belongs to the nearest prefix to its left that encloses it, else to "general". A '-' at the start of
-a term negates the whole term; inside a term, the operand right after it.
+a term negates the whole term; inside a term, the operand right after it. A name without owner matches the tags of
+that name with any owner or none; with "@owner", only that owner's.
 """
 
 import re
@@ -38,11 +39,13 @@ _SPACE_IN_GROUP = "a space ends a term, so a group cannot contain spaces"
 
 @dataclass(frozen=True)
 class TagMatch:
-    """A tag, or with `any_name_starting` every tag whose name starts with `name` ("" means any tag)."""
+    """A tag, or with `any_name_starting` every tag whose name starts with `name` ("" means any tag); of any owner
+    or none, or with `owner`, only that owner's."""
 
     namespace: str
     name: str
     any_name_starting: bool = False
+    owner: str | None = None
 
 
 @dataclass(frozen=True)
@@ -153,11 +156,26 @@ class _TermParser:
             return self._date_value(namespace, text, start)
 
         star = text.find("*")
+        name_text, at, owner = text.partition("@")
+        if at:
+            return self._owned_value(namespace, name_text, owner, star, start)
+
         if star != -1 and star != len(text) - 1:
             raise self._error("'*' can only be at the end of a value", start + star)
 
-        name = unicodedata.normalize("NFC", text.removesuffix("*")).lower()
-        return TagMatch(namespace, name, any_name_starting=text.endswith("*"))
+        return TagMatch(namespace, _normalized(text.removesuffix("*")), any_name_starting=text.endswith("*"))
+
+    def _owned_value(self, namespace: str, name: str, owner: str, star: int, start: int) -> TagMatch:
+        if star != -1:
+            raise self._error("'*' cannot be combined with an owner", start + star)
+
+        if not name:
+            raise self._error("Expected a tag name before '@'", start)
+
+        if not owner or "@" in owner:
+            raise self._error("Expected one owner's name after '@'", start + len(name) + 1)
+
+        return TagMatch(namespace, _normalized(name), owner=_normalized(owner))
 
     def _date_value(self, field: str, text: str, start: int) -> DateMatch:
         first_text, separator, last_text = text.partition("..")
@@ -208,3 +226,7 @@ class _TermParser:
             expected = f"{expected}; {_SPACE_IN_GROUP}"
 
         return Problem(400, "invalid_query", "Invalid search query", expected, position=position)
+
+
+def _normalized(text: str) -> str:
+    return unicodedata.normalize("NFC", text).lower()

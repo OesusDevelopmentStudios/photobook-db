@@ -43,7 +43,8 @@ class TagAdmin:
             return new_tag, None
 
         namespace_names = self._tags.namespace_names()
-        self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names))
+        namesakes = self._tags.has_namesakes(old_tag)
+        self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names, namesakes))
         changed_ids = self._media.replace_tag(old_tag, new_tag)
         return new_tag, self._relayout_if_needed(changed_ids, {old_tag.namespace, new_tag.namespace}, user_id)
 
@@ -83,7 +84,8 @@ class TagAdmin:
         self._check_admin_may_change(tag.namespace)
         self._check_exists(tag)
         namespace_names = self._tags.namespace_names()
-        self._rewrite_terms(lambda term: without_tag_in_term(term, tag, namespace_names))
+        namesakes = self._tags.has_namesakes(tag)
+        self._rewrite_terms(lambda term: without_tag_in_term(term, tag, namespace_names, namesakes))
         changed_ids = self._media.replace_tag(tag, None)
         return self._relayout_if_needed(changed_ids, {tag.namespace}, user_id)
 

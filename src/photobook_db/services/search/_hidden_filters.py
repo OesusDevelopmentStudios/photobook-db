@@ -51,8 +51,12 @@ def _overlap(query_tags: list[TagMatch], filter_tags: list[TagMatch]) -> bool:
 
 
 def _same_tags(first: TagMatch, second: TagMatch) -> bool:
-    """Whether two matches can name a common tag: character:* and character:geralt can."""
+    """Whether two matches can name a common tag: character:* and character:hero can, and character:hero and
+    character:hero@sample_studio, but not two owners' hero."""
     if first.namespace != second.namespace:
+        return False
+
+    if first.owner is not None and second.owner is not None and first.owner != second.owner:
         return False
 
     if first.any_name_starting and second.name.startswith(first.name):
