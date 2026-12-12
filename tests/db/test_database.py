@@ -238,8 +238,10 @@ def migrate(database_path: Path, revision: str, downgrade: bool = False) -> None
     """As the server migrates: on its connection, foreign keys off meanwhile. Unlike open_database(), it can stop
     before the latest revision, so that a test can add rows as they were then."""
     engine = create_sqlite_engine(database_path)
-    migrate_database(engine, revision, downgrade)
-    engine.dispose()
+    try:
+        migrate_database(engine, revision, downgrade)
+    finally:
+        engine.dispose()  # also when a test expects the migration to fail
 
 
 def tag_names(database_path: Path, namespace: str) -> list[str]:

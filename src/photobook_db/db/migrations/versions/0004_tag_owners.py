@@ -46,7 +46,7 @@ def upgrade() -> None:
         sa.text(
             "INSERT INTO namespace (name, single_value, is_builtin, user_editable, fixed_values, created_at) "
             "VALUES (:name, 0, 1, 0, 0, :now)"
-        ),
+        ).bindparams(sa.bindparam("now", type_=sa.DateTime())),  # stored as the models store it
         {"name": COPYRIGHT_NAMESPACE, "now": datetime.now(UTC).replace(tzinfo=None)},
     )
 
