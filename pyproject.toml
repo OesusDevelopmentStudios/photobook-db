@@ -49,3 +49,6 @@ testpaths = ["tests"]
 # Test files mirror the source files, so names repeat (tests/api/v1/test_auth.py, tests/services/auth/test_auth.py).
 # -n: runs the tests in parallel worker processes; pass -n0 to run one test alone or to debug.
 addopts = ["--import-mode=importlib", "-n", "8"]
+# A warning fails the test that causes it, so none goes unnoticed (an untyped datetime once warned in every test).
+# Ignore a warning only where it is expected, with @pytest.mark.filterwarnings and the reason beside it.
+filterwarnings = ["error"]
