@@ -92,7 +92,7 @@ class TagsService:
         return kept[::-1]
 
     def check_user_editable(self, tags: Collection[TagName]) -> None:
-        """Raises 422 tag_read_only for tags of a namespace that only the server tags with, e.g. meta."""
+        """Raises 422 tag_read_only for tags of a namespace that only the server tags with: meta, copyright."""
         read_only = self.read_only_namespace_names()
         refused = [str(tag) for tag in tags if tag.namespace in read_only]
         if refused:
@@ -100,7 +100,8 @@ class TagsService:
                 422,
                 "tag_read_only",
                 "Tag set by the server",
-                "The server sets these tags from the file itself; they cannot be added or removed.",
+                "The server sets these tags itself (meta from the file, copyright from the owners of the other tags); "
+                "they cannot be added or removed.",
                 tags=refused,
             )
 

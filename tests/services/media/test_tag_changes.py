@@ -259,3 +259,66 @@ def test_a_rename_keeps_the_time_and_a_merge_keeps_the_existing_one(library: Lib
 
     assert library.added_at(renamed.id, "album:journey") == LONG_AGO
     assert library.added_at(merged.id, "album:journey") == LONG_AGO.replace(year=2026)
+
+
+def test_an_owned_tag_brings_its_owner_and_the_last_one_takes_it(library: Library) -> None:
+    image = library.add_media("red", ("hero@sample_studio", "kid@sample_studio", "summer"))
+    assert tag_texts(library.media.get_media(image.id)) == [
+        "copyright:sample_studio", "general:hero@sample_studio", "general:kid@sample_studio", "general:summer"
+    ]
+
+    changed = library.change_tags(image.id, add_tags=["villain@another_studio"], remove_tags=["hero@sample_studio"])
+
+    assert tag_texts(changed) == [
+        "copyright:another_studio", "copyright:sample_studio",
+        "general:kid@sample_studio", "general:summer", "general:villain@another_studio",
+    ]
+    changed = library.change_tags(image.id, add_tags=[], remove_tags=["kid@sample_studio", "villain@another_studio"])
+    assert tag_texts(changed) == ["general:summer"]
+
+
+def test_every_item_of_a_bulk_change_gets_the_owner(library: Library) -> None:
+    images = [library.add_media(colour, ("summer",)) for colour in ("red", "blue")]
+
+    library.change_tags_of_many([image.id for image in images], add_tags=["hero@sample_studio"], remove_tags=[])
+
+    for image in images:
+        assert "copyright:sample_studio" in tag_texts(library.media.get_media(image.id))
+
+
+def test_new_meta_tags_keep_the_owners(library: Library) -> None:
+    image = library.add_media("red", ("hero@sample_studio",))
+
+    library.media.set_meta_tags(image.id, [TagName("meta", "jpeg")])
+
+    assert "copyright:sample_studio" in tag_texts(library.media.get_media(image.id))
+
+
+def test_a_rename_to_an_owned_tag_gives_every_item_the_owner(library: Library) -> None:
+    images = [library.add_media(colour, ("hero",)) for colour in ("red", "blue")]
+
+    library.media.replace_tag(TagName("general", "hero"), TagName("general", "hero", "sample_studio"))
+
+    for image in images:
+        assert tag_texts(library.media.get_media(image.id)) == ["copyright:sample_studio", "general:hero@sample_studio"]
+
+
+def test_deleting_a_namespace_takes_the_owners_its_tags_brought(library: Library) -> None:
+    library.tags.create_namespace("weather", single_value=False)
+    image = library.add_media("red", ("weather:sunny@sample_studio", "summer"))
+
+    library.media.delete_namespace_tags("weather")
+
+    assert tag_texts(library.media.get_media(image.id)) == ["general:summer"]
+
+
+@pytest.mark.parametrize(
+    "change", [{"add_tags": ["copyright:sample_studio"]}, {"remove_tags": ["copyright:sample_studio"]}]
+)
+def test_users_neither_add_nor_remove_owners(library: Library, change: dict[str, list[str]]) -> None:
+    image = library.add_media("red", ("hero@sample_studio",))
+
+    problem = raised_problem(lambda: library.change_tags(image.id, **({"add_tags": [], "remove_tags": []} | change)))
+
+    assert (problem.status, problem.code) == (422, "tag_read_only")
+    assert "copyright:sample_studio" in tag_texts(library.media.get_media(image.id))

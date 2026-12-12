@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-from ...helpers import change_tags, upload_jpeg, user_tags
+from ...helpers import change_tags, jpeg_bytes, upload, upload_jpeg, user_tags
 
 
 def test_returns_items_with_tag_and_count(client: TestClient, user_headers: dict[str, str]) -> None:
@@ -83,7 +83,9 @@ def test_an_item_gets_lists_and_loses_an_owned_tag(client: TestClient, user_head
 
     assert response.status_code == 200, response.text
     item = client.get(f"/api/v1/media/{media_id}", headers=user_headers).json()
-    assert user_tags(item["tags"]) == ["character:hero@sample_studio", "general:kid@sample_studio"]
+    assert user_tags(item["tags"]) == [
+        "character:hero@sample_studio", "copyright:sample_studio", "general:kid@sample_studio"
+    ]
     listed = client.get("/api/v1/tags", params={"prefix": "hero"}, headers=user_headers).json()["items"]
     assert listed == [
         {"tag": "character:hero@sample_studio", "media_count": 1},
@@ -93,7 +95,7 @@ def test_an_item_gets_lists_and_loses_an_owned_tag(client: TestClient, user_head
     change_tags(client, user_headers, media_id, remove_tags=["character:hero@sample_studio"])
 
     item = client.get(f"/api/v1/media/{media_id}", headers=user_headers).json()
-    assert user_tags(item["tags"]) == ["general:kid@sample_studio"]
+    assert user_tags(item["tags"]) == ["copyright:sample_studio", "general:kid@sample_studio"]  # kid keeps the owner
 
 
 def test_an_owner_where_tags_have_none_is_refused(client: TestClient, user_headers: dict[str, str]) -> None:
@@ -103,3 +105,9 @@ def test_an_owner_where_tags_have_none_is_refused(client: TestClient, user_heade
 
     assert response.status_code == 422
     assert response.json()["code"] == "invalid_tag"
+
+
+def test_an_upload_cannot_name_an_owner_itself(client: TestClient, user_headers: dict[str, str]) -> None:
+    response = upload(client, user_headers, jpeg_bytes(), tags=["copyright:sample_studio"])
+
+    assert (response.status_code, response.json()["code"]) == (422, "tag_read_only")

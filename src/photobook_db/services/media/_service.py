@@ -18,6 +18,7 @@ from photobook_db.services.auth import UserInfo
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
+    COPYRIGHT_NAMESPACE,
     META_NAMESPACE,
     Owner,
     TagName,
@@ -519,7 +520,7 @@ class MediaService:
 
                 raise duplicate_media(new_media.sha256, existing_media_id) from None
 
-            tag_ids = _tag_ids(session, tags)
+            tag_ids = _tag_ids(session, _with_owners(tags))
             if tag_ids:
                 session.execute(insert(media_tag), _new_links(session, [(media.id, tag_id) for tag_id in tag_ids]))
 
@@ -541,7 +542,7 @@ class MediaService:
         changes: list[_TagChange] = []
         for media in media_rows:
             old_tags = current_tags.get(media.id, [])
-            new_tags = _tags_after_change(old_tags, additions, removals, single_value)
+            new_tags = _with_owners(_tags_after_change(old_tags, additions, removals, single_value))
             check(new_tags)
             removed = [tag for tag in old_tags if tag not in new_tags]
             change = _TagChange(media.id, removed, added=[tag for tag in new_tags if tag not in old_tags])
@@ -583,6 +584,13 @@ def _tags_after_change(
             tags.append(added)
 
     return tags
+
+
+def _with_owners(tags: list[TagName]) -> list[TagName]:
+    """The copyright tags follow from the others: each owner of one of them, once, and no other."""
+    kept = [tag for tag in tags if tag.namespace != COPYRIGHT_NAMESPACE]
+    owners = dict.fromkeys(TagName(COPYRIGHT_NAMESPACE, tag.owner) for tag in kept if tag.owner is not None)
+    return [*kept, *owners]
 
 
 def _no_check(_tags: list[TagName]) -> None:
