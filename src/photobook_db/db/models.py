@@ -19,7 +19,6 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
-    UniqueConstraint,
     false,
     text,
     true,
@@ -70,11 +69,16 @@ class Namespace(Base):
 
 class Tag(Base):
     __tablename__ = "tag"
-    __table_args__ = (UniqueConstraint("namespace_id", "name"),)
+    __table_args__ = (
+        # One tag per name and owner. Without ifnull(), SQLite would let two tags without owner share a name.
+        Index("ix_tag_namespace_id_name_owner_id", "namespace_id", "name", text("ifnull(owner_id, 0)"), unique=True),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     namespace_id: Mapped[int] = mapped_column(ForeignKey("namespace.id"))
     name: Mapped[str] = mapped_column(String(TAG_NAME_MAX_LENGTH))
+    # A tag of the copyright namespace: hero@sample_studio is another tag than hero, or hero@another_studio
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))
 
 
 class Media(Base):

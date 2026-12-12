@@ -70,9 +70,9 @@ def test_adds_builtin_namespaces(database: Database) -> None:
     with database.session() as session:
         namespaces = {namespace.name: namespace for namespace in session.scalars(select(Namespace))}
 
-    assert set(namespaces) == {"category", "author", "character", "rating", "album", "general", "meta"}
+    assert set(namespaces) == {"category", "author", "character", "rating", "album", "general", "meta", "copyright"}
     assert all(namespace.is_builtin for namespace in namespaces.values())
-    assert {name for name, namespace in namespaces.items() if not namespace.user_editable} == {"meta"}
+    assert {name for name, namespace in namespaces.items() if not namespace.user_editable} == {"meta", "copyright"}
     single_value_names = {name for name, namespace in namespaces.items() if namespace.single_value}
     assert single_value_names == {"category", "rating"}
 
@@ -95,9 +95,11 @@ def test_opening_again_keeps_data(database_path: Path) -> None:
     second_opening.close()
 
     assert image_count == 1
-    assert namespace_count == 7  # the built-in namespaces are not added twice
+    assert namespace_count == 8  # the built-in namespaces are not added twice
 
 
+# Alembic cannot compare it: test_a_tag_is_unique_by_name_and_owner checks it instead.
+@pytest.mark.filterwarnings("ignore:.*expression-based index '?ix_tag_namespace_id_name_owner_id")
 def test_models_match_migrations(database: Database) -> None:
     with database.engine.connect() as connection:
         differences = compare_metadata(MigrationContext.configure(connection), Base.metadata)
@@ -129,6 +131,23 @@ def test_tag_names_are_unique_within_a_namespace(database: Database) -> None:
         general = session.scalars(select(Namespace).where(Namespace.name == "general")).one()
         session.add_all([Tag(namespace_id=general.id, name="summer"), Tag(namespace_id=general.id, name="summer")])
 
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_a_tag_is_unique_by_name_and_owner(database: Database) -> None:
+    with database.session() as session:
+        namespace_rows = session.execute(select(Namespace.name, Namespace.id))
+        namespace_ids = {name: namespace_id for name, namespace_id in namespace_rows}
+        owners = [Tag(namespace_id=namespace_ids["copyright"], name=name) for name in ("studio_a", "studio_b")]
+        session.add_all(owners)
+        session.flush()
+        character = namespace_ids["character"]
+        session.add_all([Tag(namespace_id=character, name="hero", owner_id=owner.id) for owner in owners])
+        session.add(Tag(namespace_id=character, name="hero"))
+        session.commit()  # three tags: each owner's and one without
+
+        session.add(Tag(namespace_id=character, name="hero", owner_id=owners[0].id))
         with pytest.raises(IntegrityError):
             session.commit()
 
@@ -489,3 +508,121 @@ def test_undoing_0_3_0_gives_back_the_0_2_0_database(database_path: Path, tmp_pa
     fresh_0_2_0 = tmp_path / "fresh.sqlite3"
     migrate(fresh_0_2_0, RELEASE_0_2_0)
     assert comparable(schema(database_path)) == comparable(schema(fresh_0_2_0))
+
+
+TAG_OWNERS = "0004_tag_owners"
+# Without the fixed values of rating and category
+OWNED_TAG_ROWS = (
+    "SELECT namespace.name, tag.name, owner.name FROM tag JOIN namespace ON namespace.id = tag.namespace_id "
+    "LEFT JOIN tag AS owner ON owner.id = tag.owner_id WHERE namespace.fixed_values = 0 "
+    "ORDER BY namespace.name, tag.name"
+)
+
+
+def add_tags_with_at_signs(database_path: Path) -> None:
+    """On the 0.2.0 rows at 0.3.0: tags with '@' of every kind, an album named like another once its '@' goes, an
+    admin's own namespace called copyright, and restrictions and hidden filters naming such tags."""
+    tag = "INSERT INTO tag (id, namespace_id, name) SELECT {id}, id, '{name}' FROM namespace WHERE name = '{namespace}'"
+    execute(
+        database_path,
+        "INSERT INTO namespace (id, name, single_value, is_builtin, user_editable, fixed_values, created_at) "
+        "VALUES (30, 'copyright', 0, 0, 1, 0, '2025-01-01 00:00:00')",
+        *(tag.format(id=tag_id, namespace=namespace, name=name) for tag_id, namespace, name in (
+            (50, "character", "hero@sample_studio"),  # becomes hero, owned by sample_studio
+            (51, "general", "kid@sample_studio"),  # the same owner
+            (52, "general", "a@b@c"),  # two: no owner
+            (53, "general", "ends_with@"),  # no owner's name
+            (54, "album", "trip@home"),  # albums have no owners, and trip_home exists
+            (55, "album", "trip_home"),
+            (56, "copyright", "old_owner"),
+        )),
+        "INSERT INTO media_tag (media_id, tag_id, added_at, position) VALUES "
+        "(1, 50, '2025-04-01 00:00:00', NULL), (1, 51, '2025-04-02 00:00:00', NULL), "
+        "(2, 51, '2025-04-03 00:00:00', NULL), "
+        "(3, 52, '2025-04-01 00:00:00', NULL), (4, 56, '2025-04-01 00:00:00', NULL), "
+        "(1, 54, '2025-04-01 00:00:00', 1024), (2, 54, '2025-04-01 00:00:00', 2048), "
+        "(2, 55, '2025-04-01 00:00:00', 1024), (3, 55, '2025-04-01 00:00:00', 2048)",
+        "INSERT INTO user_restriction (user_id, term) VALUES "
+        "(5, 'character:hero@sample_studio'), (5, 'album:trip@home'), (5, 'album:trip@*'), "
+        "(5, 'character:villain@sample_studio'), (5, 'rating:private')",
+        "INSERT INTO user_pref (user_id, hidden_filters) VALUES "
+        "(5, '[\"kid@sample_studio\", \"a@b@c\", \"general:kid@sample_studio|-album:trip@home\", "
+        "\"rating:(private|x@y@z)\"]')",
+    )
+
+
+def test_upgrade_to_owners_splits_names_and_gives_items_their_owners(database_path: Path) -> None:
+    migrate(database_path, RELEASE_0_3_0)
+    add_0_2_0_rows(database_path)
+    add_tags_with_at_signs(database_path)
+
+    migrate(database_path, TAG_OWNERS)
+
+    assert rows(database_path, OWNED_TAG_ROWS) == [
+        ("album", "trip", None), ("album", "trip_home", None),
+        ("character", "hero", "sample_studio"),
+        ("copyright", "sample_studio", None),
+        ("general", "a_b_c", None), ("general", "ends_with_", None), ("general", "kid", "sample_studio"),
+        ("general", "summer", None),
+        ("old_copyright", "old_owner", None),
+    ]
+    assert rows(database_path, "SELECT is_builtin, user_editable FROM namespace WHERE name = 'copyright'") == [(1, 0)]
+    # Every item with an owned tag has its owner, once
+    assert rows(database_path, (
+        "SELECT media_tag.media_id FROM media_tag JOIN tag ON tag.id = media_tag.tag_id "
+        "WHERE tag.name = 'sample_studio' ORDER BY media_tag.media_id"
+    )) == [(1,), (2,)]
+    # The album that lost its '@' follows the album of its new name, in its own order
+    assert rows(database_path, "SELECT media_id, position FROM media_tag WHERE tag_id = 55 ORDER BY position") == [
+        (2, 1024), (3, 2048), (1, 3072)
+    ]
+    assert rows(database_path, "SELECT COUNT(*) FROM tag WHERE id = 54") == [(0,)]
+
+
+def test_upgrade_to_owners_blocks_at_least_what_restrictions_blocked(database_path: Path) -> None:
+    migrate(database_path, RELEASE_0_3_0)
+    add_0_2_0_rows(database_path)
+    add_tags_with_at_signs(database_path)
+
+    migrate(database_path, TAG_OWNERS)
+
+    assert rows(database_path, "SELECT term FROM user_restriction WHERE user_id = 5 ORDER BY term") == [
+        ("album:trip*",),  # was album:trip@*: cut at the '@', it blocks more, never less
+        ("album:trip_home",),
+        ("character:hero@sample_studio",),  # names the owned tag now
+        ("character:villain@sample_studio",),  # no such tag yet: blocks it once it exists
+        ("rating:private",),
+    ]
+    [(hidden_filters,)] = rows(database_path, "SELECT hidden_filters FROM user_pref WHERE user_id = 5")
+    # Each value naming a split tag stays; any other '@' becomes '_', so that every filter still reads
+    assert json.loads(str(hidden_filters)) == [
+        "kid@sample_studio", "a_b_c", "general:kid@sample_studio|-album:trip_home", "rating:(private|x_y_z)"
+    ]
+
+
+def test_undoing_owners_joins_them_to_the_names_again(database_path: Path, tmp_path: Path) -> None:
+    """The '_' that replaced an '@' stays, and so does the merged album."""
+    migrate(database_path, RELEASE_0_3_0)
+    add_0_2_0_rows(database_path)
+    add_tags_with_at_signs(database_path)
+    migrate(database_path, TAG_OWNERS)
+
+    migrate(database_path, RELEASE_0_3_0, downgrade=True)
+
+    assert rows(database_path, (
+        "SELECT namespace.name, tag.name FROM tag JOIN namespace ON namespace.id = tag.namespace_id "
+        "WHERE namespace.fixed_values = 0 ORDER BY namespace.name, tag.name"
+    )) == [
+        ("album", "trip"), ("album", "trip_home"),
+        ("character", "hero@sample_studio"),
+        ("copyright", "old_owner"),
+        ("general", "a_b_c"), ("general", "ends_with_"), ("general", "kid@sample_studio"), ("general", "summer"),
+    ]
+    assert rows(database_path, "SELECT is_builtin FROM namespace WHERE name = 'copyright'") == [(0,)]
+    # trip, summer, hero, kid and trip_home (merged with trip@home): the owner's link went
+    assert rows(database_path, "SELECT tag_id FROM media_tag WHERE media_id = 1 ORDER BY tag_id") == [
+        (40,), (41,), (50,), (51,), (55,)
+    ]
+    fresh_0_3_0 = tmp_path / "fresh.sqlite3"
+    migrate(fresh_0_3_0, RELEASE_0_3_0)
+    assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_0))
