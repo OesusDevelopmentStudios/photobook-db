@@ -25,6 +25,7 @@ from photobook_db.services.tags._queries import (
     COPYRIGHT_NAMESPACE,
     Owner,
     is_tag,
+    owned_by,
     owner_sort_key,
     owner_tag_id,
     with_owner,
@@ -144,6 +145,17 @@ class TagsService:
         query = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(is_tag(tag))
         with self._database.session() as session:
             return session.scalar(query) is not None
+
+    def owned_tags(self, owner: str) -> list[TagName]:
+        """The tags that copyright tag owns, by namespace and name."""
+        query = (
+            select(Namespace.name, Tag.name)
+            .join(Namespace, Tag.namespace_id == Namespace.id)
+            .where(owned_by(owner))
+            .order_by(Namespace.name, Tag.name)
+        )
+        with self._database.session() as session:
+            return [TagName(namespace, name, owner) for namespace, name in session.execute(query)]
 
     def has_namesakes(self, tag: TagName) -> bool:
         """Whether another tag has its namespace and name: another owner's, or the one without owner."""

@@ -6,6 +6,7 @@ import pytest
 from photobook_db.services.search import (
     parse_query,
     renamed_in_term,
+    replaced_in_term,
     term_text,
     without_namespace_in_term,
     without_tag_in_term,
@@ -138,3 +139,19 @@ def test_a_deleted_tag_leaves_a_name_that_still_names_others(
     term: str, tag: TagName, namesakes_remain: bool, remaining: str | None
 ) -> None:
     assert without_tag_in_term(term, tag, NAMESPACES, namesakes_remain) == remaining
+
+
+STUDIO_A = TagName("copyright", "studio_a")
+
+
+@pytest.mark.parametrize(
+    ("term", "replacements", "replaced"),
+    [
+        ("copyright:studio_a", [HERO, TagName("general", "kid")], "character:hero|general:kid"),
+        ("copyright:studio_a", [HERO], "character:hero"),
+        ("copyright:studio_a|rating:private", [], "rating:private"),  # owned nothing: as a deleted tag
+        ("copyright:studio_b", [HERO], "copyright:studio_b"),  # not named: kept as written
+    ],
+)
+def test_a_tag_can_be_replaced_by_several(term: str, replacements: list[TagName], replaced: str | None) -> None:
+    assert replaced_in_term(term, STUDIO_A, replacements, NAMESPACES | {"copyright"}) == replaced

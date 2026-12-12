@@ -14,6 +14,7 @@ from photobook_db.services.search._conditions import matching_condition
 from photobook_db.services.search._hidden_filters import FilteredQuery, apply_hidden_filters
 from photobook_db.services.search._rewrite import (
     renamed_in_term,
+    replaced_in_term,
     term_text,
     without_namespace_in_term,
     without_tag_in_term,
@@ -57,6 +58,7 @@ __all__ = [
     "matching_condition",
     "parse_query",
     "renamed_in_term",
+    "replaced_in_term",
     "tag_matches",
     "term_text",
     "without_namespace_in_term",

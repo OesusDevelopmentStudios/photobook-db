@@ -19,7 +19,32 @@ def renamed_in_term(
     if not _names(tree, lambda node: _names_tag(node, old_tag)):
         return term
 
-    return term_text(_renamed(tree, old_tag, new_tag, namesakes_remain))
+    def renamed(match: TagMatch) -> Node:
+        new_match = TagMatch(new_tag.namespace, new_tag.name, owner=new_tag.owner)
+        if match.owner is None and _names_tag(match, new_tag):
+            return match  # hero names hero@sample_studio too
+
+        return AnyOf((match, new_match)) if match.owner is None and namesakes_remain else new_match
+
+    return term_text(_mapped(tree, old_tag, renamed))
+
+
+def replaced_in_term(
+    term: str, tag: TagName, replacements: list[TagName], namespace_names: Collection[str]
+) -> str | None:
+    """Where the term names the tag, it names any of the replacements instead: a deleted owner's restriction
+    copyright:sample_studio → character:hero|general:kid, the tags it owned. Without replacements, as
+    without_tag_in_term()."""
+    if not replacements:
+        return without_tag_in_term(term, tag, namespace_names)
+
+    tree = _parse_term(term, namespace_names)
+    if not _names(tree, lambda node: _names_tag(node, tag)):
+        return term
+
+    matches = tuple(dict.fromkeys(TagMatch(new.namespace, new.name, owner=new.owner) for new in replacements))
+    replacement = matches[0] if len(matches) == 1 else AnyOf(matches)
+    return term_text(_mapped(tree, tag, lambda _match: replacement))
 
 
 def without_tag_in_term(
@@ -113,21 +138,17 @@ def _names(node: Node, matches: Callable[[Node], bool]) -> bool:
     return matches(node)
 
 
-def _renamed(node: Node, old_tag: TagName, new_tag: TagName, namesakes_remain: bool) -> Node:
-    if _names_tag(node, old_tag):
+def _mapped(node: Node, tag: TagName, change: Callable[[TagMatch], Node]) -> Node:
+    """The tree with each value naming the tag changed; repeats that result are dropped."""
+    if _names_tag(node, tag):
         assert isinstance(node, TagMatch)
-        new_match = TagMatch(new_tag.namespace, new_tag.name, owner=new_tag.owner)
-        if node.owner is None and _names_tag(node, new_tag):
-            return node  # hero names hero@sample_studio too
-
-        return AnyOf((node, new_match)) if node.owner is None and namesakes_remain else new_match
+        return change(node)
 
     if isinstance(node, Not):
-        return Not(_renamed(node.operand, old_tag, new_tag, namesakes_remain))
+        return Not(_mapped(node.operand, tag, change))
 
     if isinstance(node, (All, AnyOf)):
-        renamed = (_renamed(operand, old_tag, new_tag, namesakes_remain) for operand in node.operands)
-        operands = tuple(dict.fromkeys(renamed))
+        operands = tuple(dict.fromkeys(_mapped(operand, tag, change) for operand in node.operands))
         return operands[0] if len(operands) == 1 else type(node)(operands)
 
     return node

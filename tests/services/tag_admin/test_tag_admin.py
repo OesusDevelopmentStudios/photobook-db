@@ -273,3 +273,74 @@ def test_deleting_one_owners_tag_keeps_a_restriction_on_the_name(library: Librar
     library.tag_admin.delete_tag(library.tags.parse_tag("character:hero@studio_a"), library.admin.id)
 
     assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero"]
+
+
+def test_an_owner_set_for_a_tag_reaches_every_item_and_merges(library: Library) -> None:
+    plain = library.add_media("red", ("character:hero",))
+    owned = library.add_media("blue", ("character:hero@studio_a",))
+
+    library.tag_admin.set_owner(TagName("character", "hero"), "studio_a", library.admin.id)
+
+    for image in (plain, owned):
+        assert library.tags_of(image) == ["character:hero@studio_a", "copyright:studio_a"]
+    assert not library.exists("character:hero")
+
+
+def test_an_owner_taken_from_a_tag_leaves_its_items(library: Library) -> None:
+    image = library.add_media("red", ("character:hero@studio_a",))
+
+    library.tag_admin.set_owner(TagName("character", "hero", "studio_a"), None, library.admin.id)
+
+    assert library.tags_of(image) == ["character:hero"]
+    assert library.tags.owned_tags("studio_a") == []
+
+
+def test_a_renamed_owner_takes_its_tags_along_and_merges_them(library: Library) -> None:
+    restrict(library, library.restricted_user.id, ["character:hero@studio_a", "copyright:studio_a"])
+    hero = library.add_media("red", ("character:hero@studio_a",))
+    kid = library.add_media("blue", ("kid@studio_a",))
+    other = library.add_media("green", ("character:hero@studio_b",))
+
+    library.rename("copyright:studio_a", "copyright:studio_b")
+
+    assert library.tags_of(hero) == library.tags_of(other) == ["character:hero@studio_b", "copyright:studio_b"]
+    assert library.tags_of(kid) == ["copyright:studio_b", "general:kid@studio_b"]
+    assert not library.exists("copyright:studio_a")
+    assert library.access.restricted_tags(library.restricted_user.id) == [
+        "character:hero@studio_b", "copyright:studio_b"
+    ]
+
+
+def test_a_deleted_owners_tags_stay_without_owner_and_its_restriction_blocks_them(library: Library) -> None:
+    restrict(library, library.restricted_user.id, ["copyright:studio_a"])
+    hero = library.add_media("red", ("character:hero@studio_a",))
+    kid = library.add_media("blue", ("kid@studio_a",))
+    namesake = library.add_media("green", ("character:hero",))
+
+    library.delete("copyright:studio_a")
+
+    assert library.tags_of(hero) == library.tags_of(namesake) == ["character:hero"]
+    assert library.tags_of(kid) == ["general:kid"]
+    assert not library.exists("copyright:studio_a")
+    # Never more visible than before: the owner's restriction names the tags it owned, which blocks the namesake too
+    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero", "general:kid"]
+    restrictions = library.access.restrictions_for(library.restricted_user)
+    assert not any(library.media.is_visible(image.id, restrictions) for image in (hero, kid, namesake))
+
+
+@pytest.mark.parametrize(
+    ("old_tag", "new_tag"), [("character:hero", "copyright:hero"), ("copyright:studio_a", "general:studio_a")]
+)
+def test_no_tag_moves_into_or_out_of_copyright(library: Library, old_tag: str, new_tag: str) -> None:
+    library.add_media("red", ("character:hero@studio_a", "character:hero"))
+
+    problem = raised_problem(lambda: library.rename(old_tag, new_tag))
+
+    assert (problem.status, problem.code) == (422, "invalid_tag")
+    assert library.exists(old_tag)
+
+
+def test_an_owner_can_be_made_before_any_tag_has_it(library: Library) -> None:
+    library.tag_admin.create_tag("copyright:Studio C")
+
+    assert library.exists("copyright:studio_c")
