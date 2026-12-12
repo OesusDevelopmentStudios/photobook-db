@@ -106,6 +106,53 @@ def test_parses_and_normalises_a_tag(tags: TagsService) -> None:
     assert tags.parse_tag("Author:Sample Artist") == TagName("author", "sample_artist")
 
 
+def test_parses_an_owner_by_the_name_rules(tags: TagsService) -> None:
+    assert tags.parse_tag("Character:Hero@Sample Studio") == TagName("character", "hero", "sample_studio")
+    assert tags.parse_tag("kid@sample_studio") == TagName("general", "kid", "sample_studio")
+
+
+@pytest.mark.parametrize(
+    ("text", "detail"),
+    [
+        ("hero@", "An owner's name cannot be empty."),
+        ("hero@a@b", "An owner's name cannot contain '@': it separates a tag from its owner."),
+        ("@sample_studio", "A tag name cannot be empty."),
+        ("album:trip@sample_studio", "Tags in album cannot have an owner."),
+        ("rating:private@sample_studio", "Tags in rating cannot have an owner."),
+        ("meta:video@sample_studio", "Tags in meta cannot have an owner."),
+        ("copyright:sample_studio@another", "Tags in copyright cannot have an owner."),
+    ],
+)
+def test_refuses_a_broken_owner_or_one_where_tags_have_none(tags: TagsService, text: str, detail: str) -> None:
+    problem = raised_problem(lambda: tags.parse_tag(text))
+
+    assert (problem.status, problem.code, problem.detail) == (422, "invalid_tag", detail)
+
+
+def test_an_owned_tag_brings_its_owner(tags: TagsService) -> None:
+    tags.create_tag(TagName("character", "hero", "sample_studio"))
+
+    assert tags.tag_exists(TagName("character", "hero", "sample_studio"))
+    assert tags.tag_exists(TagName("copyright", "sample_studio"))
+    assert not tags.tag_exists(TagName("character", "hero"))  # another tag
+
+
+def test_lists_each_owners_tag_on_its_own(tags: TagsService) -> None:
+    for owner in ("studio_b", None, "studio_a"):
+        tags.create_tag(TagName("character", "hero", owner))
+
+    pages = []
+    cursor = None
+    while len(pages) < 5:
+        page = tags.tag_page("hero", limit=1, cursor=cursor)
+        pages.append([str(match.tag) for match in page.items])
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+
+    assert pages == [["character:hero"], ["character:hero@studio_a"], ["character:hero@studio_b"]]
+
+
 def test_new_namespace_becomes_a_tag_prefix(tags: TagsService) -> None:
     assert tags.parse_tag("weather:sunny") == TagName("general", "weather:sunny")
 

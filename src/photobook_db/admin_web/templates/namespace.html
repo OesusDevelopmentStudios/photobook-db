@@ -61,9 +61,9 @@ so they cannot be added, renamed or deleted here.</p>
 <table>
     <tr><th>{{ kind | capitalize }}</th><th>Photos and videos</th>{% if namespace.user_editable %}<th></th>{% endif %}</tr>
     {% for match, tag_path in tags %}
-    {% set refused = renaming is not none and renaming.tag_name == match.tag.name %}
+    {% set refused = renaming is not none and renaming.tag_name == match.tag.name_with_owner() %}
     <tr>
-        <td><code>{{ match.tag.name }}</code></td>
+        <td><code>{{ match.tag.name_with_owner() }}</code></td>
         <td>{{ match.media_count }}</td>
         {% if namespace.user_editable %}
         <td class="row-actions">
@@ -77,7 +77,7 @@ so they cannot be added, renamed or deleted here.</p>
                     <input type="hidden" name="search" value="{{ search }}">
                     <input type="hidden" name="cursor" value="{{ cursor or '' }}">
                     <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New tag"
-                           value="{{ renaming.new_tag if refused else match.tag.name }}">
+                           value="{{ renaming.new_tag if refused else match.tag.name_with_owner() }}">
                     <button type="submit">Rename</button>
                 </form>
             </details>

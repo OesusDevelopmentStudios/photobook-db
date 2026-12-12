@@ -118,7 +118,7 @@ def tags_path(namespace_name: str) -> str:
 
 
 def tag_path(tag: TagName) -> str:
-    return f"{tags_path(tag.namespace)}/{quote(tag.name, safe='')}"
+    return f"{tags_path(tag.namespace)}/{quote(tag.name_with_owner(), safe='')}"
 
 
 def tags_page(

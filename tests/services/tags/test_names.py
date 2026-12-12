@@ -8,6 +8,7 @@ from photobook_db.services.tags import (
     TagName,
     normalized_namespace_name,
     normalized_tag_name,
+    split_owner,
     split_tag,
 )
 from photobook_db.utils.problems import Problem
@@ -66,6 +67,7 @@ def test_rejects_with_a_fixed_detail(name: str, detail: str) -> None:
         *(pytest.param(name, "search operator", id=f"rejects_search_operators-{name}")
           for name in ["a,b", "a|b", "(a", "a)", "sam*"]),
         pytest.param("-summer", "cannot start with '-'", id="rejects_leading_minus"),
+        pytest.param("hero@sample_studio", "separates a tag from its owner", id="rejects_the_owner_separator"),
         pytest.param("x" * 101, "at most 100 characters", id="rejects_more_than_one_hundred_characters"),
     ],
 )
@@ -111,3 +113,22 @@ def test_rejects_namespace_names(name: str, part_of_message: str) -> None:
     assert raised.value.code == "validation_error"
     assert raised.value.extra["errors"][0]["field"] == "name"
     assert part_of_message in raised.value.extra["errors"][0]["message"]
+
+
+def test_a_tag_is_written_with_its_owner() -> None:
+    assert str(TagName("character", "hero", "sample_studio")) == "character:hero@sample_studio"
+    assert str(TagName("character", "hero")) == "character:hero"
+    assert TagName("character", "hero") != TagName("character", "hero", "sample_studio")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("hero@sample_studio", ("hero", "sample_studio")),
+        ("hero", ("hero", None)),
+        ("hero@", ("hero", "")),  # the name rules refuse it later
+        ("a@b@c", ("a", "b@c")),
+    ],
+)
+def test_splits_the_owner_at_the_first_separator(text: str, expected: tuple[str, str | None]) -> None:
+    assert split_owner(text) == expected

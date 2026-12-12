@@ -13,7 +13,7 @@ from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web.namespaces import PageNotes, Renaming, tag_path, tags_page, tags_path
 from photobook_db.services.jobs import JobInfo
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import TagName
+from photobook_db.services.tags import TagName, split_owner
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces/{namespace}/tags/{name}")
@@ -31,7 +31,7 @@ def rename_tag(
 ) -> Response:
     try:
         new_tag_text = _in_namespace(request, namespace, new_tag)
-        renamed, job = _tag_admin(request).rename_tag(TagName(namespace, name), new_tag_text, session.user.id)
+        renamed, job = _tag_admin(request).rename_tag(_tag(namespace, name), new_tag_text, session.user.id)
     except Problem as problem:
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)
         return tags_page(request, session, namespace, search, cursor or None, notes, renaming=Renaming(name, new_tag))
@@ -43,7 +43,7 @@ def rename_tag(
 
 @router.get("/delete", response_class=HTMLResponse)
 def confirm_deletion(request: Request, session: AdminPage, namespace: str, name: str) -> HTMLResponse:
-    tag = TagName(namespace, name)
+    tag = _tag(namespace, name)
     media_count = request.app.state.tags.media_count(tag)
     if media_count is None:
         raise PageError(404, "This tag does not exist (any more).")
@@ -62,7 +62,7 @@ def confirm_deletion(request: Request, session: AdminPage, namespace: str, name:
 @router.post("/delete")
 def delete_tag(request: Request, session: AdminForm, namespace: str, name: str) -> RedirectResponse:
     try:
-        job = _tag_admin(request).delete_tag(TagName(namespace, name), session.user.id)
+        job = _tag_admin(request).delete_tag(_tag(namespace, name), session.user.id)
     except Problem as problem:
         if problem.status == 404:
             raise PageError(404, "This tag does not exist (any more).") from None
@@ -70,6 +70,11 @@ def delete_tag(request: Request, session: AdminForm, namespace: str, name: str) 
         raise PageError(problem.status, problem_message(problem)) from None
 
     return RedirectResponse(_with_job(f"{tags_path(namespace)}?deleted=true", job), status_code=303)
+
+
+def _tag(namespace: str, name_in_path: str) -> TagName:
+    """The path holds the owner too, as tag_path() writes it: hero@sample_studio."""
+    return TagName(namespace, *split_owner(name_in_path))
 
 
 def _in_namespace(request: Request, namespace: str, typed: str) -> str:

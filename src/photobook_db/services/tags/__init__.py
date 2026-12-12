@@ -3,11 +3,14 @@
 
 from photobook_db.services.tags._names import (
     GENERAL_NAMESPACE,
+    OWNER_SEPARATOR,
     TagName,
     normalized_namespace_name,
     normalized_tag_name,
+    split_owner,
     split_tag,
 )
+from photobook_db.services.tags._queries import COPYRIGHT_NAMESPACE, Owner, is_tag, owner_tag_id, with_owner
 from photobook_db.services.tags._service import (
     ALBUM_NAMESPACE,
     META_NAMESPACE,
@@ -19,14 +22,21 @@ from photobook_db.services.tags._service import (
 
 __all__ = [
     "ALBUM_NAMESPACE",
+    "COPYRIGHT_NAMESPACE",
     "GENERAL_NAMESPACE",
     "META_NAMESPACE",
+    "OWNER_SEPARATOR",
+    "Owner",
     "NamespaceInfo",
     "TagCount",
     "TagName",
     "TagPage",
     "TagsService",
+    "is_tag",
     "normalized_namespace_name",
     "normalized_tag_name",
+    "owner_tag_id",
+    "split_owner",
     "split_tag",
+    "with_owner",
 ]

@@ -16,8 +16,18 @@ from photobook_db.services.tags._names import (
     TagName,
     normalized_name_prefix,
     normalized_namespace_name,
+    normalized_owner_name,
     normalized_tag_name,
+    split_owner,
     split_tag,
+)
+from photobook_db.services.tags._queries import (
+    COPYRIGHT_NAMESPACE,
+    Owner,
+    is_tag,
+    owner_sort_key,
+    owner_tag_id,
+    with_owner,
 )
 from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
@@ -47,6 +57,8 @@ class TagCount:
 
 META_NAMESPACE = "meta"
 ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
+# Besides these, namespaces with fixed values (ratings) have no owners
+_WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
 
 # Sorts after every other character, so names from `prefix` up to `prefix + this` start with `prefix`.
 _LAST_CHARACTER = "\U0010ffff"
@@ -111,16 +123,24 @@ class TagsService:
         return values
 
     def parse_tag(self, text: str) -> TagName:
-        """"Author:Sample Artist" → author:sample_artist. Raises 422 invalid_tag."""
-        namespace, name = split_tag(text, self.namespace_names())
-        return TagName(namespace, normalized_tag_name(name))
+        """"Author:Sample Artist" → author:sample_artist; "hero@Sample Studio" → general:hero@sample_studio.
+        Raises 422 invalid_tag, also for an owner in a namespace whose tags have none."""
+        namespace, rest = split_tag(text, self.namespace_names())
+        name, owner = split_owner(rest)
+        owner = None if owner is None else normalized_owner_name(owner, text)
+        tag = TagName(namespace, normalized_tag_name(name), owner)
+        if tag.owner is not None and namespace not in self.namespaces_with_owners():
+            raise Problem(422, "invalid_tag", "Invalid tag", f"Tags in {namespace} cannot have an owner.", tag=text)
+
+        return tag
+
+    def namespaces_with_owners(self) -> set[str]:
+        query = select(Namespace.name).where(Namespace.fixed_values.is_(False), Namespace.name.not_in(_WITHOUT_OWNERS))
+        with self._database.session() as session:
+            return set(session.scalars(query))
 
     def tag_exists(self, tag: TagName) -> bool:
-        query = (
-            select(Tag.id)
-            .join(Namespace, Tag.namespace_id == Namespace.id)
-            .where(Namespace.name == tag.namespace, Tag.name == tag.name)
-        )
+        query = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(is_tag(tag))
         with self._database.session() as session:
             return session.scalar(query) is not None
 
@@ -128,7 +148,7 @@ class TagsService:
         """Counts all media, also hidden ones, but not deleted ones; None if the tag does not exist."""
         query = (
             _with_media(select(func.count(Media.id)).select_from(Tag).join(Namespace, Tag.namespace_id == Namespace.id))
-            .where(Namespace.name == tag.namespace, Tag.name == tag.name)
+            .where(is_tag(tag))
             .group_by(Tag.id)
         )
         with self._database.session() as session:
@@ -136,25 +156,24 @@ class TagsService:
 
     def media_counts(self, tags: list[TagName]) -> list[TagCount]:
         """In one query: the viewer asks for every tag of the media item on screen."""
-        names_by_namespace: dict[str, list[str]] = {}
-        for tag in tags:
-            names_by_namespace.setdefault(tag.namespace, []).append(tag.name)
-
-        if not names_by_namespace:
+        if not tags:
             return []
 
-        wanted = or_(*(and_(Namespace.name == ns, Tag.name.in_(names)) for ns, names in names_by_namespace.items()))
         query = (
             _with_media(
-                select(Namespace.name, Tag.name, func.count(Media.id))
-                .select_from(Tag)
-                .join(Namespace, Tag.namespace_id == Namespace.id)
+                with_owner(
+                    select(Namespace.name, Tag.name, Owner.name, func.count(Media.id))
+                    .select_from(Tag)
+                    .join(Namespace, Tag.namespace_id == Namespace.id)
+                )
             )
-            .where(wanted)
+            .where(or_(*(is_tag(tag) for tag in dict.fromkeys(tags))))
             .group_by(Tag.id)
         )
         with self._database.session() as session:
-            counts = {TagName(namespace, name): count for namespace, name, count in session.execute(query)}
+            counts = {
+                TagName(namespace, name, owner): count for namespace, name, owner, count in session.execute(query)
+            }
 
         return [TagCount(tag, counts.get(tag, 0)) for tag in tags]
 
@@ -175,10 +194,11 @@ class TagsService:
         return TagPage(items, _encode_cursor(items[-1]) if len(found) > limit else None)
 
     def create_tag(self, tag: TagName) -> None:
-        """Raises 409 already_exists."""
+        """Also its owner, if new. Raises 409 already_exists."""
         with self._database.session() as session:
             namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == tag.namespace))
-            session.add(Tag(namespace_id=namespace_id, name=tag.name))
+            owner_id = None if tag.owner is None else owner_tag_id(session, tag.owner)
+            session.add(Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_id))
             try:
                 session.commit()
             except IntegrityError:
@@ -200,9 +220,15 @@ class TagsService:
 
         media_count = func.count(Media.id)
         query = (
-            _with_media(select(Namespace.name, Tag.name, media_count).join(Namespace, Tag.namespace_id == Namespace.id))
+            _with_media(
+                with_owner(
+                    select(Namespace.name, Tag.name, Owner.name, media_count).join(
+                        Namespace, Tag.namespace_id == Namespace.id
+                    )
+                )
+            )
             .group_by(Tag.id)
-            .order_by(media_count.desc(), Namespace.name, Tag.name)
+            .order_by(media_count.desc(), Namespace.name, Tag.name, owner_sort_key())
         )
         if namespaces:
             query = query.where(Namespace.name == namespaces.pop())
@@ -213,7 +239,8 @@ class TagsService:
         if after is not None:
             same_count_later = and_(
                 media_count == after.media_count,
-                tuple_(Namespace.name, Tag.name) > tuple_(after.tag.namespace, after.tag.name),
+                tuple_(Namespace.name, Tag.name, owner_sort_key())
+                > tuple_(after.tag.namespace, after.tag.name, after.tag.owner or ""),
             )
             query = query.having(or_(media_count < after.media_count, same_count_later))
 
@@ -224,8 +251,8 @@ class TagsService:
         with self._database.session() as session:
             while len(found) < limit:
                 rows = session.execute(query.limit(batch_size).offset(offset)).all()
-                for namespace_name, tag_name, count in rows:
-                    tag = TagName(namespace_name, tag_name)
+                for namespace_name, tag_name, owner, count in rows:
+                    tag = TagName(namespace_name, tag_name, owner)
                     if is_hidden is None or not is_hidden(tag):
                         found.append(TagCount(tag, count))
 
@@ -359,11 +386,11 @@ def _decode_cursor(cursor: str) -> TagCount:
     try:
         content = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
         count, text = content["count"], content["tag"]
-        namespace, separator, name = text.partition(":")
+        namespace, separator, rest = text.partition(":")
         if not isinstance(count, int) or not separator:
             raise ValueError
 
-        return TagCount(TagName(namespace, name), count)
+        return TagCount(TagName(namespace, *split_owner(rest)), count)
     except (binascii.Error, ValueError, TypeError, KeyError, AttributeError, UnicodeDecodeError):
         raise validation_error("query.cursor", "Use next_cursor of the previous page.") from None
 

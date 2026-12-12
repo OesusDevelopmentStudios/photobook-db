@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-from ...helpers import upload_jpeg
+from ...helpers import change_tags, upload_jpeg, user_tags
 
 
 def test_returns_items_with_tag_and_count(client: TestClient, user_headers: dict[str, str]) -> None:
@@ -72,3 +72,34 @@ def test_a_tag_nothing_has_yet_is_suggested_last(client: TestClient, user_header
     pages = general_tag_pages(client, user_headers, limit=1)
 
     assert pages == [[("general:summer", 2)], [("general:beach", 1)], [("general:lake", 0)]]
+
+
+def test_an_item_gets_lists_and_loses_an_owned_tag(client: TestClient, user_headers: dict[str, str]) -> None:
+    media_id = upload_jpeg(client, user_headers, "teal", tags=["character:hero", "kid@Sample Studio"])
+
+    response = change_tags(
+        client, user_headers, media_id, add_tags=["character:Hero@Sample Studio"], remove_tags=["character:hero"]
+    )
+
+    assert response.status_code == 200, response.text
+    item = client.get(f"/api/v1/media/{media_id}", headers=user_headers).json()
+    assert user_tags(item["tags"]) == ["character:hero@sample_studio", "general:kid@sample_studio"]
+    listed = client.get("/api/v1/tags", params={"prefix": "hero"}, headers=user_headers).json()["items"]
+    assert listed == [
+        {"tag": "character:hero@sample_studio", "media_count": 1},
+        {"tag": "character:hero", "media_count": 0},  # a tag stays when its last item loses it
+    ]
+
+    change_tags(client, user_headers, media_id, remove_tags=["character:hero@sample_studio"])
+
+    item = client.get(f"/api/v1/media/{media_id}", headers=user_headers).json()
+    assert user_tags(item["tags"]) == ["general:kid@sample_studio"]
+
+
+def test_an_owner_where_tags_have_none_is_refused(client: TestClient, user_headers: dict[str, str]) -> None:
+    media_id = upload_jpeg(client, user_headers, "teal")
+
+    response = change_tags(client, user_headers, media_id, add_tags=["album:trip@sample_studio"])
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_tag"

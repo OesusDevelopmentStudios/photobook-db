@@ -16,7 +16,17 @@ from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag,
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
 from photobook_db.services.storage import StorageService
-from photobook_db.services.tags import ALBUM_NAMESPACE, META_NAMESPACE, TagName, TagsService, normalized_tag_name
+from photobook_db.services.tags import (
+    ALBUM_NAMESPACE,
+    META_NAMESPACE,
+    Owner,
+    TagName,
+    TagsService,
+    is_tag,
+    normalized_tag_name,
+    owner_tag_id,
+    with_owner,
+)
 from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
 
@@ -215,9 +225,7 @@ class MediaService:
         404 not_found."""
         with self._database.session() as session:
             old_tag_id = session.scalar(
-                select(Tag.id)
-                .join(Namespace, Tag.namespace_id == Namespace.id)
-                .where(Namespace.name == old_tag.namespace, Tag.name == old_tag.name)
+                select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(is_tag(old_tag))
             )
             if old_tag_id is None:
                 raise Problem(404, "not_found", "Tag not found")
@@ -250,16 +258,16 @@ class MediaService:
     def delete_namespace_tags(self, namespace: str) -> list[int]:
         """In one transaction. Returns the ids of the changed media."""
         with self._database.session() as session:
-            namespace_tags = (
-                select(Tag.id, Tag.name)
+            namespace_tags = with_owner(
+                select(Tag.id, Tag.name, Owner.name)
                 .join(Namespace, Tag.namespace_id == Namespace.id)
                 .where(Namespace.name == namespace)
             )
             rows = session.execute(namespace_tags).all()
-            tag_ids = [tag_id for tag_id, _name in rows]
+            tag_ids = [tag_id for tag_id, _name, _owner in rows]
             tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_(tag_ids)).distinct()
             media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
-            removals = {TagName(namespace, name) for _tag_id, name in rows}
+            removals = {TagName(namespace, name, owner) for _tag_id, name, owner in rows}
             changed_ids = self._change_tags(session, media_rows, tagged_ids, [], removals, _no_check)
             session.execute(delete(Tag).where(Tag.id.in_(tag_ids)))
             session.commit()
@@ -706,9 +714,12 @@ def _tag_ids(session: Session, tags: list[TagName]) -> list[int]:
     tag_ids = []
     for tag_name in dict.fromkeys(tags):
         namespace_id = namespace_ids[tag_name.namespace]
-        tag = session.scalars(select(Tag).where(Tag.namespace_id == namespace_id, Tag.name == tag_name.name)).first()
+        owner_id = None if tag_name.owner is None else owner_tag_id(session, tag_name.owner)
+        tag = session.scalars(
+            select(Tag).where(Tag.namespace_id == namespace_id, Tag.name == tag_name.name, Tag.owner_id.is_(owner_id))
+        ).first()
         if tag is None:
-            tag = Tag(namespace_id=namespace_id, name=tag_name.name)
+            tag = Tag(namespace_id=namespace_id, name=tag_name.name, owner_id=owner_id)
             session.add(tag)
             session.flush()
 
@@ -724,15 +735,17 @@ def _record(session: Session, media: Media) -> MediaRecord:
 def _tags_of(session: Session, media_ids: list[int] | Select[tuple[int]]) -> dict[int, list[TagName]]:
     """A query for the ids avoids SQLite's limit on the number of values in one statement."""
     tag_rows = session.execute(
-        select(media_tag.c.media_id, Namespace.name, Tag.name)
-        .join(Tag, Tag.namespace_id == Namespace.id)
-        .join(media_tag, media_tag.c.tag_id == Tag.id)
+        with_owner(
+            select(media_tag.c.media_id, Namespace.name, Tag.name, Owner.name)
+            .join(Tag, Tag.namespace_id == Namespace.id)
+            .join(media_tag, media_tag.c.tag_id == Tag.id)
+        )
         .where(media_tag.c.media_id.in_(media_ids))
-        .order_by(Namespace.name, Tag.name)
+        .order_by(Namespace.name, Tag.name, Owner.name)  # SQLite sorts NULL first: a tag without owner first
     )
     tags: dict[int, list[TagName]] = {}
-    for media_id, namespace, name in tag_rows:
-        tags.setdefault(media_id, []).append(TagName(namespace, name))
+    for media_id, namespace, name, owner in tag_rows:
+        tags.setdefault(media_id, []).append(TagName(namespace, name, owner))
 
     return tags
 
