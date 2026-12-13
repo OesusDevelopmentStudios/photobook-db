@@ -91,14 +91,26 @@ def test_renaming_a_folder_tag_moves_the_files(library: Library) -> None:
     assert (library.library_dir / library.media.get_media(image.id).storage_path).is_file()
 
 
-def test_new_tag_in_a_single_value_namespace_replaces_the_current_one(library: Library) -> None:
-    image = library.add_media("red", ("category:photo", "painting"))
+@pytest.mark.parametrize(
+    ("old_tag", "new_tag"),
+    [
+        ("general:painting", "category:artwork"),
+        ("general:painting", "album:painting"),
+        ("character:hero", "copyright:hero"),
+        ("copyright:studio_a", "general:studio_a"),
+        ("general:painting", "meta:painting"),
+    ],
+)
+def test_a_tag_stays_in_its_namespace(library: Library, old_tag: str, new_tag: str) -> None:
+    image = library.add_media("red", ("category:photo", "painting", "character:hero@studio_a", "character:hero"))
+    before = library.tags_of(image), library.exists(new_tag)
 
-    _new_tag, job = library.rename("general:painting", "category:artwork")
+    problem = raised_problem(lambda: library.rename(old_tag, new_tag))
 
-    library.wait_for(job)
-    assert library.tags_of(image) == ["category:artwork"]
-    assert library.folder_of(image) == "artwork/_unknown/2024"
+    assert (problem.status, problem.code) == (422, "invalid_tag")
+    assert "A tag stays in its namespace" in problem.detail
+    assert (library.tags_of(image), library.exists(new_tag)) == before
+    assert library.exists(old_tag)
 
 
 def test_tag_without_media_is_renamed_too(library: Library) -> None:
@@ -142,7 +154,7 @@ def test_invalid_new_tag_changes_nothing(library: Library) -> None:
     [
         *(pytest.param(lambda library, old=old, new=new: library.rename(old, new),
                        id=f"the_servers_own_tags_are_not_renamed-{old}-{new}")
-          for old, new in [("meta:jpeg", "meta:png"), ("meta:jpeg", "general:jpeg"), ("general:sunset", "meta:dusk")]),
+          for old, new in [("meta:jpeg", "meta:png"), ("meta:jpeg", "general:jpeg")]),
         pytest.param(lambda library: library.delete("meta:jpeg"), id="the_servers_own_tags_are_not_deleted"),
     ],
 )
@@ -326,18 +338,6 @@ def test_a_deleted_owners_tags_stay_without_owner_and_its_restriction_blocks_the
     assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero", "general:kid"]
     restrictions = library.access.restrictions_for(library.restricted_user)
     assert not any(library.media.is_visible(image.id, restrictions) for image in (hero, kid, namesake))
-
-
-@pytest.mark.parametrize(
-    ("old_tag", "new_tag"), [("character:hero", "copyright:hero"), ("copyright:studio_a", "general:studio_a")]
-)
-def test_no_tag_moves_into_or_out_of_copyright(library: Library, old_tag: str, new_tag: str) -> None:
-    library.add_media("red", ("character:hero@studio_a", "character:hero"))
-
-    problem = raised_problem(lambda: library.rename(old_tag, new_tag))
-
-    assert (problem.status, problem.code) == (422, "invalid_tag")
-    assert library.exists(old_tag)
 
 
 def test_an_owner_can_be_made_before_any_tag_has_it(library: Library) -> None:

@@ -99,10 +99,22 @@ def test_a_colon_that_names_no_namespace_is_part_of_the_name(
     assert tags.media_count(TagName("general", "re:zero")) == 3
 
 
-def test_renaming_into_another_namespace_shows_that_one(admin_browser: TestClient, library: None) -> None:
+def test_a_rename_into_another_namespace_is_refused(
+    admin_browser: TestClient, tags: TagsService, library: None
+) -> None:
     response = post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="album:summer")
 
-    assert response.headers["location"].startswith("/admin/namespaces/album/tags?search=summer&")
+    assert response.status_code == 422
+    assert "Invalid tag. A tag stays in its namespace" in response.text
+    assert 'value="album:summer"' in rows(response.text)["summer"]
+    assert tags.media_count(TagName("general", "summer")) == 3
+    assert not tags.tag_exists(TagName("album", "summer"))
+
+
+def test_a_rename_may_name_its_own_namespace(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="general:holiday")
+
+    assert tags.media_count(TagName("general", "holiday")) == 3
 
 
 def test_merging_into_a_path_tag_links_to_the_job_that_moves_the_files(

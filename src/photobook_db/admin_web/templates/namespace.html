@@ -94,8 +94,7 @@ so they cannot be added, renamed or deleted here.</p>
 
 <p class="hint">Most used first.
 {% if fixed %}Renaming a value renames it on every photo and video; deleting one takes it off all of them.
-{% elif namespace.user_editable %}Renaming to an existing tag merges the two. Another namespace's prefix, e.g.
-<code>album:</code>, moves the tag there; in a one-tag-per-item namespace it replaces the current tag.
+{% elif namespace.user_editable %}Renaming to an existing tag merges the two. A tag stays in its namespace.
 Restricted tags and hidden filters follow.{% endif %}
 </p>
 {% if next_cursor or cursor %}

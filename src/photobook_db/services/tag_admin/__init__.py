@@ -55,16 +55,15 @@ class TagAdmin:
     def rename_tag(self, old_tag: TagName, new_tag_text: str, user_id: int | None) -> tuple[TagName, JobInfo | None]:
         """An existing new tag is merged; a rating may become a new value. An owner gives its new name to every tag it
         owns. Returns the job that moves the affected files, if any. Raises 404 not_found, 422 invalid_tag (also for
-        a move into or out of copyright), or 422 namespace_read_only for meta, either one."""
+        another namespace: a tag stays in its own), or 422 namespace_read_only for meta."""
         new_tag = self._tags.parse_tag(new_tag_text)
         self._check_admin_may_change(old_tag.namespace)
-        self._check_admin_may_change(new_tag.namespace)
-        if (old_tag.namespace == COPYRIGHT_NAMESPACE) != (new_tag.namespace == COPYRIGHT_NAMESPACE):
+        if new_tag.namespace != old_tag.namespace:
             raise Problem(
                 422,
                 "invalid_tag",
                 "Invalid tag",
-                "An owner is renamed within copyright; a tag gets an owner as name@owner.",
+                f"A tag stays in its namespace: {old_tag.namespace} tags are renamed to {old_tag.namespace} tags.",
                 tag=new_tag_text,
             )
 

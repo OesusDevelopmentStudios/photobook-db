@@ -36,7 +36,7 @@ def rename_tag(
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)
         return tags_page(request, session, namespace, search, cursor or None, notes, renaming=Renaming(name, new_tag))
 
-    # The renamed tag's page, found by its name: it may have moved to another namespace.
+    # The renamed tag's page, found by its name.
     target = f"{tags_path(renamed.namespace)}?search={quote(renamed.name)}&renamed={quote(str(renamed))}"
     return RedirectResponse(_with_job(target, job), status_code=303)
 
@@ -78,7 +78,7 @@ def _tag(namespace: str, name_in_path: str) -> TagName:
 
 
 def _in_namespace(request: Request, namespace: str, typed: str) -> str:
-    """Stays in the page's namespace unless it starts with another namespace, e.g. "album:summer"."""
+    """In the page's namespace; one typed before the name is kept, so that another namespace is refused."""
     prefix, separator, _name = typed.strip().partition(":")
     if separator and prefix.strip().lower() in request.app.state.tags.namespace_names():
         return typed
