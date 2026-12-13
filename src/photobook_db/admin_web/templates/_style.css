@@ -158,6 +158,7 @@ a.button.back {
     display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 1rem 0.45rem 0.75rem;
 }
 .title-row { display: flex; align-items: center; gap: 1.2rem; }
+.title-row a.button.back { margin-top: 0; }  /* a button's space above would push it below the heading's middle */
 
 /* With room beside the page, the back button moves out into the left margin and the heading lines up with the
    content below it. */
