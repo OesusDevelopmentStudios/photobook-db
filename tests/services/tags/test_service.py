@@ -5,7 +5,7 @@ import pytest
 
 from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag
-from photobook_db.services.tags import TagName, TagsService
+from photobook_db.services.tags import TagName, TagsService, implied_tags
 
 from ...helpers import raised_problem
 
@@ -211,3 +211,28 @@ def test_counts_media_of_given_tags_in_their_order(tags: TagsService, database: 
         ("rating:public", 0), ("general:beach", 0), ("general:none", 0)  # one that does not exist counts 0
     ]
     assert tags.media_counts([]) == []
+
+
+HOUSE, BUILDING, STRUCTURE, ROOF = (TagName("general", name) for name in ("house", "building", "structure", "roof"))
+
+
+def test_follows_implications_to_the_end_in_the_order_found() -> None:
+    implications = {HOUSE: [BUILDING, ROOF], BUILDING: [STRUCTURE]}
+
+    assert implied_tags([HOUSE], implications) == [BUILDING, ROOF, STRUCTURE]
+    assert implied_tags([BUILDING, HOUSE], implications) == [STRUCTURE, ROOF]  # not the given tags again
+    assert implied_tags([ROOF], implications) == []
+
+
+def test_a_cycle_ends_where_it_started() -> None:
+    """The tag admin refuses cycles; this only shows the closure cannot loop."""
+    assert implied_tags([HOUSE], {HOUSE: [BUILDING], BUILDING: [HOUSE]}) == [BUILDING]
+
+
+def test_stores_an_implication_with_tags_new_to_it(tags: TagsService) -> None:
+    tags.add_implication(HOUSE, TagName("character", "hero", "sample_studio"))
+    tags.add_implication(HOUSE, BUILDING)
+    tags.add_implication(HOUSE, BUILDING)  # once only
+
+    assert tags.implications() == {HOUSE: [TagName("character", "hero", "sample_studio"), BUILDING]}
+    assert tags.tag_exists(TagName("copyright", "sample_studio"))

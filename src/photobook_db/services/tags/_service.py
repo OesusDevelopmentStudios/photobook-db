@@ -9,9 +9,10 @@ from dataclasses import dataclass
 
 from sqlalchemy import Select, and_, exists, func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Media, Namespace, Tag, media_tag
+from photobook_db.db.models import NOT_DELETED, Media, Namespace, Tag, TagImplication, media_tag
 from photobook_db.services.tags._names import (
     TagName,
     normalized_name_prefix,
@@ -28,6 +29,7 @@ from photobook_db.services.tags._queries import (
     owned_by,
     owner_sort_key,
     owner_tag_id,
+    stored_tag_id,
     with_owner,
 )
 from photobook_db.utils.problems import Problem, validation_error
@@ -145,6 +147,40 @@ class TagsService:
         query = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(is_tag(tag))
         with self._database.session() as session:
             return session.scalar(query) is not None
+
+    def implications(self) -> dict[TagName, list[TagName]]:
+        """Each tag that implies others, with the tags it implies directly, in the order they were added. Read whole:
+        an admin sets a few."""
+        implied = aliased(Tag)
+        implied_namespace = aliased(Namespace)
+        implied_owner = aliased(Tag)
+        query = (
+            with_owner(
+                select(Namespace.name, Tag.name, Owner.name, implied_namespace.name, implied.name, implied_owner.name)
+                .select_from(TagImplication)
+                .join(Tag, Tag.id == TagImplication.tag_id)
+                .join(Namespace, Namespace.id == Tag.namespace_id)
+            )
+            .join(implied, implied.id == TagImplication.implied_tag_id)
+            .join(implied_namespace, implied_namespace.id == implied.namespace_id)
+            .outerjoin(implied_owner, implied_owner.id == implied.owner_id)
+            .order_by(TagImplication.created_at, implied.id)
+        )
+        found: dict[TagName, list[TagName]] = {}
+        with self._database.session() as session:
+            for namespace, name, owner, implied_ns, implied_name, implied_owner_name in session.execute(query):
+                found.setdefault(TagName(namespace, name, owner), []).append(
+                    TagName(implied_ns, implied_name, implied_owner_name)
+                )
+
+        return found
+
+    def add_implication(self, tag: TagName, implied: TagName) -> None:
+        """Stored as given, either tag created if new; the tag admin checks it first and applies it."""
+        with self._database.session() as session:
+            ids = {"tag_id": stored_tag_id(session, tag), "implied_tag_id": stored_tag_id(session, implied)}
+            session.merge(TagImplication(**ids, created_at=utc_now()))
+            session.commit()
 
     def owned_tags(self, owner: str) -> list[TagName]:
         """The tags that copyright tag owns, by namespace and name."""
@@ -423,3 +459,17 @@ def _with_media(query: Select) -> Select:
     return query.outerjoin(media_tag, media_tag.c.tag_id == Tag.id).outerjoin(
         Media, and_(Media.id == media_tag.c.media_id, NOT_DELETED)
     )
+
+
+def implied_tags(tags: list[TagName], implications: dict[TagName, list[TagName]]) -> list[TagName]:
+    """What the tags imply, followed to the end (house → building → structure), in the order found; not the tags
+    themselves."""
+    found: dict[TagName, None] = {}
+    waiting = list(tags)
+    while waiting:
+        for implied in implications.get(waiting.pop(0), []):
+            if implied not in found and implied not in tags:
+                found[implied] = None
+                waiting.append(implied)
+
+    return list(found)

@@ -322,3 +322,60 @@ def test_users_neither_add_nor_remove_owners(library: Library, change: dict[str,
 
     assert (problem.status, problem.code) == (422, "tag_read_only")
     assert "copyright:sample_studio" in tag_texts(library.media.get_media(image.id))
+
+
+def imply(library: Library, *pairs: tuple[str, str]) -> None:
+    for tag, implied in pairs:
+        library.tags.add_implication(library.tags.parse_tag(tag), library.tags.parse_tag(implied))
+
+
+def test_a_tag_brings_what_it_implies_to_the_end(library: Library) -> None:
+    imply(library, ("house", "building"), ("building", "structure"), ("house", "roof"))
+
+    image = library.add_media("red", ("house",))
+
+    assert tag_texts(library.media.get_media(image.id)) == [
+        "general:building", "general:house", "general:roof", "general:structure"
+    ]
+
+
+def test_an_implied_tag_comes_back_while_its_implying_tag_stays(library: Library) -> None:
+    imply(library, ("house", "building"))
+    image = library.add_media("red", ("summer",))
+    library.change_tags(image.id, add_tags=["house"], remove_tags=[])
+
+    kept = library.change_tags(image.id, add_tags=[], remove_tags=["building"])
+    assert tag_texts(kept) == ["general:building", "general:house", "general:summer"]
+
+    # An ordinary tag once given: it stays when the implying tag goes
+    without_house = library.change_tags(image.id, add_tags=[], remove_tags=["house"])
+    assert tag_texts(without_house) == ["general:building", "general:summer"]
+
+
+def test_every_item_of_a_bulk_change_gets_the_implied_tags(library: Library) -> None:
+    imply(library, ("house", "building"))
+    images = [library.add_media(colour, ("summer",)) for colour in ("red", "blue")]
+
+    library.change_tags_of_many([image.id for image in images], add_tags=["house"], remove_tags=[])
+
+    for image in images:
+        assert "general:building" in tag_texts(library.media.get_media(image.id))
+
+
+def test_an_implied_owned_tag_brings_its_owner(library: Library) -> None:
+    imply(library, ("mascot", "character:hero@sample_studio"))
+
+    image = library.add_media("red", ("mascot",))
+
+    assert tag_texts(library.media.get_media(image.id)) == [
+        "character:hero@sample_studio", "copyright:sample_studio", "general:mascot"
+    ]
+
+
+def test_an_implied_value_replaces_the_items_value_of_a_single_value_namespace(library: Library) -> None:
+    imply(library, ("sketch", "category:artwork"))
+    image = library.add_media("red", ("category:photo",))
+
+    changed = library.change_tags(image.id, add_tags=["sketch"], remove_tags=[])
+
+    assert tag_texts(changed) == ["category:artwork", "general:sketch"]

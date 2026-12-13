@@ -57,3 +57,19 @@ def owner_tag_id(session: Session, owner: str) -> int:
     session.add(tag)
     session.flush()
     return tag.id
+
+
+def stored_tag_id(session: Session, tag: TagName) -> int:
+    """Created, with its owner, if it does not exist yet. Does not commit."""
+    namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == tag.namespace))
+    owner_id = None if tag.owner is None else owner_tag_id(session, tag.owner)
+    existing = session.scalar(
+        select(Tag.id).where(Tag.namespace_id == namespace_id, Tag.name == tag.name, Tag.owner_id.is_(owner_id))
+    )
+    if existing is not None:
+        return existing
+
+    new_tag = Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_id)
+    session.add(new_tag)
+    session.flush()
+    return new_tag.id

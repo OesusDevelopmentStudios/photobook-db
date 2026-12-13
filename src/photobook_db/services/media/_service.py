@@ -24,8 +24,9 @@ from photobook_db.services.tags import (
     TagName,
     TagsService,
     is_tag,
+    implied_tags,
     normalized_tag_name,
-    owner_tag_id,
+    stored_tag_id,
     with_owner,
 )
 from photobook_db.utils.problems import Problem, validation_error
@@ -520,7 +521,7 @@ class MediaService:
 
                 raise duplicate_media(new_media.sha256, existing_media_id) from None
 
-            tag_ids = _tag_ids(session, _with_owners(tags))
+            tag_ids = _tag_ids(session, _completed(tags, self._tags.implications(), self._single_value_namespaces()))
             if tag_ids:
                 session.execute(insert(media_tag), _new_links(session, [(media.id, tag_id) for tag_id in tag_ids]))
 
@@ -537,12 +538,14 @@ class MediaService:
         check: TagChangeCheck,
     ) -> list[int]:
         """Does not commit. Returns the ids of the media whose tags changed."""
-        single_value = {namespace.name for namespace in self._tags.list_namespaces() if namespace.single_value}
+        single_value = self._single_value_namespaces()
+        implications = self._tags.implications()
         current_tags = _tags_of(session, media_ids)
         changes: list[_TagChange] = []
         for media in media_rows:
             old_tags = current_tags.get(media.id, [])
-            new_tags = _with_owners(_tags_after_change(old_tags, additions, removals, single_value))
+            changed = _tags_after_change(old_tags, additions, removals, single_value)
+            new_tags = _completed(changed, implications, single_value)
             check(new_tags)
             removed = [tag for tag in old_tags if tag not in new_tags]
             change = _TagChange(media.id, removed, added=[tag for tag in new_tags if tag not in old_tags])
@@ -551,6 +554,9 @@ class MediaService:
 
         _save_tag_changes(session, changes)
         return [change.media_id for change in changes]
+
+    def _single_value_namespaces(self) -> set[str]:
+        return {namespace.name for namespace in self._tags.list_namespaces() if namespace.single_value}
 
     def _move_files_to_layout(self, media_ids: list[int]) -> None:
         """A failed move is logged; the file stays where the database says, and the tag change stays."""
@@ -584,6 +590,14 @@ def _tags_after_change(
             tags.append(added)
 
     return tags
+
+
+def _completed(
+    tags: list[TagName], implications: dict[TagName, list[TagName]], single_value: set[str]
+) -> list[TagName]:
+    """The tags an item ends up with: also what they imply (an implied tag replaces the item's value of a
+    single-value namespace), and their owners. A removed implied tag comes back while a tag implying it stays."""
+    return _with_owners(_tags_after_change(tags, implied_tags(tags, implications), set(), single_value))
 
 
 def _with_owners(tags: list[TagName]) -> list[TagName]:
@@ -718,22 +732,7 @@ def _set_added_times(session: Session, times: list[dict[str, object]]) -> None:
 
 def _tag_ids(session: Session, tags: list[TagName]) -> list[int]:
     """Creates the tags that do not exist yet."""
-    namespace_ids = {name: namespace_id for name, namespace_id in session.execute(select(Namespace.name, Namespace.id))}
-    tag_ids = []
-    for tag_name in dict.fromkeys(tags):
-        namespace_id = namespace_ids[tag_name.namespace]
-        owner_id = None if tag_name.owner is None else owner_tag_id(session, tag_name.owner)
-        tag = session.scalars(
-            select(Tag).where(Tag.namespace_id == namespace_id, Tag.name == tag_name.name, Tag.owner_id.is_(owner_id))
-        ).first()
-        if tag is None:
-            tag = Tag(namespace_id=namespace_id, name=tag_name.name, owner_id=owner_id)
-            session.add(tag)
-            session.flush()
-
-        tag_ids.append(tag.id)
-
-    return tag_ids
+    return [stored_tag_id(session, tag) for tag in dict.fromkeys(tags)]
 
 
 def _record(session: Session, media: Media) -> MediaRecord:

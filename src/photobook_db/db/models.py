@@ -81,6 +81,16 @@ class Tag(Base):
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))
 
 
+class TagImplication(Base):
+    """An item with the tag also gets the implied tag (house → building). Set by the admin."""
+
+    __tablename__ = "tag_implication"
+
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True)
+    implied_tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True, index=True)
+    created_at: Mapped[datetime]
+
+
 class Media(Base):
     __tablename__ = "media"
     __table_args__ = (

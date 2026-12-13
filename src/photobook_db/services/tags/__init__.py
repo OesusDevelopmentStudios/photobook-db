@@ -16,6 +16,7 @@ from photobook_db.services.tags._queries import (
     is_tag,
     owned_by,
     owner_tag_id,
+    stored_tag_id,
     with_owner,
 )
 from photobook_db.services.tags._service import (
@@ -25,6 +26,7 @@ from photobook_db.services.tags._service import (
     TagCount,
     TagPage,
     TagsService,
+    implied_tags,
 )
 
 __all__ = [
@@ -39,6 +41,7 @@ __all__ = [
     "TagName",
     "TagPage",
     "TagsService",
+    "implied_tags",
     "is_tag",
     "normalized_namespace_name",
     "normalized_tag_name",
@@ -46,5 +49,6 @@ __all__ = [
     "owner_tag_id",
     "split_owner",
     "split_tag",
+    "stored_tag_id",
     "with_owner",
 ]
