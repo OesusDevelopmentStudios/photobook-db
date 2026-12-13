@@ -1,0 +1,79 @@
+# Tags
+
+Every photo and video in photobook-db is described by its tags. You add them in the Photobook app; the server
+arranges the files in folders by some of them and keeps the vocabulary. As the admin, you manage that vocabulary in
+the web admin under **Namespaces**: add, rename, merge and delete tags, give tags an owner, and say which tags imply
+others.
+
+## Namespaces
+
+A tag is written `namespace:name`, e.g. `author:sample_artist` or `general:beach`. A tag without a namespace is a
+`general` one. Names are lower case, with `_` for spaces.
+
+| Namespace | Tags per photo or video | What it holds |
+|---|---|---|
+| `category` | one | `photo` or `artwork`; the admin may add values |
+| `rating` | one | `public` or `private`; the admin may add values |
+| `author` | any number | who made it |
+| `character` | any number | who is in it |
+| `general` | any number | anything else |
+| `album` | any number | the albums it is in, in their own order |
+| `meta` | any number | set by the server from the file (e.g. `meta:video`); nobody else changes them |
+| `copyright` | any number | the owners of its other tags (see below); set by the server |
+
+Add namespaces of your own on the Namespaces page, with one tag or any number per photo or video. The library's
+folders follow the path template in Settings, by default `{category}/{author}/{year}`: renaming a tag of a namespace
+in it moves the files, in a job the page links to.
+
+## A tag's page
+
+In a namespace's list, click a tag to open its page. It shows how many photos and videos have the tag and holds
+everything you can do with it: its owner, its implications, Rename and Delete. The list itself keeps a quick rename
+(the pencil).
+
+## Owners
+
+Two tags may share a name and still mean different things: the hero of one studio's films is not another studio's.
+Such a tag gets an **owner**: `character:hero@studio_a`. Owners are allowed in `author`, `character`, `general` and
+custom namespaces without fixed values.
+
+- Users give a tag an owner by typing `hero@studio_a` like any tag; a new owner is made by using it.
+- A photo or video gets a `copyright:` tag for each owner of its tags, by itself: `character:hero@studio_a` brings
+  `copyright:studio_a`. Nobody sets copyright tags by hand.
+- Searching for `hero` finds every owner's hero and the one without an owner; `hero@studio_a` finds only that one;
+  `copyright:studio_a` finds everything of that owner's.
+- On a tag's page, **Owner** sets, changes or removes the owner of every photo and video with the tag at once. It asks
+  first; if `hero@studio_a` exists already, the two merge.
+- An owner's own page (`copyright:studio_a`) lists the tags it owns. Renaming the owner renames all of them
+  (`hero@studio_b`); deleting it leaves them without an owner (`hero`, merged into `hero` if that exists).
+
+## Implications
+
+A tag can **imply** others: every photo and video with `house` also gets `building`, and if `building` implies
+`structure`, that too. Set them on a tag's page under **Implies**; **Implied by** lists the tags that imply it.
+
+- An implication applies at once to the photos and videos that have the tag, and to every one that gets it later,
+  whoever adds it: an upload, a user in the app, a rename.
+- Implied tags are ordinary tags. While `house` is on a photo, `building` cannot be taken off it: it comes back. When
+  the implication or `house` goes, the photo keeps `building`.
+- In a namespace with one tag per photo or video, an implied value replaces the photo's value: if `sketch` implies
+  `category:artwork`, a photo tagged `sketch` becomes an artwork.
+- Refused: a tag implying itself, also through others (a cycle); album, meta and copyright tags on either side; a tag
+  that would imply two values of a one-tag namespace (`category:photo` and `category:artwork`), or give that to any
+  photo or video that has it. The page says why.
+- An implied tag that a user may not see (a restricted tag) makes the user's change fail, as if they had added that
+  tag themselves.
+
+## Renaming, merging, deleting
+
+- **Rename** changes the tag on every photo and video. A tag stays in its namespace.
+- Renaming a tag to one that exists **merges** them, after asking: the photos and videos of both end up with one tag.
+  An album keeps its order; the merged album's photos and videos come after the other's.
+- Implications follow a rename. In a merge, the tag you merge into keeps its implications and gets those of the tag
+  you merge, except any that would repeat one or go round in a circle; if together they would imply two values of a
+  one-tag namespace, it gets none of them. Another tag's implication that would give the same photos and videos
+  another value of such a namespace is dropped. The question before the merge lists everything that goes.
+- **Delete** takes a tag off every photo and video, after asking, and deletes its implications both ways.
+- Restricted tags (User Management) and the hidden filters of apps before 0.3.2 follow renames, merges and
+  deletions. A restriction is
+  never loosened: where a rename leaves other tags of the old name (another owner's), the restriction keeps them too.

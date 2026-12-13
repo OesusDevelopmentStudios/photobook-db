@@ -10,6 +10,11 @@ from photobook_db.utils.problems import problem_responses
 
 router = APIRouter(prefix="/preferences", tags=["preferences"])
 
+_DEPRECATED = (
+    "Deprecated: hidden filters are used by apps before 0.3.2; the 0.3.2 app reads them once, to make them part of "
+    "its library tabs. Removed in 0.4.0."
+)
+
 
 class Preferences(BaseModel):
     hidden_filters: list[str] = Field(
@@ -22,12 +27,20 @@ class Preferences(BaseModel):
     )
 
 
-@router.get("", summary="Your preferences", responses=problem_responses(401))
+@router.get(
+    "", summary="Your preferences", description=_DEPRECATED, deprecated=True, responses=problem_responses(401)
+)
 def get_preferences(authentication: CurrentAuthentication, preferences: PreferencesServiceDependency) -> Preferences:
     return Preferences(hidden_filters=preferences.hidden_filters(authentication.user.id))
 
 
-@router.put("", summary="Replace your preferences", responses=problem_responses(401, 422))
+@router.put(
+    "",
+    summary="Replace your preferences",
+    description=_DEPRECATED,
+    deprecated=True,
+    responses=problem_responses(401, 422),
+)
 def put_preferences(
     new_preferences: Preferences, authentication: CurrentAuthentication, preferences: PreferencesServiceDependency
 ) -> Preferences:

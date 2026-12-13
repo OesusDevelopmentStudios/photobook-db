@@ -58,7 +58,14 @@ def list_albums(
     search: SearchServiceDependency,
     preferences: PreferencesServiceDependency,
     include_hidden: Annotated[
-        bool, Query(description="Also albums with photos or videos that your hidden-by-default filters match")
+        bool,
+        Query(
+            description=(
+                "Also albums with photos or videos that your hidden-by-default filters match. Deprecated: apps from "
+                "0.3.2 on send true; removed in 0.4.0, when nothing is hidden by default any more."
+            ),
+            deprecated=True,
+        ),
     ] = False,
 ) -> AlbumList:
     hidden_filters = () if include_hidden else tuple(preferences.hidden_filters(authentication.user.id))

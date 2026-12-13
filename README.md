@@ -20,6 +20,10 @@ Pi.
 - On the computer where you use the app: the [install guide](docs/install-guide.md).
 - On another computer: [A server on another computer](docs/remote-server.md).
 
+## Tags
+
+How namespaces, owners and implications work, and how the admin manages them: [Tags](docs/tags.md).
+
 ## Development
 
 Needs Python 3.12 or newer. Development instructions and rules are available in [CONTRIBUTING.md](CONTRIBUTING.md).

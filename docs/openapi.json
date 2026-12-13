@@ -392,11 +392,13 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "Also the media your hidden-by-default filters match",
+              "description": "Also the media your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true, as hidden filters became their library tabs; removed in 0.4.0, when nothing is hidden by default any more.",
+              "deprecated": true,
               "default": false,
               "title": "Include Hidden"
             },
-            "description": "Also the media your hidden-by-default filters match"
+            "description": "Also the media your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true, as hidden filters became their library tabs; removed in 0.4.0, when nothing is hidden by default any more.",
+            "deprecated": true
           },
           {
             "name": "album",
@@ -1524,11 +1526,13 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "Also albums with photos or videos that your hidden-by-default filters match",
+              "description": "Also albums with photos or videos that your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true; removed in 0.4.0, when nothing is hidden by default any more.",
+              "deprecated": true,
               "default": false,
               "title": "Include Hidden"
             },
-            "description": "Also albums with photos or videos that your hidden-by-default filters match"
+            "description": "Also albums with photos or videos that your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true; removed in 0.4.0, when nothing is hidden by default any more.",
+            "deprecated": true
           }
         ],
         "responses": {
@@ -1766,6 +1770,7 @@
           "preferences"
         ],
         "summary": "Your preferences",
+        "description": "Deprecated: hidden filters are used by apps before 0.3.2; the 0.3.2 app reads them once, to make them part of its library tabs. Removed in 0.4.0.",
         "operationId": "get_preferences_api_v1_preferences_get",
         "responses": {
           "200": {
@@ -1789,6 +1794,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "HTTPBearer": []
@@ -1800,6 +1806,7 @@
           "preferences"
         ],
         "summary": "Replace your preferences",
+        "description": "Deprecated: hidden filters are used by apps before 0.3.2; the 0.3.2 app reads them once, to make them part of its library tabs. Removed in 0.4.0.",
         "operationId": "put_preferences_api_v1_preferences_put",
         "requestBody": {
           "content": {
@@ -1843,6 +1850,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "HTTPBearer": []

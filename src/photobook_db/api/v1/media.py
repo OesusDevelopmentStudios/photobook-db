@@ -42,7 +42,16 @@ router = APIRouter(prefix="/media", tags=["media"])
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
 SearchText = Annotated[str, Query(max_length=2000, description="Search query, e.g. category:artwork -rating:private")]
-IncludeHidden = Annotated[bool, Query(description="Also the media your hidden-by-default filters match")]
+IncludeHidden = Annotated[
+    bool,
+    Query(
+        description=(
+            "Also the media your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true, as hidden "
+            "filters became their library tabs; removed in 0.4.0, when nothing is hidden by default any more."
+        ),
+        deprecated=True,
+    ),
+]
 AlbumName = Annotated[
     str | None, Query(max_length=200, description="Only this album's media: the name of an album: tag, e.g. trip")
 ]
