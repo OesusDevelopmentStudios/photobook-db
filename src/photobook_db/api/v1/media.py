@@ -243,11 +243,13 @@ async def upload_media(
     import_failures: ImportFailuresDependency,
     uploads: UploadsInProgressDependency,
 ) -> MediaObject:
-    incoming = importer.new_incoming_path()
+    # Async only to stream the file in; the database and the files are used from the thread pool.
+    incoming = await run_in_threadpool(importer.new_incoming_path)
+    largest = await run_in_threadpool(importer.largest_upload_bytes)
     with uploads.track(authentication.user.id) as progress:  # shown to the admins meanwhile
         try:
             # The importer checks the limit for the kind of file once it knows what the file is.
-            metadata_json = await receive_upload(request, incoming, importer.largest_upload_bytes(), progress)
+            metadata_json = await receive_upload(request, incoming, largest, progress)
             try:
                 metadata = _parse_metadata(metadata_json)
             except Problem:
@@ -271,12 +273,10 @@ async def upload_media(
     summary="Change the tags of photos and videos, one or many; all or nothing",
     responses=problem_responses(401, 404, 422),
 )
-async def change_tags_of_many(
+def change_tags_of_many(
     changes: BulkTagChanges, restrictions: CurrentRestrictions, media_service: MediaServiceDependency
 ) -> ChangedMedia:
-    await run_in_threadpool(
-        media_service.change_tags_of_many, changes.media_ids, changes.add_tags, changes.remove_tags, restrictions
-    )
+    media_service.change_tags_of_many(changes.media_ids, changes.add_tags, changes.remove_tags, restrictions)
     records = media_service.get_media_list(list(dict.fromkeys(changes.media_ids)))
     return ChangedMedia(items=[_media_object(record) for record in records])
 
@@ -307,10 +307,10 @@ def delete_many(
     ),
     responses=problem_responses(401, 404, 422),
 )
-async def rotate_media(
+def rotate_media(
     media_id: int, rotation: Rotation, restrictions: CurrentRestrictions, rotations: RotationServiceDependency
 ) -> MediaObject:
-    record = await run_in_threadpool(rotations.rotate, media_id, rotation.degrees, restrictions)
+    record = rotations.rotate(media_id, rotation.degrees, restrictions)
     return _media_object(record)
 
 
