@@ -33,7 +33,7 @@ def library(admin_browser: TestClient) -> None:
 
 def rows(page: str) -> dict[str, str]:
     """Each tag's row on a namespace page, by the tag's name."""
-    found = re.findall(r"<tr>\s*<td><code>([^<]+)</code></td>(.*?)</tr>", page, re.DOTALL)
+    found = re.findall(r'<tr>\s*<td><a href="[^"]+"><code>([^<]+)</code></a></td>(.*?)</tr>', page, re.DOTALL)
     return dict(found)
 
 
@@ -45,19 +45,23 @@ def test_each_tag_shows_how_many_have_it(admin_browser: TestClient, library: Non
     assert "<td>1</td>" in rows(page)["sam_other"]
 
 
-def test_each_tag_has_a_rename_field_and_a_delete_button(admin_browser: TestClient, library: None) -> None:
-    row = rows(admin_browser.get("/admin/namespaces/author/tags").text)["sam_other"]
+def test_each_tag_links_to_its_page_and_has_a_rename_field(admin_browser: TestClient, library: None) -> None:
+    page = admin_browser.get("/admin/namespaces/author/tags").text
+    row = rows(page)["sam_other"]
 
+    assert '<td><a href="/admin/namespaces/author/tags/sam_other"><code>sam_other</code></a></td>' in page
     assert '<form method="post" action="/admin/namespaces/author/tags/sam_other/rename"' in row
     assert 'value="sam_other"' in row  # the name only: the page shows the namespace
     assert '<details class="rename">' in row  # closed until the pencil is clicked
-    assert 'href="/admin/namespaces/author/tags/sam_other/delete"' in row
+    assert "/delete" not in row  # on the tag's page
 
 
 def test_tags_with_special_characters_get_working_addresses(admin_browser: TestClient, library: None) -> None:
-    row = rows(admin_browser.get("/admin/namespaces/general/tags").text)["q&amp;a?#1"]
+    page = admin_browser.get("/admin/namespaces/general/tags").text
 
-    assert 'href="/admin/namespaces/general/tags/q%26a%3F%231/delete"' in row
+    assert '<a href="/admin/namespaces/general/tags/q%26a%3F%231"><code>q&amp;a?#1</code></a>' in page
+    tag_page = admin_browser.get("/admin/namespaces/general/tags/q%26a%3F%231").text
+    assert "Tag <code>general:q&amp;a?#1</code>" in tag_page
     question = admin_browser.get("/admin/namespaces/general/tags/q%26a%3F%231/delete").text
     assert "taken off 3 photos and videos" in question
 
@@ -230,7 +234,7 @@ def test_a_refused_rename_keeps_its_row_open_with_what_was_typed(
 def test_deletes_a_tag_after_asking(admin_browser: TestClient, tags: TagsService, library: None) -> None:
     question = admin_browser.get("/admin/namespaces/general/tags/summer/delete").text
     assert "The tag is taken off 3 photos and videos" in question
-    assert '<a class="button secondary" href="/admin/namespaces/general/tags">Cancel</a>' in question
+    assert '<a class="button secondary" href="/admin/namespaces/general/tags/summer">Cancel</a>' in question
 
     response = post(admin_browser, "/admin/namespaces/general/tags/summer/delete")
 
@@ -253,3 +257,77 @@ def test_deleting_an_unknown_tag_is_a_404_page(admin_browser: TestClient, method
 
     assert response.status_code == 404
     assert "This tag does not exist" in response.text
+
+
+def test_a_tag_has_a_page(admin_browser: TestClient, library: None) -> None:
+    page = admin_browser.get("/admin/namespaces/author/tags/sample_artist").text
+
+    assert "<h1>Tag <code>author:sample_artist</code></h1>" in page
+    assert 'href="/admin/namespaces/author/tags" aria-label="Back to the namespace"' in page
+    assert '<dt>Namespace</dt><dd><a href="/admin/namespaces/author/tags"><code>author:</code></a></dd>' in page
+    assert "<dt>Photos and videos</dt><dd>2</dd>" in page
+    assert '<form method="post" action="/admin/namespaces/author/tags/sample_artist/rename"' in page
+    assert 'name="from_tag_page" value="true"' in page and 'value="sample_artist"' in page
+    assert '<a class="button danger" href="/admin/namespaces/author/tags/sample_artist/delete">' in page
+
+
+def test_an_owned_tag_has_a_page_at_its_name_with_the_owner(admin_browser: TestClient, tags: TagsService) -> None:
+    tags.create_tag(TagName("character", "hero", "studio_a"))
+
+    listed = admin_browser.get("/admin/namespaces/character/tags").text
+    page = admin_browser.get("/admin/namespaces/character/tags/hero%40studio_a").text
+
+    assert '<a href="/admin/namespaces/character/tags/hero%40studio_a"><code>hero@studio_a</code></a>' in listed
+    assert "<h1>Tag <code>character:hero@studio_a</code></h1>" in page
+    assert 'value="hero@studio_a"' in page
+
+
+def test_fixed_values_and_the_servers_tags_have_pages_too(admin_browser: TestClient, library: None) -> None:
+    value = admin_browser.get("/admin/namespaces/rating/tags/public").text
+    server_tag = admin_browser.get("/admin/namespaces/meta/tags/jpeg").text
+
+    assert "<h1>Value <code>rating:public</code></h1>" in value and "/rename" in value
+    assert "<h1>Tag <code>meta:jpeg</code></h1>" in server_tag
+    assert "/rename" not in server_tag and "/delete" not in server_tag
+    assert "The server sets the meta tags from the files, so they cannot be renamed or deleted." in server_tag
+
+
+def test_an_unknown_tag_has_no_page(admin_browser: TestClient) -> None:
+    response = admin_browser.get("/admin/namespaces/general/tags/nobody")
+
+    assert response.status_code == 404
+    assert "This tag does not exist" in response.text
+
+
+def test_a_rename_on_the_tag_page_opens_the_renamed_tag(admin_browser: TestClient, library: None) -> None:
+    path = "/admin/namespaces/author/tags/sam_other/rename"
+    response = post(admin_browser, path, new_tag="anon_two", from_tag_page="true")
+
+    location = response.headers["location"]
+    assert location.startswith("/admin/namespaces/author/tags/anon_two?renamed_from=author%3Asam_other&relayout_job=")
+    page = admin_browser.get(location).text
+    assert "The photos and videos now have this tag instead of <code>author:sam_other</code>." in page
+    assert "moves the affected files to their new folders" in page
+
+
+def test_a_refused_rename_on_the_tag_page_stays_there(admin_browser: TestClient, library: None) -> None:
+    response = post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="a|b", from_tag_page="true")
+
+    assert response.status_code == 422
+    assert "<h1>Tag <code>general:summer</code></h1>" in response.text
+    assert "Invalid tag. A tag name cannot contain &#39;|&#39;" in response.text
+    assert 'value="a|b"' in response.text
+
+
+def test_a_merge_from_the_tag_page_comes_back_to_a_tag_page(
+    admin_browser: TestClient, tags: TagsService, library: None
+) -> None:
+    path = "/admin/namespaces/author/tags/sam_other/rename"
+
+    question = post(admin_browser, path, new_tag="sample_artist", from_tag_page="true").text
+
+    assert '<a class="button secondary" href="/admin/namespaces/author/tags/sam_other">Cancel</a>' in question
+    assert '<input type="hidden" name="from_tag_page" value="true">' in question
+    response = post(admin_browser, path, new_tag="sample_artist", from_tag_page="true", confirmed="true")
+    assert response.headers["location"].startswith("/admin/namespaces/author/tags/sample_artist?renamed_from=")
+    assert tags.media_count(TagName("author", "sample_artist")) == 3

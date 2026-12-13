@@ -4,7 +4,7 @@
 {% from "_buttons.html" import back_button %}
 {% block title %}Delete {{ tag }}{% endblock %}
 {% block heading %}Delete {{ "value" if fixed else "tag" }} <code>{{ tag }}</code>?{% endblock %}
-{% block back %}{{ back_button(tags_path, "Back to the namespace") }}{% endblock %}
+{% block back %}{{ back_button(tag_path, "Back to the tag") }}{% endblock %}
 {% block content %}
 <p>The {{ "value" if fixed else "tag" }} is taken off {{ media_count }} {{ "photo or video" if media_count == 1 else "photos and videos" }}
 and deleted; this cannot be undone.{% if fixed %} Nothing can be given it any more.{% endif %} The photos and videos stay in the
@@ -13,6 +13,6 @@ library. Restricted tags and hidden filters lose it too.</p>
 <form method="post" action="{{ tag_path }}/delete">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
     <button type="submit" class="danger">Delete {{ tag }}</button>
-    <a class="button secondary" href="{{ tags_path }}">Cancel</a>
+    <a class="button secondary" href="{{ tag_path }}">Cancel</a>
 </form>
 {% endblock %}

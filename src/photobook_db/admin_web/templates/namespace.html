@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button, pencil_icon, trash_icon %}
+{% from "_buttons.html" import back_button, pencil_icon %}
 {% block title %}Namespace {{ namespace.name }}{% endblock %}
 {% block heading %}Namespace <code>{{ namespace.name }}:</code>{% endblock %}
 {% block back %}{{ back_button("/admin/namespaces", "Back to all namespaces") }}{% endblock %}
@@ -63,7 +63,7 @@ so they cannot be added, renamed or deleted here.</p>
     {% for match, tag_path in tags %}
     {% set refused = renaming is not none and renaming.tag_name == match.tag.name_with_owner() %}
     <tr>
-        <td><code>{{ match.tag.name_with_owner() }}</code></td>
+        <td><a href="{{ tag_path }}"><code>{{ match.tag.name_with_owner() }}</code></a></td>
         <td>{{ match.media_count }}</td>
         {% if namespace.user_editable %}
         <td class="row-actions">
@@ -81,8 +81,6 @@ so they cannot be added, renamed or deleted here.</p>
                     <button type="submit">Rename</button>
                 </form>
             </details>
-            <a class="icon-button danger" href="{{ tag_path }}/delete" title="Delete {{ match.tag }}"
-               aria-label="Delete {{ match.tag }}">{{ trash_icon() }}</a>
         </td>
         {% endif %}
     </tr>
@@ -92,7 +90,7 @@ so they cannot be added, renamed or deleted here.</p>
 <p class="hint">No tags{% if search %} start with that{% endif %}.</p>
 {% endif %}
 
-<p class="hint">Most used first.
+<p class="hint">Most used first. A {{ kind }}'s own page has more, such as Delete.
 {% if fixed %}Renaming a value renames it on every photo and video; deleting one takes it off all of them.
 {% elif namespace.user_editable %}Renaming to an existing tag merges the two. A tag stays in its namespace.
 Restricted tags and hidden filters follow.{% endif %}

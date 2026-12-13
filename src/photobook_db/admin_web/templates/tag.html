@@ -1,0 +1,42 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{# Fixed values, e.g. the ratings: the tags are the only values a photo or video may have. #}
+{% set kind = "value" if namespace.allowed_values is not none else "tag" %}
+{% block title %}{{ tag }}{% endblock %}
+{% block heading %}{{ kind | capitalize }} <code>{{ tag }}</code>{% endblock %}
+{% block back %}{{ back_button(tags_path, "Back to the namespace") }}{% endblock %}
+{% block content %}
+<dl>
+    <dt>Namespace</dt><dd><a href="{{ tags_path }}"><code>{{ namespace.name }}:</code></a></dd>
+    <dt>Photos and videos</dt><dd>{{ media_count }}</dd>
+</dl>
+
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% elif renamed_from %}
+<p class="success" role="status">The photos and videos now have this {{ kind }} instead of <code>{{ renamed_from }}</code>.
+{% if relayout_job is not none %}
+<a href="/admin/jobs/{{ relayout_job }}">Job {{ relayout_job }}</a> moves the affected files to their new folders.
+{% endif %}</p>
+{% endif %}
+
+{% if namespace.user_editable %}
+<h2>Rename</h2>
+<form method="post" action="{{ tag_path }}/rename" class="field-with-button">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="from_tag_page" value="true">
+    <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New name" value="{{ new_tag }}">
+    <button type="submit">Rename</button>
+</form>
+<p class="hint">Renaming to an existing {{ kind }} merges the two, after asking. A tag stays in its namespace. Restricted
+tags and hidden filters follow.</p>
+
+<h2>Delete</h2>
+<p>Takes the {{ kind }} off its photos and videos and deletes it, after asking.</p>
+<a class="button danger" href="{{ tag_path }}/delete">Delete {{ tag }}…</a>
+{% else %}
+<p class="hint">The server sets the {{ namespace.name }} tags from the files, so they cannot be renamed or deleted.</p>
+{% endif %}
+{% endblock %}

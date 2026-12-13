@@ -202,7 +202,6 @@ td.row-actions { position: relative; }
     cursor: pointer; list-style: none;
 }
 .icon-button:hover { border-color: var(--accent); background: var(--hover); color: var(--text); }
-.icon-button.danger { color: var(--negative); }
 summary.icon-button::-webkit-details-marker { display: none; }
 details.rename[open] > summary { border-color: var(--accent); background: var(--hover); }
 details.rename > form {

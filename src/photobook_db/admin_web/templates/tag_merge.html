@@ -45,6 +45,7 @@ of its namespace.</p>
     <input type="hidden" name="search" value="{{ search }}">
     <input type="hidden" name="cursor" value="{{ cursor }}">
     <input type="hidden" name="confirmed" value="true">
+    {% if from_tag_page %}<input type="hidden" name="from_tag_page" value="true">{% endif %}
     <button type="submit">Merge</button>
     <a class="button secondary" href="{{ cancel_path }}">Cancel</a>
 </form>

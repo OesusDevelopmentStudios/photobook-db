@@ -8,15 +8,27 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from photobook_db.admin_web._messages import problem_message
-from photobook_db.admin_web._session import AdminForm, AdminPage, PageError
+from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
-from photobook_db.admin_web.namespaces import PageNotes, Renaming, tag_path, tags_page, tags_path
+from photobook_db.admin_web.namespaces import PageNotes, Renaming, namespace_info, tag_path, tags_page, tags_path
 from photobook_db.services.jobs import JobInfo
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagName, split_owner
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces/{namespace}/tags/{name}")
+
+
+@router.get("", response_class=HTMLResponse)
+def tag_page(
+    request: Request,
+    session: AdminPage,
+    namespace: str,
+    name: str,
+    renamed_from: str | None = None,
+    relayout_job: int | None = None,
+) -> HTMLResponse:
+    return _tag_page(request, session, _tag(namespace, name), renamed_from=renamed_from, relayout_job=relayout_job)
 
 
 @router.post("/rename", response_class=HTMLResponse)
@@ -29,9 +41,11 @@ def rename_tag(
     search: Annotated[str, Form()] = "",  # the page the row was on, to show it again afterwards
     cursor: Annotated[str, Form()] = "",
     confirmed: Annotated[bool, Form()] = False,  # a merge, after asking
+    from_tag_page: Annotated[bool, Form()] = False,  # else from the namespace's list
 ) -> Response:
     old_tag = _tag(namespace, name)
     page_query = {"search": search} | ({"cursor": cursor} if cursor else {})
+    list_path = f"{tags_path(namespace)}?{urlencode(page_query)}"
     try:
         new_tag_text = _in_namespace(request, namespace, new_tag)
         preview = None if confirmed else _tag_admin(request).merge_preview(old_tag, new_tag_text)
@@ -40,20 +54,26 @@ def rename_tag(
                 "session": session,
                 "preview": preview,
                 "tag_path": tag_path(old_tag),
-                "cancel_path": f"{tags_path(namespace)}?{urlencode(page_query)}",
+                "cancel_path": tag_path(old_tag) if from_tag_page else list_path,
                 "new_tag": new_tag,
                 "search": search,
                 "cursor": cursor,
+                "from_tag_page": from_tag_page,
             }
             return templates.TemplateResponse(request, "tag_merge.html", context)
 
         renamed, job = _tag_admin(request).rename_tag(old_tag, new_tag_text, session.user.id)
     except Problem as problem:
+        if from_tag_page:
+            return _tag_page(request, session, old_tag, problem_message(problem), problem.status, typed=new_tag)
+
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)
         return tags_page(request, session, namespace, search, cursor or None, notes, renaming=Renaming(name, new_tag))
 
-    # The page the row was on, so that the other tags stay in sight.
-    target = f"{tags_path(renamed.namespace)}?{urlencode(page_query | {'renamed': str(renamed)})}"
+    if from_tag_page:
+        target = f"{tag_path(renamed)}?{urlencode({'renamed_from': str(old_tag)})}"
+    else:  # the page the row was on, so that the other tags stay in sight
+        target = f"{tags_path(renamed.namespace)}?{urlencode(page_query | {'renamed': str(renamed)})}"
     return RedirectResponse(_with_job(target, job), status_code=303)
 
 
@@ -68,7 +88,6 @@ def confirm_deletion(request: Request, session: AdminPage, namespace: str, name:
         "session": session,
         "tag": tag,
         "tag_path": tag_path(tag),
-        "tags_path": tags_path(namespace),
         "media_count": media_count,
         "fixed": namespace in request.app.state.tags.fixed_values(),
     }
@@ -86,6 +105,35 @@ def delete_tag(request: Request, session: AdminForm, namespace: str, name: str) 
         raise PageError(problem.status, problem_message(problem)) from None
 
     return RedirectResponse(_with_job(f"{tags_path(namespace)}?deleted=true", job), status_code=303)
+
+
+def _tag_page(
+    request: Request,
+    session: AdminSession,
+    tag: TagName,
+    error: str | None = None,
+    status_code: int = 200,
+    renamed_from: str | None = None,
+    relayout_job: int | None = None,
+    typed: str | None = None,
+) -> HTMLResponse:
+    media_count = request.app.state.tags.media_count(tag)
+    if media_count is None:
+        raise PageError(404, "This tag does not exist (any more).")
+
+    context = {
+        "session": session,
+        "tag": tag,
+        "namespace": namespace_info(request, tag.namespace),
+        "tag_path": tag_path(tag),
+        "tags_path": tags_path(tag.namespace),
+        "media_count": media_count,
+        "error": error,
+        "renamed_from": renamed_from,
+        "relayout_job": relayout_job,
+        "new_tag": tag.name_with_owner() if typed is None else typed,
+    }
+    return templates.TemplateResponse(request, "tag.html", context, status_code=status_code)
 
 
 def _tag(namespace: str, name_in_path: str) -> TagName:

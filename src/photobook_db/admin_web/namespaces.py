@@ -105,7 +105,7 @@ def namespace_tags_page(
 def add_tag(request: Request, session: AdminForm, name: str, tag_name: Annotated[str, Form()]) -> Response:
     """A tag no media item has yet, so that it is suggested to users."""
     try:
-        tag = _tag_admin(request).create_tag(f"{_namespace(request, name).name}:{tag_name}")
+        tag = _tag_admin(request).create_tag(f"{namespace_info(request, name).name}:{tag_name}")
     except Problem as problem:
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)
         return tags_page(request, session, name, notes=notes, new_tag_name=tag_name)
@@ -131,7 +131,7 @@ def tags_page(
     new_tag_name: str = "",
     renaming: Renaming | None = None,
 ) -> HTMLResponse:
-    namespace = _namespace(request, name)
+    namespace = namespace_info(request, name)
     try:
         page = _tags(request).tag_page(search.strip(), namespace.name, PAGE_SIZE, cursor=cursor)
     except Problem:
@@ -160,7 +160,7 @@ def _tag_admin(request: Request) -> TagAdmin:
     return request.app.state.tag_admin
 
 
-def _namespace(request: Request, name: str) -> NamespaceInfo:
+def namespace_info(request: Request, name: str) -> NamespaceInfo:
     namespace = next((info for info in _tags(request).list_namespaces() if info.name == name), None)
     if namespace is None:
         raise PageError(404, "This namespace does not exist.")

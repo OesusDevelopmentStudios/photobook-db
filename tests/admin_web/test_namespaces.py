@@ -116,7 +116,7 @@ def add_tags(admin_browser: TestClient, namespace_name: str, names: list[str]) -
 
 
 def listed_tags(page: str) -> list[str]:
-    return re.findall(r"<tr>\s*<td><code>([^<]+)</code></td>", page)
+    return re.findall(r'<tr>\s*<td><a href="[^"]+"><code>([^<]+)</code></a></td>', page)
 
 
 def test_each_namespace_has_an_edit_button(admin_browser: TestClient) -> None:
