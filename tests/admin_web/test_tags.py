@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import html
 import json
 import re
+from urllib.parse import unquote, urlencode
 
 import pytest
 from fastapi.testclient import TestClient
@@ -76,18 +78,38 @@ def test_renames_a_tag(admin_browser: TestClient, tags: TagsService, library: No
     response = post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="Summer Holiday")
 
     location = response.headers["location"]
-    assert location == "/admin/namespaces/general/tags?search=summer_holiday&renamed=general%3Asummer_holiday"
+    assert location == "/admin/namespaces/general/tags?search=&renamed=general%3Asummer_holiday"
     assert tags.media_count(TagName("general", "summer")) is None
     assert tags.media_count(TagName("general", "summer_holiday")) == 3
     page = admin_browser.get(location).text
     assert "The photos and videos now have <code>general:summer_holiday</code> instead of the old tag." in page
-    assert list(rows(page)) == ["summer_holiday"]
+    assert list(rows(page)) == ["q&amp;a?#1", "summer_holiday"]  # the other tags stay in sight
+
+
+def test_a_rename_comes_back_to_the_page_the_row_was_on(
+    admin_browser: TestClient, tags: TagsService, library: None
+) -> None:
+    for number in range(101):
+        tags.create_tag(TagName("general", f"tag_{number:03}"))
+    first = admin_browser.get("/admin/namespaces/general/tags", params={"search": "tag_"}).text
+    next_link = re.search(r'cursor=([^"]+)">Next page</a>', first)
+    assert next_link is not None
+    cursor = unquote(html.unescape(next_link.group(1)))  # as the rename form sends it
+
+    response = post(
+        admin_browser, "/admin/namespaces/general/tags/tag_100/rename", new_tag="tag_200", search="tag_", cursor=cursor
+    )
+
+    location = response.headers["location"]
+    assert location.startswith(f"/admin/namespaces/general/tags?{urlencode({'search': 'tag_', 'cursor': cursor})}&")
+    assert list(rows(admin_browser.get(location).text)) == ["tag_200"]
 
 
 def test_a_new_name_stays_in_the_namespace(admin_browser: TestClient, tags: TagsService, library: None) -> None:
     response = post(admin_browser, "/admin/namespaces/author/tags/sam_other/rename", new_tag="anon_two")
 
-    assert response.headers["location"].startswith("/admin/namespaces/author/tags?search=anon_two&")
+    location = response.headers["location"]
+    assert location.startswith("/admin/namespaces/author/tags?search=&renamed=author%3Aanon_two&relayout_job=")
     assert tags.media_count(TagName("author", "anon_two")) == 1
 
 

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 from typing import Annotated
-from urllib.parse import quote
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -26,7 +26,7 @@ def rename_tag(
     namespace: str,
     name: str,
     new_tag: Annotated[str, Form()],
-    search: Annotated[str, Form()] = "",  # the page the row was on, to show it again if the rename is refused
+    search: Annotated[str, Form()] = "",  # the page the row was on, to show it again afterwards
     cursor: Annotated[str, Form()] = "",
 ) -> Response:
     try:
@@ -36,8 +36,9 @@ def rename_tag(
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)
         return tags_page(request, session, namespace, search, cursor or None, notes, renaming=Renaming(name, new_tag))
 
-    # The renamed tag's page, found by its name.
-    target = f"{tags_path(renamed.namespace)}?search={quote(renamed.name)}&renamed={quote(str(renamed))}"
+    # The page the row was on, so that the other tags stay in sight.
+    query = {"search": search} | ({"cursor": cursor} if cursor else {}) | {"renamed": str(renamed)}
+    target = f"{tags_path(renamed.namespace)}?{urlencode(query)}"
     return RedirectResponse(_with_job(target, job), status_code=303)
 
 
