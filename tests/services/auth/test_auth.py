@@ -178,6 +178,21 @@ def test_using_a_token_updates_last_used(auth: AuthService, clock: TestClock) ->
     assert auth.list_tokens(new_token.user.id)[0].last_used_at == clock.now()
 
 
+# Each thumbnail is a request: within a minute the time is not written again
+def test_last_used_is_written_at_most_once_a_minute(auth: AuthService, clock: TestClock) -> None:
+    auth.create_user("restricted_user", PASSWORD, Role.USER)
+    new_token = auth.create_token("restricted_user", PASSWORD, "laptop")
+    first_use = clock.now()
+
+    clock.advance(timedelta(seconds=59))
+    auth.authenticate(new_token.token)
+    assert auth.list_tokens(new_token.user.id)[0].last_used_at == first_use
+
+    clock.advance(timedelta(seconds=1))
+    auth.authenticate(new_token.token)
+    assert auth.list_tokens(new_token.user.id)[0].last_used_at == clock.now()
+
+
 def test_lists_only_own_tokens(auth: AuthService) -> None:
     auth.create_user("restricted_user", PASSWORD, Role.USER)
     auth.create_user("admin_user", PASSWORD, Role.ADMIN)

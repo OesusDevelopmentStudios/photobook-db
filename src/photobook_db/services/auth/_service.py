@@ -20,6 +20,9 @@ from photobook_db.services.auth._validation import check_password, check_usernam
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
+# Shown to the minute; every thumbnail is a request, and writing each would compete with real changes
+_LAST_USED_PRECISION = timedelta(minutes=1)
+
 
 class Role(StrEnum):
     ADMIN = "admin"
@@ -271,9 +274,11 @@ class AuthService:
         if api_token is None or (api_token.expires_at is not None and api_token.expires_at <= now):
             raise not_authenticated()
 
-        api_token.last_used_at = now
         user = session.get_one(User, api_token.user_id)
-        session.commit()
+        if now - api_token.last_used_at >= _LAST_USED_PRECISION:
+            api_token.last_used_at = now
+            session.commit()
+
         return Authentication(user=_user_info(user), token_id=api_token.id)
 
     def list_tokens(self, user_id: int) -> list[TokenInfo]:
