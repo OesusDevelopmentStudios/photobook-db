@@ -4,6 +4,7 @@
 """Changing the tags of images, with real files: a change to a folder-forming tag moves the file."""
 
 import logging
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -132,6 +133,31 @@ def test_moves_the_file_when_its_folder_changes(library: Library) -> None:
     assert Path(changed.storage_path).name == Path(image.storage_path).name
     assert library.file_exists(changed)
     assert not (library.library_dir / "photo").exists()
+
+
+# The relayout job and a tag change may both move one file; the second finds it in place, not renamed beside itself
+def test_a_file_moved_twice_at_once_moves_once(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    image = library.add_media("red", ("category:photo",))
+    monkeypatch.setattr(library.media, "_move_files_to_layout", lambda media_ids: None)
+    library.change_tags(image.id, add_tags=["category:artwork"], remove_tags=[])
+    get_media = library.media.get_media
+    other_move = threading.Thread(target=library.media.move_file_to_layout, args=(image.id,))
+
+    def read_while_the_other_moves(media_id: int) -> MediaRecord:
+        record = get_media(media_id)
+        if not other_move.is_alive() and other_move.ident is None:
+            other_move.start()
+            other_move.join(timeout=0.5)  # waits for this move to end, unless the two overlap
+        return record
+
+    monkeypatch.setattr(library.media, "get_media", read_while_the_other_moves)
+    library.media.move_file_to_layout(image.id)
+    other_move.join()
+
+    moved = get_media(image.id)
+    assert library.folder_of(moved) == "artwork/_unknown/2024"
+    assert Path(moved.storage_path).name == Path(image.storage_path).name
+    assert library.file_exists(moved)
 
 
 def test_keeps_the_file_when_the_folder_stays(library: Library) -> None:

@@ -498,9 +498,10 @@ class MediaService:
     def move_file_to_layout(self, media_id: int) -> bool:
         """False if the file was there already. Raises 404 not_found, or OSError if moving fails; the file then stays
         where the database says."""
-        record = self.get_media(media_id)
-        current_path = PurePosixPath(record.storage_path)
-        return self._storage.move_to_layout(record.id, current_path, record.tags, record.taken_at) != current_path
+        with self._storage.changing_files():  # read where the file is under the lock: another move may be running
+            record = self.get_media(media_id)
+            current_path = PurePosixPath(record.storage_path)
+            return self._storage.move_to_layout(record.id, current_path, record.tags, record.taken_at) != current_path
 
     def record_file_change(self, media_id: int, width: int, height: int, file_size: int) -> MediaRecord:
         """The sha256 stays the uploaded file's."""
