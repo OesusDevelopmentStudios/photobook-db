@@ -364,6 +364,54 @@ def test_a_deleted_owners_tags_stay_without_owner_and_its_restriction_blocks_the
     assert not any(library.media.is_visible(image.id, restrictions) for image in (hero, kid, namesake))
 
 
+class Crash(Exception):
+    pass
+
+
+def crash_after_the_first_media_change(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As if the server stopped right after the first tag changed on the media."""
+    replace_tag = library.media.replace_tag
+
+    def replace_once(*args: object) -> list[int]:
+        monkeypatch.setattr(library.media, "replace_tag", replace_tag)
+        replace_tag(*args)
+        raise Crash
+
+    monkeypatch.setattr(library.media, "replace_tag", replace_once)
+
+
+def visible_to_restricted_user(library: Library, image: MediaRecord) -> bool:
+    return library.media.is_visible(image.id, library.access.restrictions_for(library.restricted_user))
+
+
+# The owner's restriction is rewritten before any item changes: never visible in between, and done again in full
+def test_a_deleted_owners_restriction_holds_through_a_crash(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    restrict(library, library.restricted_user.id, ["copyright:studio_a"])
+    hero = library.add_media("red", ("character:hero@studio_a",))
+    crash_after_the_first_media_change(library, monkeypatch)
+
+    with pytest.raises(Crash):
+        library.delete("copyright:studio_a")
+    assert not visible_to_restricted_user(library, hero)
+
+    library.delete("copyright:studio_a")
+    assert not visible_to_restricted_user(library, hero)
+
+
+def test_a_renamed_owners_restriction_holds_through_a_crash(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    restrict(library, library.restricted_user.id, ["copyright:studio_a"])
+    hero = library.add_media("red", ("character:hero@studio_a",))
+    crash_after_the_first_media_change(library, monkeypatch)
+
+    with pytest.raises(Crash):
+        library.rename("copyright:studio_a", "copyright:studio_b")
+    assert not visible_to_restricted_user(library, hero)
+
+    library.rename("copyright:studio_a", "copyright:studio_b")
+    assert not visible_to_restricted_user(library, hero)
+    assert library.access.restricted_tags(library.restricted_user.id) == ["copyright:studio_b"]
+
+
 def test_an_owner_can_be_made_before_any_tag_has_it(library: Library) -> None:
     library.tag_admin.create_tag("copyright:Studio C")
 

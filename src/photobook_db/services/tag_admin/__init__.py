@@ -79,6 +79,9 @@ class TagAdmin:
         changed_ids: list[int] = []
         namespaces: set[str] = set()
         if old_tag.namespace == COPYRIGHT_NAMESPACE:
+            # The owner's own terms first: renaming its tags takes the old owner tag off the items
+            namespace_names = self._tags.namespace_names()
+            self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names))
             for owned in self._tags.owned_tags(old_tag.name):
                 changed_ids += self._rename(owned, TagName(owned.namespace, owned.name, new_tag.name), namespaces)
 
@@ -219,13 +222,14 @@ class TagAdmin:
     def _delete_owner(self, owner: TagName, user_id: int | None) -> JobInfo | None:
         owned = self._tags.owned_tags(owner.name)
         without_owner = [TagName(tag.namespace, tag.name) for tag in owned]
+        # The owner's terms first, while its tags are still known: renaming them takes the owner tag off the items
+        namespace_names = self._tags.namespace_names()
+        self._rewrite_terms(lambda term: replaced_in_term(term, owner, without_owner, namespace_names))
         changed_ids: list[int] = []
         namespaces: set[str] = set()
         for tag, plain in zip(owned, without_owner):
             changed_ids += self._rename(tag, plain, namespaces)
 
-        namespace_names = self._tags.namespace_names()
-        self._rewrite_terms(lambda term: replaced_in_term(term, owner, without_owner, namespace_names))
         self._media.replace_tag(owner, None)  # no item has it any more
         return self._relayout_if_needed(changed_ids, namespaces, user_id)
 
