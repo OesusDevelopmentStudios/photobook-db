@@ -148,6 +148,7 @@ def tags_page(
         "notes": notes,
         "new_tag_name": new_tag_name,
         "renaming": renaming,
+        "admin_may_change": _tag_admin(request).may_change(namespace.name),
     }
     return templates.TemplateResponse(request, "namespace.html", context, status_code=notes.status_code)
 

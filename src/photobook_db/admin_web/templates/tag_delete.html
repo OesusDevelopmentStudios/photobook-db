@@ -9,6 +9,10 @@
 <p>The {{ "value" if fixed else "tag" }} is taken off {{ media_count }} {{ "photo or video" if media_count == 1 else "photos and videos" }}
 and deleted; this cannot be undone.{% if fixed %} Nothing can be given it any more.{% endif %} The photos and videos stay in the
 library. Restricted tags and hidden filters lose it too.</p>
+{% if tag.namespace == "copyright" %}
+<p>The tags this owner owns stay, without an owner: <code>hero@{{ tag.name }}</code> becomes <code>hero</code>, merged
+into <code>hero</code> if that exists. A restriction or hidden filter naming the owner names those tags instead.</p>
+{% endif %}
 
 <form method="post" action="{{ tag_path }}/delete">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">

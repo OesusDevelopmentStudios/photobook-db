@@ -13,7 +13,7 @@ from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web.namespaces import PageNotes, Renaming, namespace_info, tag_path, tags_page, tags_path
 from photobook_db.services.jobs import JobInfo
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import TagName, split_owner
+from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, split_owner
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces/{namespace}/tags/{name}")
@@ -77,6 +77,47 @@ def rename_tag(
     return RedirectResponse(_with_job(target, job), status_code=303)
 
 
+@router.post("/owner", response_class=HTMLResponse)
+def set_owner(
+    request: Request,
+    session: AdminForm,
+    namespace: str,
+    name: str,
+    owner: Annotated[str, Form()] = "",  # empty: remove the owner
+    confirmed: Annotated[bool, Form()] = False,
+) -> Response:
+    """For every item with the tag, as a rename to name@owner (or the name alone), after asking."""
+    tag = _tag(namespace, name)
+    new_owner = owner.strip() or None
+    new_tag_text = str(TagName(tag.namespace, tag.name, new_owner))
+    tags = request.app.state.tags
+    try:
+        if not confirmed:
+            preview = _tag_admin(request).merge_preview(tag, new_tag_text)  # also checks the owner
+            new_tag = tags.parse_tag(new_tag_text)
+            if new_tag == tag:
+                return RedirectResponse(tag_path(tag), status_code=303)
+
+            context = {
+                "session": session,
+                "tag": tag,
+                "new_tag": new_tag,
+                "preview": preview,
+                "media_count": tags.media_count(tag),
+                "owner_is_new": new_tag.owner is not None and not tags.tag_exists(_owner_tag(new_tag.owner)),
+                "owner": owner,
+                "tag_path": tag_path(tag),
+            }
+            return templates.TemplateResponse(request, "tag_owner.html", context)
+
+        renamed, job = _tag_admin(request).set_owner(tag, new_owner, session.user.id)
+    except Problem as problem:
+        return _tag_page(request, session, tag, problem_message(problem), problem.status, typed_owner=owner)
+
+    target = f"{tag_path(renamed)}?{urlencode({'renamed_from': str(tag)})}"
+    return RedirectResponse(_with_job(target, job), status_code=303)
+
+
 @router.get("/delete", response_class=HTMLResponse)
 def confirm_deletion(request: Request, session: AdminPage, namespace: str, name: str) -> HTMLResponse:
     tag = _tag(namespace, name)
@@ -116,10 +157,16 @@ def _tag_page(
     renamed_from: str | None = None,
     relayout_job: int | None = None,
     typed: str | None = None,
+    typed_owner: str = "",
 ) -> HTMLResponse:
-    media_count = request.app.state.tags.media_count(tag)
+    tags = request.app.state.tags
+    media_count = tags.media_count(tag)
     if media_count is None:
         raise PageError(404, "This tag does not exist (any more).")
+
+    owned = None
+    if tag.namespace == COPYRIGHT_NAMESPACE:
+        owned = [(count, tag_path(count.tag)) for count in tags.media_counts(tags.owned_tags(tag.name))]
 
     context = {
         "session": session,
@@ -132,8 +179,18 @@ def _tag_page(
         "renamed_from": renamed_from,
         "relayout_job": relayout_job,
         "new_tag": tag.name_with_owner() if typed is None else typed,
+        "admin_may_change": _tag_admin(request).may_change(tag.namespace),
+        "owners_allowed": tag.namespace in tags.namespaces_with_owners(),
+        "owner_names": tags.owner_names(),
+        "owner_path": None if tag.owner is None else tag_path(_owner_tag(tag.owner)),
+        "typed_owner": typed_owner,
+        "owned": owned,
     }
     return templates.TemplateResponse(request, "tag.html", context, status_code=status_code)
+
+
+def _owner_tag(owner: str) -> TagName:
+    return TagName(COPYRIGHT_NAMESPACE, owner)
 
 
 def _tag(namespace: str, name_in_path: str) -> TagName:

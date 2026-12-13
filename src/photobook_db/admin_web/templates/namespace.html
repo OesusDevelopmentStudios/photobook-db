@@ -33,7 +33,7 @@ new folders.{% endif %}</p>
 new folders.{% endif %}</p>
 {% endif %}
 
-{% if namespace.user_editable %}
+{% if admin_may_change %}
 <h2>Add a {{ kind }}</h2>
 <form method="post" action="{{ tags_path }}" class="field-with-button">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
@@ -59,13 +59,13 @@ so they cannot be added, renamed or deleted here.</p>
 
 {% if tags %}
 <table>
-    <tr><th>{{ kind | capitalize }}</th><th>Photos and videos</th>{% if namespace.user_editable %}<th></th>{% endif %}</tr>
+    <tr><th>{{ kind | capitalize }}</th><th>Photos and videos</th>{% if admin_may_change %}<th></th>{% endif %}</tr>
     {% for match, tag_path in tags %}
     {% set refused = renaming is not none and renaming.tag_name == match.tag.name_with_owner() %}
     <tr>
         <td><a href="{{ tag_path }}"><code>{{ match.tag.name_with_owner() }}</code></a></td>
         <td>{{ match.media_count }}</td>
-        {% if namespace.user_editable %}
+        {% if admin_may_change %}
         <td class="row-actions">
             {# Opens a field in the row; clicking the pencil again closes it. #}
             <details class="rename"{% if refused %} open{% endif %}>
@@ -92,7 +92,7 @@ so they cannot be added, renamed or deleted here.</p>
 
 <p class="hint">Most used first. A {{ kind }}'s own page has more, such as Delete.
 {% if fixed %}Renaming a value renames it on every photo and video; deleting one takes it off all of them.
-{% elif namespace.user_editable %}Renaming to an existing tag merges the two. A tag stays in its namespace.
+{% elif admin_may_change %}Renaming to an existing tag merges the two. A tag stays in its namespace.
 Restricted tags and hidden filters follow.{% endif %}
 </p>
 {% if next_cursor or cursor %}

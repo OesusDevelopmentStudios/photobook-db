@@ -331,3 +331,139 @@ def test_a_merge_from_the_tag_page_comes_back_to_a_tag_page(
     response = post(admin_browser, path, new_tag="sample_artist", from_tag_page="true", confirmed="true")
     assert response.headers["location"].startswith("/admin/namespaces/author/tags/sample_artist?renamed_from=")
     assert tags.media_count(TagName("author", "sample_artist")) == 3
+
+
+def test_a_tag_page_has_an_owner_section(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    tags.create_tag(TagName("copyright", "studio_a"))
+
+    page = admin_browser.get("/admin/namespaces/general/tags/summer").text
+
+    assert "<h2>Owner</h2>\n\n<p>No owner.</p>" in page
+    assert '<form method="post" action="/admin/namespaces/general/tags/summer/owner"' in page
+    assert '<datalist id="owners"><option value="studio_a"></datalist>' in page
+    assert "Set Owner</button>" in page and "Remove Owner" not in page
+
+
+@pytest.mark.parametrize("path", ["rating/tags/public", "copyright/tags/studio_a", "meta/tags/jpeg"])
+def test_some_tags_have_no_owner_section(
+    admin_browser: TestClient, tags: TagsService, library: None, path: str
+) -> None:
+    tags.create_tag(TagName("copyright", "studio_a"))
+
+    assert "<h2>Owner</h2>" not in admin_browser.get(f"/admin/namespaces/{path}").text
+
+
+def test_setting_an_owner_asks_then_changes_every_item(
+    admin_browser: TestClient, tags: TagsService, library: None
+) -> None:
+    path = "/admin/namespaces/general/tags/summer/owner"
+
+    question = post(admin_browser, path, owner="Studio A").text
+
+    assert "<h1>Set the owner of <code>general:summer</code>?</h1>" in question
+    assert (
+        "Its 3 photos and videos get <code>general:summer@studio_a</code> instead of\n<code>general:summer</code>, and"
+    ) in question
+    assert "Their copyright tags follow the owner: <code>copyright:studio_a</code>, a new owner." in question
+    assert 'name="owner" value="Studio A"' in question and 'name="confirmed" value="true"' in question
+    assert '<a class="button secondary" href="/admin/namespaces/general/tags/summer">Cancel</a>' in question
+    assert tags.media_count(TagName("general", "summer")) == 3  # nothing changed yet
+
+    response = post(admin_browser, path, owner="Studio A", confirmed="true")
+
+    location = response.headers["location"]
+    assert location == "/admin/namespaces/general/tags/summer%40studio_a?renamed_from=general%3Asummer"
+    assert tags.media_count(TagName("general", "summer", "studio_a")) == 3
+    page = admin_browser.get(location).text
+    assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>.' in page
+    assert "Change Owner</button>" in page and "Remove Owner</button>" in page
+
+
+def test_an_owner_change_that_merges_says_so(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    tag_admin = admin_browser.app.state.tag_admin
+    tag_admin.create_tag("general:summer@studio_a")
+    tag_admin.add_implication(TagName("general", "summer"), "category:artwork", None)
+    tag_admin.add_implication(TagName("general", "summer", "studio_a"), "category:photo", None)
+
+    question = post(admin_browser, "/admin/namespaces/general/tags/summer/owner", owner="studio_a").text
+
+    assert "exists already (0 photos and videos\nhave it), so the two merge, and" in question
+    assert "Their copyright tags follow the owner: <code>copyright:studio_a</code>." in question  # not new
+    assert "<li><code>general:summer</code> → <code>category:artwork</code></li>" in question
+
+
+def test_removing_the_owner_asks_then_takes_it_off(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    admin_browser.app.state.tag_admin.set_owner(TagName("general", "summer"), "studio_a", None)
+    path = "/admin/namespaces/general/tags/summer%40studio_a/owner"
+
+    question = post(admin_browser, path, owner="").text
+
+    assert "<h1>Remove the owner of <code>general:summer@studio_a</code>?</h1>" in question
+    assert "copyright tags follow" not in question and "Remove Owner</button>" in question
+    response = post(admin_browser, path, owner="", confirmed="true")
+    assert response.headers["location"].startswith("/admin/namespaces/general/tags/summer?renamed_from=")
+    assert tags.media_count(TagName("general", "summer")) == 3
+    assert not tags.tag_exists(TagName("general", "summer", "studio_a"))
+
+
+def test_a_refused_owner_shows_on_the_tag_page(admin_browser: TestClient, library: None) -> None:
+    response = post(admin_browser, "/admin/namespaces/general/tags/summer/owner", owner="a@b")
+
+    assert response.status_code == 422
+    assert "<h1>Tag <code>general:summer</code></h1>" in response.text
+    assert "An owner&#39;s name cannot contain &#39;@&#39;" in response.text
+    assert 'placeholder="An owner, such as a studio or an artist" value="a@b"' in response.text
+
+
+def test_the_same_owner_again_changes_nothing(admin_browser: TestClient, library: None) -> None:
+    admin_browser.app.state.tag_admin.set_owner(TagName("general", "summer"), "studio_a", None)
+
+    response = post(admin_browser, "/admin/namespaces/general/tags/summer%40studio_a/owner", owner="Studio A")
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin/namespaces/general/tags/summer%40studio_a"
+
+
+def test_an_owners_page_lists_the_tags_it_owns(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    admin_browser.app.state.tag_admin.set_owner(TagName("general", "summer"), "studio_a", None)
+    tags.create_tag(TagName("character", "hero", "studio_a"))
+    tags.create_tag(TagName("copyright", "studio_b"))
+
+    page = admin_browser.get("/admin/namespaces/copyright/tags/studio_a").text
+    owned = re.findall(r'<tr><td><a href="([^"]+)"><code>([^<]+)</code></a></td><td>(\d+)</td></tr>', page)
+
+    assert "<h2>Owned tags</h2>" in page
+    assert owned == [
+        ("/admin/namespaces/character/tags/hero%40studio_a", "character:hero@studio_a", "0"),
+        ("/admin/namespaces/general/tags/summer%40studio_a", "general:summer@studio_a", "3"),
+    ]
+    assert "It owns no tags." in admin_browser.get("/admin/namespaces/copyright/tags/studio_b").text
+
+
+def test_the_admin_adds_renames_and_deletes_owners_like_other_tags(
+    admin_browser: TestClient, tags: TagsService
+) -> None:
+    tags.create_tag(TagName("general", "hero", "studio_a"))
+
+    listed = admin_browser.get("/admin/namespaces/copyright/tags").text
+    page = admin_browser.get("/admin/namespaces/copyright/tags/studio_a").text
+
+    assert '<form method="post" action="/admin/namespaces/copyright/tags"' in listed  # adds an owner
+    assert '<form method="post" action="/admin/namespaces/copyright/tags/studio_a/rename"' in listed
+    assert "The server sets" not in listed and "The server sets" not in page
+    assert "<h2>Rename</h2>" in page and 'href="/admin/namespaces/copyright/tags/studio_a/delete"' in page
+    path = "/admin/namespaces/copyright/tags/studio_a/rename"
+    response = post(admin_browser, path, new_tag="studio_b", from_tag_page="true")
+    assert response.headers["location"] == "/admin/namespaces/copyright/tags/studio_b?renamed_from=copyright%3Astudio_a"
+    assert tags.tag_exists(TagName("general", "hero", "studio_b"))
+
+
+def test_deleting_an_owner_says_its_tags_stay(admin_browser: TestClient, tags: TagsService) -> None:
+    tags.create_tag(TagName("general", "hero", "studio_a"))
+
+    page = admin_browser.get("/admin/namespaces/copyright/tags/studio_a").text
+    question = admin_browser.get("/admin/namespaces/copyright/tags/studio_a/delete").text
+
+    assert "Deletes the owner, after asking. The tags it owns stay, without an owner" in page
+    assert "<code>hero@studio_a</code> becomes <code>hero</code>, merged\ninto <code>hero</code>" in question
+    assert "The tags it owns stay" not in admin_browser.get("/admin/namespaces/general/tags/hero%40studio_a").text

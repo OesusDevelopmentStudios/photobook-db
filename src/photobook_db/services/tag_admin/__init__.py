@@ -254,8 +254,13 @@ class TagAdmin:
         self._check_exists(old_tag)
         return new_tag
 
+    def may_change(self, namespace: str) -> bool:
+        """Whether the admin may add, rename and delete its tags: all but those the server sets from the files. Owners
+        too, which users cannot set."""
+        return namespace != META_NAMESPACE
+
     def _check_admin_may_change(self, namespace: str) -> None:
-        if namespace == META_NAMESPACE:
+        if not self.may_change(namespace):
             raise Problem(
                 422,
                 "namespace_read_only",

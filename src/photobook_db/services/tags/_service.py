@@ -183,6 +183,17 @@ class TagsService:
         with self._database.session() as session:
             return [TagName(namespace, name, owner) for namespace, name in session.execute(query)]
 
+    def owner_names(self) -> list[str]:
+        """Every owner (copyright tag), by name: suggestions where an owner is typed."""
+        query = (
+            select(Tag.name)
+            .join(Namespace, Tag.namespace_id == Namespace.id)
+            .where(Namespace.name == COPYRIGHT_NAMESPACE)
+            .order_by(Tag.name)
+        )
+        with self._database.session() as session:
+            return list(session.scalars(query))
+
     def has_namesakes(self, tag: TagName) -> bool:
         """Whether another tag has its namespace and name: another owner's, or the one without owner."""
         query = (

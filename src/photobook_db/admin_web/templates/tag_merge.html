@@ -3,7 +3,6 @@
 {% extends "page.html" %}
 {% from "_buttons.html" import back_button %}
 {% macro media(count) %}{{ count }} {{ "photo or video" if count == 1 else "photos and videos" }}{% endmacro %}
-{% macro implication(row) %}<code>{{ row[0] }}</code> → <code>{{ row[1] }}</code>{% endmacro %}
 {% set old, new = preview.old_tag, preview.new_tag %}
 {% block title %}Merge {{ old }}{% endblock %}
 {% block heading %}Merge into <code>{{ new }}</code>?{% endblock %}
@@ -14,30 +13,7 @@
 {{ media(old_count) }} {{ "gets" if old_count == 1 else "get" }} <code>{{ new }}</code> instead
 {%- if new_count %} ({{ media(new_count) }} {{ "has" if new_count == 1 else "have" }} it now){% endif %}, and
 <code>{{ old }}</code> is deleted; this cannot be undone. Restricted tags and hidden filters follow.</p>
-{% if preview.merged_owned %}
-<p>The tags it owns merge into those of <code>{{ new }}</code>:</p>
-<ul>
-    {% for tag, renamed in preview.merged_owned %}<li><code>{{ tag }}</code> into <code>{{ renamed }}</code></li>{% endfor %}
-</ul>
-{% endif %}
-{% if preview.dropped_of_old or preview.dropped_of_others %}
-<h2>Implications</h2>
-<p>The tags' implications do not all fit together. <code>{{ new }}</code> keeps its own and will imply
-{%- if preview.implied %}:</p>
-<ul>{% for tag in preview.implied %}<li><code>{{ tag }}</code></li>{% endfor %}</ul>
-{% else %} nothing.</p>
-{% endif %}
-{% if preview.dropped_of_old %}
-<p>Dropped, as they clash with those, would repeat one or go round in a circle:</p>
-<ul>{% for row in preview.dropped_of_old %}<li>{{ implication(row) }}</li>{% endfor %}</ul>
-{% endif %}
-{% if preview.dropped_of_others %}
-<p>Dropped from other tags, as they would give the same photos and videos another value:</p>
-<ul>{% for row in preview.dropped_of_others %}<li>{{ implication(row) }}</li>{% endfor %}</ul>
-{% endif %}
-<p class="hint">Photos and videos keep the tags they have; a value <code>{{ new }}</code> implies replaces another value
-of its namespace.</p>
-{% endif %}
+{% include "_merge_details.html" %}
 
 <form method="post" action="{{ tag_path }}/rename">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
