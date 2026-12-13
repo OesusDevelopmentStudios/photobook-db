@@ -26,6 +26,7 @@ from photobook_db.services.tags._queries import (
     Owner,
     is_tag,
     owned_by,
+    owner_id,
     owner_sort_key,
     owner_tag_id,
     stored_implications,
@@ -196,10 +197,14 @@ class TagsService:
 
     def has_namesakes(self, tag: TagName) -> bool:
         """Whether another tag has its namespace and name: another owner's, or the one without owner."""
+        # Not ~is_tag(tag): for an owned tag that is NULL, not true, on the namesake without owner
+        another_owner = (
+            Tag.owner_id.is_not(None) if tag.owner is None else Tag.owner_id.is_distinct_from(owner_id(tag.owner))
+        )
         query = (
             select(Tag.id)
             .join(Namespace, Tag.namespace_id == Namespace.id)
-            .where(Namespace.name == tag.namespace, Tag.name == tag.name, ~is_tag(tag))
+            .where(Namespace.name == tag.namespace, Tag.name == tag.name, another_owner)
         )
         with self._database.session() as session:
             return session.scalar(query.limit(1)) is not None
@@ -257,8 +262,8 @@ class TagsService:
         """Also its owner, if new. Raises 409 already_exists."""
         with self._database.session() as session:
             namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == tag.namespace))
-            owner_id = None if tag.owner is None else owner_tag_id(session, tag.owner)
-            session.add(Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_id))
+            owner_tag = None if tag.owner is None else owner_tag_id(session, tag.owner)
+            session.add(Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_tag))
             try:
                 session.commit()
             except IntegrityError:

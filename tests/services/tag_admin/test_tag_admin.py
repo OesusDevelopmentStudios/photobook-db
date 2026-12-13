@@ -268,6 +268,30 @@ def test_a_restriction_without_owner_keeps_blocking_the_namesakes_of_a_renamed_t
     assert not library.media.is_visible(namesake.id, restrictions)
 
 
+def test_a_restriction_without_owner_keeps_blocking_when_an_owned_namesake_is_renamed(library: Library) -> None:
+    restrict(library, library.restricted_user.id, ["character:hero"])
+    renamed = library.add_media("red", ("character:hero@studio_a",))
+    namesake = library.add_media("green", ("character:hero",))
+
+    rename_hero(library, "character:hero@studio_a", "character:villain@studio_a")
+
+    restrictions = library.access.restrictions_for(library.restricted_user)
+    assert "character:hero" in library.access.restricted_tags(library.restricted_user.id)
+    assert not library.media.is_visible(renamed.id, restrictions)
+    assert not library.media.is_visible(namesake.id, restrictions)
+
+
+def test_a_restriction_without_owner_stays_when_an_owned_namesake_is_deleted(library: Library) -> None:
+    restrict(library, library.restricted_user.id, ["character:hero"])
+    library.add_media("red", ("character:hero@studio_a",))
+    namesake = library.add_media("green", ("character:hero",))
+
+    library.tag_admin.delete_tag(library.tags.parse_tag("character:hero@studio_a"), library.admin.id)
+
+    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero"]
+    assert not library.media.is_visible(namesake.id, library.access.restrictions_for(library.restricted_user))
+
+
 def test_an_owner_given_to_a_restricted_tag_leaves_the_restriction(library: Library) -> None:
     restrict(library, library.restricted_user.id, ["character:hero"])
     library.add_media("red", ("character:hero",))
