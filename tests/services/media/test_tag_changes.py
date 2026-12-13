@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag, media_tag
 from photobook_db.services.access import Restrictions
+from photobook_db.services.search import TagMatch
 from photobook_db.services.media import MediaRecord
 from photobook_db.services.tags import TagName
 from photobook_db.utils.time import utc_now
@@ -379,3 +380,34 @@ def test_an_implied_value_replaces_the_items_value_of_a_single_value_namespace(l
     changed = library.change_tags(image.id, add_tags=["sketch"], remove_tags=[])
 
     assert tag_texts(changed) == ["category:artwork", "general:sketch"]
+
+
+def test_two_implied_values_of_a_single_value_namespace_are_refused(library: Library) -> None:
+    imply(library, ("sketch", "category:artwork"), ("snapshot", "category:photo"))
+    image = library.add_media("red", ("sketch",))
+
+    problem = raised_problem(lambda: library.change_tags(image.id, add_tags=["snapshot"], remove_tags=[]))
+
+    assert (problem.status, problem.code, problem.extra["namespace"]) == (422, "implication_conflict", "category")
+    assert problem.extra["tags"] == ["category:artwork", "category:photo"]
+    assert tag_texts(library.media.get_media(image.id)) == ["category:artwork", "general:sketch"]
+
+
+def test_an_implied_restricted_tag_is_refused_as_any_restricted_tag(library: Library) -> None:
+    imply(library, ("house", "building"))
+    image = library.add_media("red", ("summer",))
+    restricted = Restrictions([TagMatch("general", "building")])
+
+    problem = raised_problem(lambda: library.media.change_tags(image.id, ["house"], [], restricted))
+
+    assert (problem.status, problem.code, problem.detail) == (422, "invalid_tag", "This tag cannot be given.")
+
+
+def test_a_restriction_comes_before_a_conflict_that_would_name_the_restricted_tag(library: Library) -> None:
+    imply(library, ("sketch", "category:artwork"), ("snapshot", "category:photo"))
+    image = library.add_media("red", ("summer",))
+    restricted = Restrictions([TagMatch("category", "photo")])
+
+    problem = raised_problem(lambda: library.media.change_tags(image.id, ["sketch", "snapshot"], [], restricted))
+
+    assert problem.code == "invalid_tag"

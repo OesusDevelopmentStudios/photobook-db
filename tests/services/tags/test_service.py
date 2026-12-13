@@ -220,13 +220,13 @@ def test_follows_implications_to_the_end_in_the_order_found() -> None:
     implications = {HOUSE: [BUILDING, ROOF], BUILDING: [STRUCTURE]}
 
     assert implied_tags([HOUSE], implications) == [BUILDING, ROOF, STRUCTURE]
-    assert implied_tags([BUILDING, HOUSE], implications) == [STRUCTURE, ROOF]  # not the given tags again
+    assert implied_tags([BUILDING, HOUSE], implications) == [STRUCTURE, BUILDING, ROOF]  # building: also implied
     assert implied_tags([ROOF], implications) == []
 
 
 def test_a_cycle_ends_where_it_started() -> None:
     """The tag admin refuses cycles; this only shows the closure cannot loop."""
-    assert implied_tags([HOUSE], {HOUSE: [BUILDING], BUILDING: [HOUSE]}) == [BUILDING]
+    assert implied_tags([HOUSE], {HOUSE: [BUILDING], BUILDING: [HOUSE]}) == [BUILDING, HOUSE]
 
 
 def test_stores_an_implication_with_tags_new_to_it(tags: TagsService) -> None:

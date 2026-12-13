@@ -344,3 +344,91 @@ def test_an_owner_can_be_made_before_any_tag_has_it(library: Library) -> None:
     library.tag_admin.create_tag("copyright:Studio C")
 
     assert library.exists("copyright:studio_c")
+
+
+def add_implication(library: Library, tag: str, implied: str) -> JobInfo | None:
+    return library.tag_admin.add_implication(library.tags.parse_tag(tag), implied, library.admin.id)
+
+
+def test_a_new_implication_reaches_the_items_that_have_the_tag(library: Library) -> None:
+    images = [library.add_media(colour, ("house",)) for colour in ("red", "blue")]
+
+    job = add_implication(library, "house", "building")
+
+    assert job is None  # nothing in the path template changed
+    for image in images:
+        assert library.tags_of(image) == ["general:building", "general:house"]
+    later = library.add_media("green", ("house",))
+    assert library.tags_of(later) == ["general:building", "general:house"]
+
+
+def test_an_implied_folder_tag_moves_the_files(library: Library) -> None:
+    image = library.add_media("red", ("category:photo", "painting"))
+
+    job = add_implication(library, "painting", "category:artwork")
+
+    assert library.wait_for(job).result == {"moved": 1, "unchanged": 0, "failed": []}
+    assert library.folder_of(image) == "artwork/_unknown/2024"
+
+
+def test_a_removed_implication_leaves_the_items_their_tags(library: Library) -> None:
+    image = library.add_media("red", ("house",))
+    add_implication(library, "house", "building")
+
+    library.tag_admin.remove_implication(TagName("general", "house"), TagName("general", "building"))
+
+    assert library.tags_of(image) == ["general:building", "general:house"]
+    assert library.tags_of(library.add_media("blue", ("house",))) == ["general:house"]
+    problem = raised_problem(
+        lambda: library.tag_admin.remove_implication(TagName("general", "house"), TagName("general", "building"))
+    )
+    assert problem.status == 404
+
+
+@pytest.mark.parametrize(
+    ("implications", "tag", "implied", "detail"),
+    [
+        pytest.param([], "house", "house", "a tag cannot imply itself", id="itself"),
+        pytest.param([("house", "building")], "building", "house", "a tag cannot imply itself", id="a_cycle"),
+        pytest.param(
+            [("house", "building"), ("building", "structure")], "structure", "house", "cannot imply itself",
+            id="a_longer_cycle",
+        ),
+        pytest.param([], "house", "album:trip", "neither imply nor are implied", id="an_album"),
+        pytest.param([], "house", "copyright:sample_studio", "neither imply nor are implied", id="an_owner"),
+        pytest.param([], "house", "meta:video", "neither imply nor are implied", id="a_meta_tag"),
+        pytest.param([], "house", "rating:secret", "rating is one of", id="an_unknown_rating"),
+        pytest.param(
+            [("house", "category:photo")], "house", "category:artwork", "two values of category", id="two_values"
+        ),
+        pytest.param(
+            [("house", "building"), ("building", "category:photo")], "house", "category:artwork",
+            "two values of category", id="two_values_through_another_tag",
+        ),
+    ],
+)
+def test_refuses_an_implication_that_cannot_hold(
+    library: Library, implications: list[tuple[str, str]], tag: str, implied: str, detail: str
+) -> None:
+    library.add_media("red", ("house", "building", "structure"))
+    for implying, implied_tag in implications:
+        add_implication(library, implying, implied_tag)
+    before = library.tags.implications()
+
+    problem = raised_problem(lambda: add_implication(library, tag, implied))
+
+    assert (problem.status, problem.code) == (422, "invalid_implication")
+    assert detail in problem.detail
+    assert library.tags.implications() == before
+
+
+def test_refuses_an_implication_that_gives_an_item_two_values(library: Library) -> None:
+    image = library.add_media("red", ("sketch", "snapshot"))
+    add_implication(library, "sketch", "category:artwork")
+
+    problem = raised_problem(lambda: add_implication(library, "snapshot", "category:photo"))
+
+    assert (problem.status, problem.code) == (422, "invalid_implication")
+    assert "Some items with general:snapshot would get two values of category" in problem.detail
+    assert TagName("general", "snapshot") not in library.tags.implications()
+    assert library.tags_of(image) == ["category:artwork", "general:sketch", "general:snapshot"]

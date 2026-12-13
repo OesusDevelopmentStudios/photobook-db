@@ -24,9 +24,15 @@ from photobook_db.services.tags import (
     META_NAMESPACE,
     TagName,
     TagsService,
+    conflicting_values,
+    implied_tags,
     normalized_tag_name,
 )
 from photobook_db.utils.problems import Problem
+
+
+# Albums are named by users, meta tags describe the file, copyright tags follow from owners
+_WITHOUT_IMPLICATIONS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
 
 
 class TagAdmin:
@@ -126,6 +132,50 @@ class TagAdmin:
         changed_ids = self._media.replace_tag(tag, None)
         return self._relayout_if_needed(changed_ids, {tag.namespace}, user_id)
 
+    def add_implication(self, tag: TagName, implied_text: str, user_id: int | None) -> JobInfo | None:
+        """Every item with the tag gets the implied tag (created if new), now and from now on. Returns the job that
+        moves the affected files, if any. Raises 404 not_found for an unknown tag, or 422 invalid_implication: a tag
+        implying itself, also through others; album, meta or copyright tags; a fixed value that does not exist; two
+        values of a single-value namespace for the tag, or for an item that has it."""
+        self._check_exists(tag)
+        implied = self._tags.parse_tag(implied_text)
+        if {tag.namespace, implied.namespace} & set(_WITHOUT_IMPLICATIONS):
+            raise _invalid_implication("Album, meta and copyright tags neither imply nor are implied.")
+
+        try:
+            [implied] = self._tags.resolve_tags([implied_text])  # a rating must be one of the ratings
+        except Problem as problem:
+            raise _invalid_implication(problem.detail or problem.title) from None
+
+        implications = self._tags.implications()
+        if implied == tag or tag in implied_tags([implied], implications):
+            raise _invalid_implication(f"{implied} would imply {tag} again: a tag cannot imply itself.")
+
+        with_new = implications | {tag: [*implications.get(tag, []), implied]}
+        single_value = {namespace.name for namespace in self._tags.list_namespaces() if namespace.single_value}
+        conflict = conflicting_values(implied_tags([tag], with_new), single_value)
+        if conflict is not None:
+            namespace, values = conflict
+            raise _invalid_implication(f"{tag} would imply two values of {namespace}: {_listed(values)}.")
+
+        self._tags.add_implication(tag, implied)
+        try:
+            changed_ids = self._media.reapply_implications(tag)
+        except Problem as problem:
+            self._tags.remove_implication(tag, implied)
+            values = problem.extra.get("tags", [])
+            raise _invalid_implication(
+                f"Some items with {tag} would get two values of {problem.extra.get('namespace')}: {', '.join(values)}."
+            ) from None
+
+        namespaces = {tag.namespace for tag in implied_tags([tag], with_new)}
+        return self._relayout_if_needed(changed_ids, namespaces, user_id)
+
+    def remove_implication(self, tag: TagName, implied: TagName) -> None:
+        """The items keep their tags. Raises 404 not_found."""
+        if not self._tags.remove_implication(tag, implied):
+            raise Problem(404, "not_found", "Implication not found")
+
     def delete_namespace(self, name: str) -> None:
         """Raises 404 not_found, or 409 namespace_in_use for a built-in namespace or one the path template uses (so no
         file moves)."""
@@ -177,6 +227,14 @@ class TagAdmin:
             return None
 
         return self._relayout.start(user_id, changed_ids)
+
+
+def _invalid_implication(detail: str) -> Problem:
+    return Problem(422, "invalid_implication", "Invalid implication", detail)
+
+
+def _listed(tags: list[TagName]) -> str:
+    return ", ".join(str(tag) for tag in tags)
 
 
 __all__ = ["TagAdmin"]

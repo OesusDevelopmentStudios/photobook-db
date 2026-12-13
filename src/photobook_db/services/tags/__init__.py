@@ -26,6 +26,7 @@ from photobook_db.services.tags._service import (
     TagCount,
     TagPage,
     TagsService,
+    conflicting_values,
     implied_tags,
 )
 
@@ -41,6 +42,7 @@ __all__ = [
     "TagName",
     "TagPage",
     "TagsService",
+    "conflicting_values",
     "implied_tags",
     "is_tag",
     "normalized_namespace_name",

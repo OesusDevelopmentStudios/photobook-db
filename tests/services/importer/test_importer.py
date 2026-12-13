@@ -16,6 +16,8 @@ from photobook_db.db.models import Media as MediaRow
 from photobook_db.db.models import User
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord
+from photobook_db.services.search import TagMatch
+from photobook_db.services.tags import TagName
 from photobook_db.services.importer import (
     DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
     DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
@@ -280,3 +282,26 @@ def test_interrupted_uploads_are_removed(library: Library) -> None:
     library.storage.clean_incoming()
 
     assert not leftover.exists()
+
+
+def test_an_implied_tag_chooses_the_folder_too(library: Library) -> None:
+    library.tags.add_implication(TagName("general", "painting"), TagName("category", "artwork"))
+
+    record = library.import_media(library.incoming_image(taken="2024:07:14 18:30:05"), UploadMetadata(
+        "beach.jpg", tags=("category:photo", "painting")
+    ), user_id=None)
+
+    assert record.storage_path.startswith("artwork/_unknown/2024/")
+    assert user_tags(record.tags) == ["category:artwork", "general:painting"]
+
+
+def test_an_implied_restricted_tag_refuses_the_upload(library: Library) -> None:
+    library.tags.add_implication(TagName("general", "house"), TagName("general", "building"))
+    restricted = Restrictions([TagMatch("general", "building")])
+
+    problem = raised_problem(lambda: library.importer.import_media(
+        library.incoming_image(), UploadMetadata("a.jpg", tags=("house",)), None, restricted
+    ))
+
+    assert (problem.status, problem.code) == (422, "invalid_tag")
+    library.assert_nothing_stored()

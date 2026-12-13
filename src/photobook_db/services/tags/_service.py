@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
-from sqlalchemy import Select, and_, exists, func, or_, select, tuple_
+from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
@@ -181,6 +181,18 @@ class TagsService:
             ids = {"tag_id": stored_tag_id(session, tag), "implied_tag_id": stored_tag_id(session, implied)}
             session.merge(TagImplication(**ids, created_at=utc_now()))
             session.commit()
+
+    def remove_implication(self, tag: TagName, implied: TagName) -> bool:
+        """False if there was no such implication."""
+        tag_ids = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id)
+        query = delete(TagImplication).where(
+            TagImplication.tag_id == tag_ids.where(is_tag(tag)).scalar_subquery(),
+            TagImplication.implied_tag_id == tag_ids.where(is_tag(implied)).scalar_subquery(),
+        )
+        with self._database.session() as session:
+            removed = session.execute(query).rowcount
+            session.commit()
+            return removed > 0
 
     def owned_tags(self, owner: str) -> list[TagName]:
         """The tags that copyright tag owns, by namespace and name."""
@@ -462,14 +474,26 @@ def _with_media(query: Select) -> Select:
 
 
 def implied_tags(tags: list[TagName], implications: dict[TagName, list[TagName]]) -> list[TagName]:
-    """What the tags imply, followed to the end (house → building → structure), in the order found; not the tags
-    themselves."""
+    """What the tags imply, followed to the end (house → building → structure), in the order found; also those of
+    the tags themselves that another implies, so that two implied values of a namespace show."""
     found: dict[TagName, None] = {}
+    followed = set(tags)
     waiting = list(tags)
     while waiting:
         for implied in implications.get(waiting.pop(0), []):
-            if implied not in found and implied not in tags:
-                found[implied] = None
+            found[implied] = None
+            if implied not in followed:
+                followed.add(implied)
                 waiting.append(implied)
 
     return list(found)
+
+
+def conflicting_values(implied: list[TagName], single_value: set[str]) -> tuple[str, list[TagName]] | None:
+    """A single-value namespace of which the implied tags hold more than one value, with those values."""
+    values: dict[str, list[TagName]] = {}
+    for tag in implied:
+        if tag.namespace in single_value:
+            values.setdefault(tag.namespace, []).append(tag)
+
+    return next(((namespace, found) for namespace, found in values.items() if len(found) > 1), None)

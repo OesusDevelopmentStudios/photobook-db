@@ -24,6 +24,7 @@ from photobook_db.services.tags import (
     TagName,
     TagsService,
     is_tag,
+    conflicting_values,
     implied_tags,
     normalized_tag_name,
     stored_tag_id,
@@ -521,7 +522,7 @@ class MediaService:
 
                 raise duplicate_media(new_media.sha256, existing_media_id) from None
 
-            tag_ids = _tag_ids(session, _completed(tags, self._tags.implications(), self._single_value_namespaces()))
+            tag_ids = _tag_ids(session, self.completed_tags(tags))
             if tag_ids:
                 session.execute(insert(media_tag), _new_links(session, [(media.id, tag_id) for tag_id in tag_ids]))
 
@@ -545,8 +546,7 @@ class MediaService:
         for media in media_rows:
             old_tags = current_tags.get(media.id, [])
             changed = _tags_after_change(old_tags, additions, removals, single_value)
-            new_tags = _completed(changed, implications, single_value)
-            check(new_tags)
+            new_tags = _completed(changed, implications, single_value, check)
             removed = [tag for tag in old_tags if tag not in new_tags]
             change = _TagChange(media.id, removed, added=[tag for tag in new_tags if tag not in old_tags])
             if change.removed or change.added:
@@ -554,6 +554,24 @@ class MediaService:
 
         _save_tag_changes(session, changes)
         return [change.media_id for change in changes]
+
+    def completed_tags(self, tags: list[TagName], check: TagChangeCheck | None = None) -> list[TagName]:
+        """The tags an item given these ends up with: also what they imply, and their owners. Raises what `check`
+        raises (a user's restrictions), then 422 implication_conflict for two implied values of a single-value
+        namespace: in this order, so that a user never learns of a tag the restrictions hide."""
+        return _completed(tags, self._tags.implications(), self._single_value_namespaces(), check or _no_check)
+
+    def reapply_implications(self, tag: TagName) -> list[int]:
+        """Every item with the tag gets what its tags imply now, in one transaction; files are not moved: returns
+        the changed media ids, for a relayout. Raises 422 implication_conflict, and then nothing changes."""
+        with self._database.session() as session:
+            found_id = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(is_tag(tag))
+            tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id == found_id.scalar_subquery())
+            media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
+            changed_ids = self._change_tags(session, media_rows, tagged_ids, [], set(), _no_check)
+            session.commit()
+
+        return changed_ids
 
     def _single_value_namespaces(self) -> set[str]:
         return {namespace.name for namespace in self._tags.list_namespaces() if namespace.single_value}
@@ -593,11 +611,27 @@ def _tags_after_change(
 
 
 def _completed(
-    tags: list[TagName], implications: dict[TagName, list[TagName]], single_value: set[str]
+    tags: list[TagName], implications: dict[TagName, list[TagName]], single_value: set[str], check: TagChangeCheck
 ) -> list[TagName]:
     """The tags an item ends up with: also what they imply (an implied tag replaces the item's value of a
-    single-value namespace), and their owners. A removed implied tag comes back while a tag implying it stays."""
-    return _with_owners(_tags_after_change(tags, implied_tags(tags, implications), set(), single_value))
+    single-value namespace), and their owners. A removed implied tag comes back while a tag implying it stays.
+    Checked as completed_tags() says."""
+    implied = implied_tags(tags, implications)
+    completed = _with_owners(_tags_after_change(tags, implied, set(), single_value))
+    check(completed)
+    conflict = conflicting_values(implied, single_value)
+    if conflict is not None:
+        namespace, values = conflict
+        raise Problem(
+            422,
+            "implication_conflict",
+            "Tags imply two values",
+            f"These tags imply more than one {namespace}: {', '.join(str(value) for value in values)}.",
+            namespace=namespace,
+            tags=[str(value) for value in values],
+        )
+
+    return completed
 
 
 def _with_owners(tags: list[TagName]) -> list[TagName]:

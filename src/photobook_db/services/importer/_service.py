@@ -166,7 +166,8 @@ class ImporterService:
             tags = self._tags.resolve_tags(list(metadata.tags))
             tags += meta_tags(facts)
             taken_at = self._taken_at(metadata, facts)
-            restrictions.check_tags_allowed(tags)
+            # The final tags: they choose the folder, and an implied tag may be one the user is restricted from
+            tags = self._media.completed_tags(tags, restrictions.check_tags_allowed)
         except Exception:
             incoming.unlink(missing_ok=True)
             raise
