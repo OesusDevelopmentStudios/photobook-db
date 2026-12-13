@@ -23,6 +23,7 @@ from photobook_db.services.tags import (
     Owner,
     TagName,
     TagsService,
+    MergedImplications,
     is_tag,
     conflicting_values,
     implied_tags,
@@ -594,10 +595,7 @@ class MediaService:
         media_ids: Select[tuple[int]],
     ) -> None:
         """The old tag's implications become the new tag's, as merged_implications() says. Does not commit."""
-        items = list(_tags_of(session, media_ids).values())
-        merged = merged_implications(
-            stored_implications(session), old_tag, new_tag, self._single_value_namespaces(), items
-        )
+        merged = self._merge_plan(session, old_tag, new_tag, media_ids)
         table = TagImplication.__table__
         for tag, implied in merged.dropped:
             tag_id, implied_id = _tag_ids(session, [tag, implied])
@@ -605,6 +603,23 @@ class MediaService:
         # Moved, not added again: they keep the time they were added, so their order.
         session.execute(update(table).where(table.c.tag_id == old_tag_id).values(tag_id=new_tag_id))
         session.execute(update(table).where(table.c.implied_tag_id == old_tag_id).values(implied_tag_id=new_tag_id))
+
+    def merge_plan(self, old_tag: TagName, new_tag: TagName) -> MergedImplications:
+        """The implications replace_tag(old_tag, new_tag) would leave, and those it would drop; changes nothing."""
+        with self._database.session() as session:
+            tag_ids = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(
+                or_(is_tag(old_tag), is_tag(new_tag))
+            )
+            media_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_(tag_ids))
+            return self._merge_plan(session, old_tag, new_tag, media_ids)
+
+    def _merge_plan(
+        self, session: Session, old_tag: TagName, new_tag: TagName, media_ids: Select[tuple[int]]
+    ) -> MergedImplications:
+        items = list(_tags_of(session, media_ids).values())
+        return merged_implications(
+            stored_implications(session), old_tag, new_tag, self._single_value_namespaces(), items
+        )
 
     def _single_value_namespaces(self) -> set[str]:
         return {namespace.name for namespace in self._tags.list_namespaces() if namespace.single_value}

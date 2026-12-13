@@ -6,6 +6,7 @@ An owner (a copyright tag) is renamed, merged or deleted through the tags it own
 copyright tags follow as for any rename."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.media import MediaService
@@ -22,6 +23,7 @@ from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     META_NAMESPACE,
+    Implication,
     TagName,
     TagsService,
     conflicting_values,
@@ -33,6 +35,20 @@ from photobook_db.utils.problems import Problem
 
 # Albums are named by users, meta tags describe the file, copyright tags follow from owners
 _WITHOUT_IMPLICATIONS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
+
+
+@dataclass(frozen=True)
+class MergePreview:
+    """What a rename into an existing tag would do, for the admin to confirm first."""
+
+    old_tag: TagName
+    new_tag: TagName
+    old_media_count: int
+    new_media_count: int
+    merged_owned: list[tuple[TagName, TagName]]  # an owner's tags that merge into the new owner's
+    implied: list[TagName]  # what the new tag implies directly afterwards
+    dropped_of_old: list[Implication]  # implications naming a merged-away tag that do not go over
+    dropped_of_others: list[Implication]  # other tags' implications that would clash
 
 
 class TagAdmin:
@@ -56,18 +72,7 @@ class TagAdmin:
         """An existing new tag is merged; a rating may become a new value. An owner gives its new name to every tag it
         owns. Returns the job that moves the affected files, if any. Raises 404 not_found, 422 invalid_tag (also for
         another namespace: a tag stays in its own), or 422 namespace_read_only for meta."""
-        new_tag = self._tags.parse_tag(new_tag_text)
-        self._check_admin_may_change(old_tag.namespace)
-        if new_tag.namespace != old_tag.namespace:
-            raise Problem(
-                422,
-                "invalid_tag",
-                "Invalid tag",
-                f"A tag stays in its namespace: {old_tag.namespace} tags are renamed to {old_tag.namespace} tags.",
-                tag=new_tag_text,
-            )
-
-        self._check_exists(old_tag)
+        new_tag = self._checked_new_tag(old_tag, new_tag_text)
         if new_tag == old_tag:
             return new_tag, None
 
@@ -79,6 +84,34 @@ class TagAdmin:
 
         changed_ids += self._rename(old_tag, new_tag, namespaces)
         return new_tag, self._relayout_if_needed(changed_ids, namespaces, user_id)
+
+    def merge_preview(self, old_tag: TagName, new_tag_text: str) -> MergePreview | None:
+        """What rename_tag() would merge; None if the new tag does not exist yet (or is the old one). Changes nothing.
+        Raises what rename_tag() raises for the same input."""
+        new_tag = self._checked_new_tag(old_tag, new_tag_text)
+        if new_tag == old_tag or not self._tags.tag_exists(new_tag):
+            return None
+
+        owned = self._tags.owned_tags(old_tag.name) if old_tag.namespace == COPYRIGHT_NAMESPACE else []
+        merged_owned = [
+            (tag, renamed)
+            for tag in owned
+            if self._tags.tag_exists(renamed := TagName(tag.namespace, tag.name, new_tag.name))
+        ]
+        plan = self._media.merge_plan(old_tag, new_tag)
+        dropped = [row for tag, renamed in merged_owned for row in self._media.merge_plan(tag, renamed).dropped]
+        dropped += plan.dropped
+        merged_away = {old_tag, *(tag for tag, _renamed in merged_owned)}
+        return MergePreview(
+            old_tag,
+            new_tag,
+            self._tags.media_count(old_tag) or 0,
+            self._tags.media_count(new_tag) or 0,
+            merged_owned,
+            plan.implications.get(new_tag, []),
+            [row for row in dropped if merged_away & set(row)],
+            [row for row in dropped if not merged_away & set(row)],
+        )
 
     def set_owner(self, tag: TagName, owner: str | None, user_id: int | None) -> tuple[TagName, JobInfo | None]:
         """For every item with the tag: a rename to name@owner, or to the name alone; merged if that exists."""
@@ -206,6 +239,21 @@ class TagAdmin:
         namespaces |= {old_tag.namespace, new_tag.namespace, *(tag.namespace for tag in implied)}
         return changed_ids
 
+    def _checked_new_tag(self, old_tag: TagName, new_tag_text: str) -> TagName:
+        new_tag = self._tags.parse_tag(new_tag_text)
+        self._check_admin_may_change(old_tag.namespace)
+        if new_tag.namespace != old_tag.namespace:
+            raise Problem(
+                422,
+                "invalid_tag",
+                "Invalid tag",
+                f"A tag stays in its namespace: {old_tag.namespace} tags are renamed to {old_tag.namespace} tags.",
+                tag=new_tag_text,
+            )
+
+        self._check_exists(old_tag)
+        return new_tag
+
     def _check_admin_may_change(self, namespace: str) -> None:
         if namespace == META_NAMESPACE:
             raise Problem(
@@ -239,4 +287,4 @@ def _listed(tags: list[TagName]) -> str:
     return ", ".join(str(tag) for tag in tags)
 
 
-__all__ = ["TagAdmin"]
+__all__ = ["MergePreview", "TagAdmin"]

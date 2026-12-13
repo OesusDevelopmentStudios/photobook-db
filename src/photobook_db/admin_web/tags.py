@@ -28,17 +28,32 @@ def rename_tag(
     new_tag: Annotated[str, Form()],
     search: Annotated[str, Form()] = "",  # the page the row was on, to show it again afterwards
     cursor: Annotated[str, Form()] = "",
+    confirmed: Annotated[bool, Form()] = False,  # a merge, after asking
 ) -> Response:
+    old_tag = _tag(namespace, name)
+    page_query = {"search": search} | ({"cursor": cursor} if cursor else {})
     try:
         new_tag_text = _in_namespace(request, namespace, new_tag)
-        renamed, job = _tag_admin(request).rename_tag(_tag(namespace, name), new_tag_text, session.user.id)
+        preview = None if confirmed else _tag_admin(request).merge_preview(old_tag, new_tag_text)
+        if preview is not None:
+            context = {
+                "session": session,
+                "preview": preview,
+                "tag_path": tag_path(old_tag),
+                "cancel_path": f"{tags_path(namespace)}?{urlencode(page_query)}",
+                "new_tag": new_tag,
+                "search": search,
+                "cursor": cursor,
+            }
+            return templates.TemplateResponse(request, "tag_merge.html", context)
+
+        renamed, job = _tag_admin(request).rename_tag(old_tag, new_tag_text, session.user.id)
     except Problem as problem:
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)
         return tags_page(request, session, namespace, search, cursor or None, notes, renaming=Renaming(name, new_tag))
 
     # The page the row was on, so that the other tags stay in sight.
-    query = {"search": search} | ({"cursor": cursor} if cursor else {}) | {"renamed": str(renamed)}
-    target = f"{tags_path(renamed.namespace)}?{urlencode(query)}"
+    target = f"{tags_path(renamed.namespace)}?{urlencode(page_query | {'renamed': str(renamed)})}"
     return RedirectResponse(_with_job(target, job), status_code=303)
 
 

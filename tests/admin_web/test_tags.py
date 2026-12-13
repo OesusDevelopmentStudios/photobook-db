@@ -142,12 +142,67 @@ def test_a_rename_may_name_its_own_namespace(admin_browser: TestClient, tags: Ta
 def test_merging_into_a_path_tag_links_to_the_job_that_moves_the_files(
     admin_browser: TestClient, tags: TagsService, library: None
 ) -> None:
-    response = post(admin_browser, "/admin/namespaces/author/tags/sam_other/rename", new_tag="author:sample_artist")
+    path = "/admin/namespaces/author/tags/sam_other/rename"
+    response = post(admin_browser, path, new_tag="author:sample_artist", confirmed="true")
 
     location = response.headers["location"]
     job_id = int(location.rsplit("relayout_job=", 1)[1])
     assert tags.media_count(TagName("author", "sample_artist")) == 3
     assert f'<a href="/admin/jobs/{job_id}">Job {job_id}</a> moves' in admin_browser.get(location).text
+
+
+def test_a_merge_asks_first(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    response = post(
+        admin_browser, "/admin/namespaces/author/tags/sam_other/rename", new_tag="sample_artist", search="sam"
+    )
+
+    assert response.status_code == 200
+    page = response.text
+    assert (
+        "You are about to merge <code>author:sam_other</code> into the existing tag <code>author:sample_artist</code>. "
+        "Its\n1 photo or video gets <code>author:sample_artist</code> instead (2 photos and videos have it now), and"
+    ) in page
+    assert '<form method="post" action="/admin/namespaces/author/tags/sam_other/rename">' in page
+    assert 'name="new_tag" value="sample_artist"' in page and 'name="confirmed" value="true"' in page
+    assert '<a class="button secondary" href="/admin/namespaces/author/tags?search=sam">Cancel</a>' in page
+    assert "<h2>Implications</h2>" not in page  # none dropped
+    assert tags.media_count(TagName("author", "sam_other")) == 1  # nothing merged yet
+
+
+def test_a_merge_lists_the_implications_it_drops(
+    admin_browser: TestClient, tags: TagsService, library: None
+) -> None:
+    tag_admin = admin_browser.app.state.tag_admin
+    tag_admin.add_implication(TagName("general", "q&a?#1"), "category:artwork", None)
+    tag_admin.add_implication(TagName("general", "summer"), "category:artwork", None)
+    tag_admin.add_implication(TagName("general", "summer"), "warm", None)
+    tag_admin.create_tag("general:holiday")
+    tag_admin.add_implication(TagName("general", "holiday"), "category:photo", None)
+    before = tags.implications()
+
+    page = post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="holiday").text
+
+    assert "<code>general:holiday</code> keeps its own and will imply:</p>\n<ul><li><code>category:photo</code>" in page
+    dropped = ("category:artwork", "general:warm")
+    assert "Dropped, as they clash with those, would repeat one or go round in a circle:</p>\n<ul>" + "".join(
+        f"<li><code>general:summer</code> → <code>{implied}</code></li>" for implied in dropped
+    ) in page
+    assert "Dropped from other tags, as they would give the same photos and videos another value:</p>\n<ul>" + (
+        "<li><code>general:q&amp;a?#1</code> → <code>category:artwork</code></li>"
+    ) in page
+    assert tags.implications() == before
+
+
+def test_an_owner_merge_lists_the_tags_that_merge_with_it(admin_browser: TestClient, tags: TagsService) -> None:
+    for owner in ("studio_a", "studio_b"):
+        tags.create_tag(TagName("character", "hero", owner))
+    tags.create_tag(TagName("character", "villain", "studio_a"))
+
+    page = post(admin_browser, "/admin/namespaces/copyright/tags/studio_a/rename", new_tag="studio_b").text
+
+    assert "merge <code>copyright:studio_a</code> into the existing tag <code>copyright:studio_b</code>" in page
+    assert "<li><code>character:hero@studio_a</code> into <code>character:hero@studio_b</code></li>" in page
+    assert "villain" not in page  # renamed, not merged
 
 
 def test_restricted_tags_follow_a_rename(admin_browser: TestClient, library: None) -> None:

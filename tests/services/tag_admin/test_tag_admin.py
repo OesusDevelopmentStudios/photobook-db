@@ -534,3 +534,21 @@ def test_removing_a_namespace_takes_the_implications_of_its_tags(library: Librar
 
     assert implications(library) == {}
     assert library.tags_of(image) == ["general:cottage"]
+
+
+def test_a_merge_preview_changes_nothing(library: Library) -> None:
+    image = library.add_media("red", ("sketch", "drawing"))
+    create_tags(library, "snapshot")
+    add_implication(library, "snapshot", "category:photo")
+    add_implication(library, "drawing", "category:artwork")
+    sketch = TagName("general", "sketch")
+
+    preview = library.tag_admin.merge_preview(sketch, "general:snapshot")
+
+    assert preview is not None
+    assert (preview.old_media_count, preview.new_media_count, preview.implied) == (1, 0, [TagName("category", "photo")])
+    assert preview.dropped_of_others == [(TagName("general", "drawing"), TagName("category", "artwork"))]
+    assert implications(library) == {"general:snapshot": ["category:photo"], "general:drawing": ["category:artwork"]}
+    assert library.tags_of(image) == ["category:artwork", "general:drawing", "general:sketch"]
+    assert library.tag_admin.merge_preview(sketch, "general:new_name") is None  # a rename merges nothing
+    assert library.tag_admin.merge_preview(sketch, "general:sketch") is None
