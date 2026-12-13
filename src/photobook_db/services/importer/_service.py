@@ -216,15 +216,10 @@ class ImporterService:
         raise duplicate_media(sha256, existing_media_id if visible else None)
 
     def _bring_back(self, media_id: int, metadata: UploadMetadata, restrictions: Restrictions) -> MediaRecord:
-        """As the admin's Bring Back, plus the upload's tags; checked first, so a refused tag changes nothing."""
+        """As the admin's Bring Back, plus the upload's tags, in one change: a refused tag changes nothing."""
         additions = self._tags.resolve_tags(list(metadata.tags))
-        existing = self._media.get_media(media_id)
-        restrictions.check_tags_allowed([*existing.tags, *additions])
-        self._media.undo_media_deletion(media_id)
-        if not metadata.tags:
-            return self._media.get_media(media_id)
-
-        return self._media.change_tags(media_id, list(metadata.tags), [], restrictions)
+        self._media.undo_media_deletion(media_id, additions, restrictions.check_tags_allowed)
+        return self._media.get_media(media_id)
 
     def _new_media(
         self,

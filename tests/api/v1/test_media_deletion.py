@@ -14,6 +14,7 @@ from sqlalchemy import func, select, update
 
 from photobook_db.db.models import Deletion, Media
 from photobook_db.services.auth import AuthService, Role
+from photobook_db.services.tags import TagName
 from photobook_db.utils.time import utc_now
 
 from ...helpers import change_tags, delete_media, jpeg_bytes, restrict
@@ -127,6 +128,40 @@ def test_a_refused_tag_leaves_it_deleted(client: TestClient, deleter: dict[str, 
     response = upload_again(client, deleter, COLOURS[0], ["rating:private"])
 
     assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
+    assert not exists(client, deleter, media_ids[0])
+
+
+def imply(client: TestClient, tag: str, implied: str) -> None:
+    tag_admin = client.app.state.tag_admin
+    tag_admin.create_tag(tag)
+    tag_admin.add_implication(TagName("general", tag), implied, None)
+
+
+# Also what a tag implies: the check and the tags are one change with the undo
+def test_a_refused_implied_tag_leaves_it_deleted(
+    client: TestClient, deleter: dict[str, str], media_ids: list[int]
+) -> None:
+    user = next(user for user in client.app.state.auth.list_users() if user.username == "restricted_user")
+    restrict(client.app.state, user.id, ["rating:private"])
+    imply(client, "diary", "rating:private")
+    delete_media(client, deleter, media_ids[0])
+
+    response = upload_again(client, deleter, COLOURS[0], ["diary"])
+
+    assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
+    assert not exists(client, deleter, media_ids[0])
+
+
+def test_conflicting_implied_tags_leave_it_deleted(
+    client: TestClient, deleter: dict[str, str], media_ids: list[int]
+) -> None:
+    imply(client, "diary", "rating:private")
+    imply(client, "poster", "rating:public")
+    delete_media(client, deleter, media_ids[0])
+
+    response = upload_again(client, deleter, COLOURS[0], ["diary", "poster"])
+
+    assert (response.status_code, response.json()["code"]) == (422, "implication_conflict")
     assert not exists(client, deleter, media_ids[0])
 
 

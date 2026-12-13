@@ -355,9 +355,12 @@ class MediaService:
             session.commit()
             return restored
 
-    def undo_media_deletion(self, media_id: int) -> None:
+    def undo_media_deletion(
+        self, media_id: int, add_tags: Sequence[TagName] = (), check: TagChangeCheck | None = None
+    ) -> None:
         """Brings back one media item of a deletion; the rest stay deleted, and the deletion goes with its last one.
-        Raises 404 not_found for one that is not deleted."""
+        add_tags are added in the same transaction: if `check` or an implication refuses them, nothing comes back.
+        Raises 404 not_found for one that is not deleted, then what change_tags() raises."""
         with self._database.session() as session:
             media = session.get(Media, media_id)
             if media is None or media.deletion_id is None:
@@ -372,7 +375,10 @@ class MediaService:
             if not session.scalar(select(func.count()).where(Media.deletion_id == deletion.id)):
                 session.delete(deletion)
 
+            changed_ids = self._change_tags(session, [media], [media_id], list(add_tags), set(), check or _no_check)
             session.commit()
+
+        self._move_files_to_layout(changed_ids)
 
     def move_in_album(
         self, album: str, media_ids: list[int], before_media_id: int | None, restrictions: Restrictions
