@@ -17,8 +17,7 @@
 <hr class="separator"/>
 
 <h2>Running jobs</h2>
-<p class="hint">
-{% if refresh_seconds %}This page reloads every {{ refresh_seconds }} seconds meanwhile.{% endif %}</p>
+{% if refresh_seconds %}<p class="hint">This page reloads every {{ refresh_seconds }} seconds meanwhile.</p>{% endif %}
 {% if running_jobs %}
 <table>
     <tr><th>Job</th><th>What</th><th>Status</th><th>Progress</th><th>Started</th><th>By</th></tr>

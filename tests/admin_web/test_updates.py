@@ -107,7 +107,7 @@ def test_a_failed_check_says_why(admin_browser: TestClient) -> None:
 
 
 def test_with_the_check_off_there_is_no_notice(admin_browser: TestClient) -> None:
-    github_says(admin_browser, "v0.3.1")
+    github_says(admin_browser, "v0.3.2")
 
     save(admin_browser)
 
@@ -118,6 +118,6 @@ def test_with_the_check_off_there_is_no_notice(admin_browser: TestClient) -> Non
 
 @pytest.mark.parametrize("path", ["/admin/login", "/admin/setup"])
 def test_pages_before_the_login_show_no_notice(client: TestClient, path: str) -> None:
-    github_says(client, "v0.3.1")
+    github_says(client, "v0.3.2")
 
     assert notice(client.get(path).text) is None

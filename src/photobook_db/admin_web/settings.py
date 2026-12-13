@@ -199,9 +199,11 @@ def _send_to_helper(
     """Answered with the page itself, not a redirect: the server may restart before a browser could follow one."""
     management = _server_management(request)
     port_before = _unit_port(management.current())
-    back_in = None if kind == RequestKind.PORT else _rough_duration(management.move_estimate(kind))  # before it moves
+    back_in = None
     try:
         request.app.state.auth.confirm_password(session.user.id, password)
+        if kind != RequestKind.PORT:  # measured before it moves, and only for a request that is sent
+            back_in = _rough_duration(management.move_estimate(kind))
         send(management)
     except Problem as problem:
         return _page(

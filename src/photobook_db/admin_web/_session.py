@@ -114,7 +114,8 @@ def _as_page_under_admin(api_handler: ErrorHandler) -> ErrorHandler:
 
 
 def admin_session(request: Request) -> AdminSession:
-    return_to = request.url.path if request.method == "GET" else None
+    page = request.url.path + (f"?{request.url.query}" if request.url.query else "")  # e.g. a settings section
+    return_to = page if request.method == "GET" else None
     token = request.cookies.get(COOKIE_NAME)
     if token is None:
         raise LoginRequired(return_to)

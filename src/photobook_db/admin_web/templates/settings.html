@@ -4,8 +4,8 @@
 {% block title %}Settings{% endblock %}
 {% block heading %}Settings{% endblock %}
 {% block head %}<script src="/admin/static/settings-search.js" defer></script>{% endblock %}
-{# Every setting: its section, the id it has there, its label and words to find it by. Each setting on the page is
-   a .setting with that id; a test checks both match. #}
+{# Every setting: its section, the id it has there, its label and words to find it by, in the sidebar's order (the
+   search shows each section once). Each setting on the page is a .setting with that id; a test checks both match. #}
 {% set searchable = [
     ("general", "accent-color", "Accent colour", "color theme appearance plasma look"),
     ("uploads", "image-upload-limit", "Image upload limit", "photo picture size maximum largest mib bytes"),
@@ -16,6 +16,11 @@
     ("updates", "update-check", "Check for new versions", "update upgrade release github new version notice"),
     ("updates", "last-update-check", "Last check", "update latest release version newer when github"),
 ] %}
+{% if available_update is not none %}
+{% set searchable = searchable + [
+    ("updates", "update-server", "Update", "upgrade install new version release backup"),
+] %}
+{% endif %}
 {# Server Management: its settings while the host helper can carry out changes, else what it needs. #}
 {% set manageable = server.available and server.status.unit is not none %}
 {% if manageable %}
@@ -28,11 +33,6 @@
 {% else %}
 {% set searchable = searchable + [
     ("server", "server-helper", "Server Management", "port folders move host helper install.sh container"),
-] %}
-{% endif %}
-{% if available_update is not none %}
-{% set searchable = searchable + [
-    ("updates", "update-server", "Update", "upgrade install new version release backup"),
 ] %}
 {% endif %}
 {% block content %}

@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from photobook_db.admin_web.settings import _rough_duration
+from photobook_db.admin_web.settings import SECTIONS, _rough_duration
 from photobook_db.services.server_management import ServerManagement
 
 from ..helpers import PASSWORD
@@ -205,6 +205,20 @@ def test_needs_the_password_again(admin_browser: TestClient, shared: Path) -> No
     assert not (shared / "request").exists()
 
 
+# Measuring a folder walks all of it: not for a request that is refused anyway
+def test_a_wrong_password_measures_no_folder(
+    admin_browser: TestClient, shared: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helper_says(shared)
+    measured: list[object] = []
+    monkeypatch.setattr(admin_browser.app.state.server_management, "move_estimate", measured.append)
+
+    response = send(admin_browser, "library", folder="/srv/photos", password="not the password")
+
+    assert response.status_code == 403
+    assert measured == []
+
+
 @pytest.mark.parametrize(
     ("form", "fields", "message"),
     [
@@ -364,3 +378,7 @@ def test_the_update_can_be_searched_for_while_there_is_one(
     on_the_page = re.findall(r'class="(?:[\w-]+ )?setting" id="([\w-]+)"', page)
     assert on_the_page == [setting_id for key, setting_id, _keywords, _label in search_index(page) if key == "updates"]
     assert ("update-server" in on_the_page) == newer
+    # The search lists the results under their sections in the index's order: as in the sidebar, each section once
+    sections = [key for key, _setting_id, _keywords, _label in search_index(page)]
+    assert sorted(set(sections), key=sections.index) == list(SECTIONS)
+    assert sections == sorted(sections, key=list(SECTIONS).index)

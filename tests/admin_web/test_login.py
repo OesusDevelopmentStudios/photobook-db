@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 from datetime import timedelta
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,13 +35,22 @@ def admin(client: TestClient) -> None:
         "/admin/namespaces",
         "/admin/namespaces/general/tags/summer/delete",
         "/admin/settings",
+        "/admin/settings?section=server",  # back to that section, not the first
         "/admin/users",
     ],
 )
 def test_admin_pages_send_you_to_the_login(client: TestClient, page: str) -> None:
     response = client.get(page, follow_redirects=False)
 
-    assert (response.status_code, response.headers["location"]) == (303, f"/admin/login?next={page}")
+    assert (response.status_code, response.headers["location"]) == (303, f"/admin/login?next={quote(page)}")
+
+
+def test_login_returns_to_the_page_with_its_query(client: TestClient, admin: None) -> None:
+    page = "/admin/settings?section=server"
+
+    response = log_in(client, "admin_user", next=page)
+
+    assert response.headers["location"] == page
 
 
 def test_login_sets_a_session_cookie_and_returns_to_the_page(client: TestClient, admin: None) -> None:
