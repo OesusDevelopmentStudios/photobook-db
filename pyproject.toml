@@ -50,5 +50,10 @@ testpaths = ["tests"]
 # -n: runs the tests in parallel worker processes; pass -n0 to run one test alone or to debug.
 addopts = ["--import-mode=importlib", "-n", "8"]
 # A warning fails the test that causes it, so none goes unnoticed (an untyped datetime once warned in every test).
-# Ignore a warning only where it is expected, with @pytest.mark.filterwarnings and the reason beside it.
-filterwarnings = ["error"]
+# Ignore a warning only where it is expected, with @pytest.mark.filterwarnings and the reason beside it; here only
+# those that come while importing a library, which no test can mark.
+filterwarnings = [
+    "error",
+    # FastAPI 0.162.5 imports it; opentelemetry-api 1.46 deprecated it. Remove with a FastAPI that no longer does.
+    "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
+]
