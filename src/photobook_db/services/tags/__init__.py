@@ -16,18 +16,22 @@ from photobook_db.services.tags._queries import (
     is_tag,
     owned_by,
     owner_tag_id,
+    stored_implications,
     stored_tag_id,
     with_owner,
 )
 from photobook_db.services.tags._service import (
     ALBUM_NAMESPACE,
     META_NAMESPACE,
+    Implication,
+    MergedImplications,
     NamespaceInfo,
     TagCount,
     TagPage,
     TagsService,
     conflicting_values,
     implied_tags,
+    merged_implications,
 )
 
 __all__ = [
@@ -35,6 +39,8 @@ __all__ = [
     "COPYRIGHT_NAMESPACE",
     "GENERAL_NAMESPACE",
     "META_NAMESPACE",
+    "Implication",
+    "MergedImplications",
     "OWNER_SEPARATOR",
     "Owner",
     "NamespaceInfo",
@@ -44,6 +50,7 @@ __all__ = [
     "TagsService",
     "conflicting_values",
     "implied_tags",
+    "merged_implications",
     "is_tag",
     "normalized_namespace_name",
     "normalized_tag_name",
@@ -51,6 +58,7 @@ __all__ = [
     "owner_tag_id",
     "split_owner",
     "split_tag",
+    "stored_implications",
     "stored_tag_id",
     "with_owner",
 ]

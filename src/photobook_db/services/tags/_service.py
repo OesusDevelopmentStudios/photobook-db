@@ -9,7 +9,6 @@ from dataclasses import dataclass
 
 from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Media, Namespace, Tag, TagImplication, media_tag
@@ -29,6 +28,7 @@ from photobook_db.services.tags._queries import (
     owned_by,
     owner_sort_key,
     owner_tag_id,
+    stored_implications,
     stored_tag_id,
     with_owner,
 )
@@ -149,31 +149,9 @@ class TagsService:
             return session.scalar(query) is not None
 
     def implications(self) -> dict[TagName, list[TagName]]:
-        """Each tag that implies others, with the tags it implies directly, in the order they were added. Read whole:
-        an admin sets a few."""
-        implied = aliased(Tag)
-        implied_namespace = aliased(Namespace)
-        implied_owner = aliased(Tag)
-        query = (
-            with_owner(
-                select(Namespace.name, Tag.name, Owner.name, implied_namespace.name, implied.name, implied_owner.name)
-                .select_from(TagImplication)
-                .join(Tag, Tag.id == TagImplication.tag_id)
-                .join(Namespace, Namespace.id == Tag.namespace_id)
-            )
-            .join(implied, implied.id == TagImplication.implied_tag_id)
-            .join(implied_namespace, implied_namespace.id == implied.namespace_id)
-            .outerjoin(implied_owner, implied_owner.id == implied.owner_id)
-            .order_by(TagImplication.created_at, implied.id)
-        )
-        found: dict[TagName, list[TagName]] = {}
+        """As stored_implications() says."""
         with self._database.session() as session:
-            for namespace, name, owner, implied_ns, implied_name, implied_owner_name in session.execute(query):
-                found.setdefault(TagName(namespace, name, owner), []).append(
-                    TagName(implied_ns, implied_name, implied_owner_name)
-                )
-
-        return found
+            return stored_implications(session)
 
     def add_implication(self, tag: TagName, implied: TagName) -> None:
         """Stored as given, either tag created if new; the tag admin checks it first and applies it."""
@@ -487,6 +465,79 @@ def implied_tags(tags: list[TagName], implications: dict[TagName, list[TagName]]
                 waiting.append(implied)
 
     return list(found)
+
+
+Implication = tuple[TagName, TagName]  # a tag and a tag it implies
+
+
+@dataclass(frozen=True)
+class MergedImplications:
+    implications: dict[TagName, list[TagName]]  # after the merge, without the old tag
+    dropped: list[Implication]  # as they were before it: some may name the old tag
+
+
+def merged_implications(
+    implications: dict[TagName, list[TagName]],
+    old: TagName,
+    new: TagName,
+    single_value: set[str],
+    items: list[list[TagName]],
+) -> MergedImplications:
+    """The implications once old is renamed to new, or merged into it; items are the tags of the media that have
+    either. The new tag's implications win: old's own ones go over unless the new tag would then imply two values of a
+    single-value namespace (then none of them does); those pointing at old point at new. A moved one is dropped if it
+    would repeat one, point at itself or close a cycle. A value the new tag implies wins over another value of its
+    namespace that a tag reaching it, or another tag of such an item, implies: those implications are dropped."""
+    rows = [(tag, implied) for tag, implied_list in implications.items() for implied in implied_list]
+    kept = [row for row in rows if old not in row]
+    dropped: list[Implication] = []
+    origins: dict[Implication, Implication] = {}  # a moved implication: as it was
+
+    def move(moving: list[Implication]) -> list[Implication]:
+        """Those that cannot move go to dropped."""
+        moved: list[Implication] = []
+        for row in moving:
+            tag, implied = (new if part == old else part for part in row)
+            graph = _implication_graph(kept + moved)
+            if tag == implied or (tag, implied) in kept + moved or tag in implied_tags([implied], graph):
+                dropped.append(row)
+            else:
+                moved.append((tag, implied))
+                origins[(tag, implied)] = row
+
+        return moved
+
+    own = [row for row in rows if row[0] == old]
+    with_own = kept + move(own)
+    if conflicting_values(implied_tags([new], _implication_graph(with_own)), single_value) is None:
+        kept = with_own
+    else:
+        dropped = list(own)  # the new tag's own implications win
+        origins.clear()
+    kept += move([row for row in rows if row[1] == old])
+
+    graph = _implication_graph(kept)
+    winners = {tag.namespace: tag for tag in implied_tags([new], graph) if tag.namespace in single_value}
+    reaching_new = [[tag] for tag in graph if new in implied_tags([tag], graph)]
+    with_new = [renamed for tags in items if new in (renamed := [new if tag == old else tag for tag in tags])]
+    clashing: set[Implication] = set()
+    for tags in reaching_new + with_new:
+        reached = set(tags) | set(implied_tags(tags, graph))
+        clashing |= {
+            (tag, implied)
+            for tag, implied in kept
+            if tag in reached and implied.namespace in winners and implied != winners[implied.namespace]
+        }
+    dropped += [origins.get(row, row) for row in kept if row in clashing]
+    return MergedImplications(_implication_graph([row for row in kept if row not in clashing]), dropped)
+
+
+def _implication_graph(rows: list[Implication]) -> dict[TagName, list[TagName]]:
+    graph: dict[TagName, list[TagName]] = {}
+    for tag, implied in rows:
+        graph.setdefault(tag, []).append(implied)
+
+    return graph
 
 
 def conflicting_values(implied: list[TagName], single_value: set[str]) -> tuple[str, list[TagName]] | None:

@@ -432,3 +432,105 @@ def test_refuses_an_implication_that_gives_an_item_two_values(library: Library) 
     assert "Some items with general:snapshot would get two values of category" in problem.detail
     assert TagName("general", "snapshot") not in library.tags.implications()
     assert library.tags_of(image) == ["category:artwork", "general:sketch", "general:snapshot"]
+
+
+def create_tags(library: Library, *tags: str) -> None:
+    for tag in tags:
+        library.tag_admin.create_tag(tag)
+
+
+def implications(library: Library) -> dict[str, list[str]]:
+    return {str(tag): [str(implied) for implied in found] for tag, found in library.tags.implications().items()}
+
+
+def test_implications_follow_a_renamed_tag(library: Library) -> None:
+    create_tags(library, "house", "cottage")
+    add_implication(library, "house", "building")
+    add_implication(library, "cottage", "house")
+
+    library.rename("general:house", "home")
+
+    assert implications(library) == {"general:home": ["general:building"], "general:cottage": ["general:home"]}
+    later = library.add_media("red", ("cottage",))
+    assert library.tags_of(later) == ["general:building", "general:cottage", "general:home"]
+
+
+def test_a_merge_unites_the_implications_and_applies_them_to_both_tags_items(library: Library) -> None:
+    sea = library.add_media("red", ("sea",))
+    ocean = library.add_media("blue", ("ocean",))
+    add_implication(library, "sea", "water")
+    add_implication(library, "ocean", "salt")
+
+    library.rename("general:sea", "ocean")
+
+    assert implications(library) == {"general:ocean": ["general:water", "general:salt"]}  # in the order added
+    assert library.tags_of(sea) == library.tags_of(ocean) == ["general:ocean", "general:salt", "general:water"]
+
+
+def test_a_merge_drops_an_implication_that_would_close_a_cycle(library: Library) -> None:
+    create_tags(library, "ocean", "sea")
+    add_implication(library, "ocean", "coast")
+    add_implication(library, "coast", "sea")
+
+    library.rename("general:sea", "ocean")
+
+    assert implications(library) == {"general:ocean": ["general:coast"]}
+
+
+def test_a_merge_that_would_imply_two_values_keeps_the_merged_tags_own(library: Library) -> None:
+    image = library.add_media("red", ("sketch",))
+    create_tags(library, "snapshot")
+    add_implication(library, "sketch", "category:artwork")
+    add_implication(library, "sketch", "pencil")
+    add_implication(library, "snapshot", "category:photo")
+
+    _new_tag, job = library.rename("general:sketch", "snapshot")
+
+    assert implications(library) == {"general:snapshot": ["category:photo"]}
+    assert library.tags_of(image) == ["category:photo", "general:pencil", "general:snapshot"]  # pencil: kept as tag
+    library.wait_for(job)
+    assert library.folder_of(image) == "photo/_unknown/2024"
+
+
+def test_a_merge_drops_another_tags_implication_that_would_clash_on_an_item(library: Library) -> None:
+    image = library.add_media("red", ("sketch", "drawing"))
+    create_tags(library, "snapshot")
+    add_implication(library, "snapshot", "category:photo")
+    add_implication(library, "drawing", "category:artwork")
+
+    library.rename("general:sketch", "snapshot")
+
+    assert implications(library) == {"general:snapshot": ["category:photo"]}
+    assert library.tags_of(image) == ["category:photo", "general:drawing", "general:snapshot"]
+
+
+def test_implications_follow_the_tags_of_a_renamed_owner(library: Library) -> None:
+    library.add_media("red", ("character:hero@studio_a",))
+    add_implication(library, "character:hero@studio_a", "cape")
+
+    library.rename("copyright:studio_a", "copyright:studio_b")
+
+    assert implications(library) == {"character:hero@studio_b": ["general:cape"]}
+
+
+def test_deleting_a_tag_deletes_its_implications_both_ways(library: Library) -> None:
+    image = library.add_media("red", ("cottage",))
+    create_tags(library, "house")
+    add_implication(library, "house", "building")
+    add_implication(library, "cottage", "house")
+
+    library.delete("general:house")
+
+    assert implications(library) == {}
+    assert library.tags_of(image) == ["general:building", "general:cottage"]
+
+
+def test_removing_a_namespace_takes_the_implications_of_its_tags(library: Library) -> None:
+    library.tags.create_namespace("place", single_value=False)
+    image = library.add_media("red", ("cottage",))
+    add_implication(library, "cottage", "place:countryside")
+
+    library.tag_admin.delete_namespace("place")
+
+    assert implications(library) == {}
+    assert library.tags_of(image) == ["general:cottage"]

@@ -6,7 +6,7 @@
 from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, select
 from sqlalchemy.orm import Session, aliased
 
-from photobook_db.db.models import Namespace, Tag
+from photobook_db.db.models import Namespace, Tag, TagImplication
 from photobook_db.services.tags._names import TagName
 
 COPYRIGHT_NAMESPACE = "copyright"  # its tags are the owners of other tags
@@ -73,3 +73,29 @@ def stored_tag_id(session: Session, tag: TagName) -> int:
     session.add(new_tag)
     session.flush()
     return new_tag.id
+
+
+def stored_implications(session: Session) -> dict[TagName, list[TagName]]:
+    """Each tag that implies others, with the tags it implies directly, in the order they were added. Read whole: an
+    admin sets a few. Through the caller's session, so that it sees the changes of its transaction."""
+    implied = aliased(Tag)
+    implied_namespace = aliased(Namespace)
+    implied_owner = aliased(Tag)
+    query = (
+        with_owner(
+            select(Namespace.name, Tag.name, Owner.name, implied_namespace.name, implied.name, implied_owner.name)
+            .select_from(TagImplication)
+            .join(Tag, Tag.id == TagImplication.tag_id)
+            .join(Namespace, Namespace.id == Tag.namespace_id)
+        )
+        .join(implied, implied.id == TagImplication.implied_tag_id)
+        .join(implied_namespace, implied_namespace.id == implied.namespace_id)
+        .outerjoin(implied_owner, implied_owner.id == implied.owner_id)
+        .order_by(TagImplication.created_at, implied.id)
+    )
+    found: dict[TagName, list[TagName]] = {}
+    for namespace, name, owner, implied_ns, implied_name, implied_owner_name in session.execute(query):
+        tag = TagName(namespace, name, owner)
+        found.setdefault(tag, []).append(TagName(implied_ns, implied_name, implied_owner_name))
+
+    return found

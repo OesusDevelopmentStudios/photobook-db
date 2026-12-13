@@ -5,7 +5,7 @@ import pytest
 
 from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag
-from photobook_db.services.tags import TagName, TagsService, implied_tags
+from photobook_db.services.tags import MergedImplications, TagName, TagsService, implied_tags, merged_implications
 
 from ...helpers import raised_problem
 
@@ -227,6 +227,57 @@ def test_follows_implications_to_the_end_in_the_order_found() -> None:
 def test_a_cycle_ends_where_it_started() -> None:
     """The tag admin refuses cycles; this only shows the closure cannot loop."""
     assert implied_tags([HOUSE], {HOUSE: [BUILDING], BUILDING: [HOUSE]}) == [BUILDING, HOUSE]
+
+
+SKETCH, SNAPSHOT, DRAWING, PENCIL, HOME = (
+    TagName("general", name) for name in ("sketch", "snapshot", "drawing", "pencil", "home")
+)
+ARTWORK, PHOTO = TagName("category", "artwork"), TagName("category", "photo")
+
+
+def merged(
+    implications: dict[TagName, list[TagName]], old: TagName, new: TagName, items: list[list[TagName]] | None = None
+) -> MergedImplications:
+    return merged_implications(implications, old, new, {"category"}, items or [])
+
+
+def test_a_renamed_tags_implications_follow_it_both_ways() -> None:
+    assert merged({HOUSE: [BUILDING], ROOF: [HOUSE]}, HOUSE, HOME) == MergedImplications(
+        {HOME: [BUILDING], ROOF: [HOME]}, dropped=[]
+    )
+
+
+def test_a_merge_unites_the_implications_without_repeating_one_or_implying_itself() -> None:
+    result = merged({SKETCH: [PENCIL, SNAPSHOT, ROOF], SNAPSHOT: [PENCIL]}, SKETCH, SNAPSHOT)
+
+    assert result == MergedImplications({SNAPSHOT: [PENCIL, ROOF]}, dropped=[(SKETCH, PENCIL), (SKETCH, SNAPSHOT)])
+
+
+def test_a_merge_drops_an_implication_that_would_close_a_cycle() -> None:
+    result = merged({SNAPSHOT: [DRAWING], DRAWING: [SKETCH]}, SKETCH, SNAPSHOT)
+
+    assert result == MergedImplications({SNAPSHOT: [DRAWING]}, dropped=[(DRAWING, SKETCH)])
+
+
+def test_a_merge_that_would_imply_two_values_drops_all_the_old_tags_own_implications() -> None:
+    result = merged({SKETCH: [ARTWORK, PENCIL], SNAPSHOT: [PHOTO]}, SKETCH, SNAPSHOT)
+
+    assert result == MergedImplications({SNAPSHOT: [PHOTO]}, dropped=[(SKETCH, ARTWORK), (SKETCH, PENCIL)])
+
+
+def test_the_merged_tags_value_wins_over_another_tag_of_an_item() -> None:
+    implications = {SNAPSHOT: [PHOTO], DRAWING: [ARTWORK]}
+
+    assert merged(implications, SKETCH, SNAPSHOT, [[SKETCH, DRAWING]]) == MergedImplications(
+        {SNAPSHOT: [PHOTO]}, dropped=[(DRAWING, ARTWORK)]
+    )
+    assert merged(implications, SKETCH, SNAPSHOT, [[SKETCH, ARTWORK], [DRAWING]]).dropped == []  # given, not implied
+
+
+def test_the_merged_tags_value_wins_over_another_of_a_tag_that_reaches_it() -> None:
+    result = merged({DRAWING: [SKETCH, ARTWORK], SNAPSHOT: [PHOTO]}, SKETCH, SNAPSHOT)
+
+    assert result == MergedImplications({DRAWING: [SNAPSHOT], SNAPSHOT: [PHOTO]}, dropped=[(DRAWING, ARTWORK)])
 
 
 def test_stores_an_implication_with_tags_new_to_it(tags: TagsService) -> None:

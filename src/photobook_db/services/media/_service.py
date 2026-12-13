@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 
-from sqlalchemy import Select, and_, bindparam, delete, func, insert, select, update
+from sqlalchemy import Select, and_, bindparam, delete, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag, User, media_tag
+from photobook_db.db.models import NOT_DELETED, Deletion, Media, Namespace, Tag, TagImplication, User, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
 from photobook_db.services.storage import StorageService
@@ -26,7 +26,9 @@ from photobook_db.services.tags import (
     is_tag,
     conflicting_values,
     implied_tags,
+    merged_implications,
     normalized_tag_name,
+    stored_implications,
     stored_tag_id,
     with_owner,
 )
@@ -222,10 +224,11 @@ class MediaService:
 
     def replace_tag(self, old_tag: TagName, new_tag: TagName | None) -> list[int]:
         """Every media item with old_tag gets new_tag instead (a rename, or a merge if new_tag exists), or loses it if
-        new_tag is None; then old_tag is deleted, in one transaction. Files are not moved: returns the changed media
-        ids, for a relayout. The new tag keeps the time the old one was added; a media item that had both keeps the new
-        one's. A renamed album keeps its order; a merged one's media follow the other album's, in their order. Raises
-        404 not_found."""
+        new_tag is None; then old_tag is deleted, in one transaction. Implications follow as merged_implications()
+        says, and the media of both tags get what the new tag implies then; a deleted tag's implications go first.
+        Files are not moved: returns the changed media ids, for a relayout. The new tag keeps the time the old one was
+        added; a media item that had both keeps the new one's. A renamed album keeps its order; a merged one's media
+        follow the other album's, in their order. Raises 404 not_found."""
         with self._database.session() as session:
             old_tag_id = session.scalar(
                 select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(is_tag(old_tag))
@@ -241,6 +244,13 @@ class MediaService:
             added_times = _added_times(session, old_tag_id)
             had_new_tag = set(_added_times(session, new_tag_ids[0])) if new_tag_ids else set()
             old_order = _album_order(session, old_tag_id)
+            if new_tag is None:
+                _delete_implications(session, [old_tag_id])
+            else:
+                # The media of the new tag too: it may imply more now.
+                tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_([old_tag_id, *new_tag_ids]))
+                media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
+                self._move_implications(session, old_tag, new_tag, old_tag_id, new_tag_ids[0], tagged_ids)
             changed_ids = self._change_tags(session, media_rows, tagged_ids, additions, {old_tag}, _no_check)
             if new_tag_ids:
                 kept = [
@@ -271,6 +281,7 @@ class MediaService:
             tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_(tag_ids)).distinct()
             media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
             removals = {TagName(namespace, name, owner) for _tag_id, name, owner in rows}
+            _delete_implications(session, tag_ids)
             changed_ids = self._change_tags(session, media_rows, tagged_ids, [], removals, _no_check)
             session.execute(delete(Tag).where(Tag.id.in_(tag_ids)))
             session.commit()
@@ -540,7 +551,7 @@ class MediaService:
     ) -> list[int]:
         """Does not commit. Returns the ids of the media whose tags changed."""
         single_value = self._single_value_namespaces()
-        implications = self._tags.implications()
+        implications = stored_implications(session)
         current_tags = _tags_of(session, media_ids)
         changes: list[_TagChange] = []
         for media in media_rows:
@@ -572,6 +583,28 @@ class MediaService:
             session.commit()
 
         return changed_ids
+
+    def _move_implications(
+        self,
+        session: Session,
+        old_tag: TagName,
+        new_tag: TagName,
+        old_tag_id: int,
+        new_tag_id: int,
+        media_ids: Select[tuple[int]],
+    ) -> None:
+        """The old tag's implications become the new tag's, as merged_implications() says. Does not commit."""
+        items = list(_tags_of(session, media_ids).values())
+        merged = merged_implications(
+            stored_implications(session), old_tag, new_tag, self._single_value_namespaces(), items
+        )
+        table = TagImplication.__table__
+        for tag, implied in merged.dropped:
+            tag_id, implied_id = _tag_ids(session, [tag, implied])
+            session.execute(delete(table).where(table.c.tag_id == tag_id, table.c.implied_tag_id == implied_id))
+        # Moved, not added again: they keep the time they were added, so their order.
+        session.execute(update(table).where(table.c.tag_id == old_tag_id).values(tag_id=new_tag_id))
+        session.execute(update(table).where(table.c.implied_tag_id == old_tag_id).values(implied_tag_id=new_tag_id))
 
     def _single_value_namespaces(self) -> set[str]:
         return {namespace.name for namespace in self._tags.list_namespaces() if namespace.single_value}
@@ -639,6 +672,12 @@ def _with_owners(tags: list[TagName]) -> list[TagName]:
     kept = [tag for tag in tags if tag.namespace != COPYRIGHT_NAMESPACE]
     owners = dict.fromkeys(TagName(COPYRIGHT_NAMESPACE, tag.owner) for tag in kept if tag.owner is not None)
     return [*kept, *owners]
+
+
+def _delete_implications(session: Session, tag_ids: list[int]) -> None:
+    """Of tags about to go, both ways, before their media lose them: else a tag implying one would put it back."""
+    table = TagImplication.__table__
+    session.execute(delete(table).where(or_(table.c.tag_id.in_(tag_ids), table.c.implied_tag_id.in_(tag_ids))))
 
 
 def _no_check(_tags: list[TagName]) -> None:

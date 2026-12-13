@@ -72,13 +72,12 @@ class TagAdmin:
             return new_tag, None
 
         changed_ids: list[int] = []
-        namespaces = {old_tag.namespace, new_tag.namespace}
+        namespaces: set[str] = set()
         if old_tag.namespace == COPYRIGHT_NAMESPACE:
             for owned in self._tags.owned_tags(old_tag.name):
-                changed_ids += self._rename(owned, TagName(owned.namespace, owned.name, new_tag.name))
-                namespaces.add(owned.namespace)
+                changed_ids += self._rename(owned, TagName(owned.namespace, owned.name, new_tag.name), namespaces)
 
-        changed_ids += self._rename(old_tag, new_tag)
+        changed_ids += self._rename(old_tag, new_tag, namespaces)
         return new_tag, self._relayout_if_needed(changed_ids, namespaces, user_id)
 
     def set_owner(self, tag: TagName, owner: str | None, user_id: int | None) -> tuple[TagName, JobInfo | None]:
@@ -188,20 +187,24 @@ class TagAdmin:
         owned = self._tags.owned_tags(owner.name)
         without_owner = [TagName(tag.namespace, tag.name) for tag in owned]
         changed_ids: list[int] = []
+        namespaces: set[str] = set()
         for tag, plain in zip(owned, without_owner):
-            changed_ids += self._rename(tag, plain)
+            changed_ids += self._rename(tag, plain, namespaces)
 
         namespace_names = self._tags.namespace_names()
         self._rewrite_terms(lambda term: replaced_in_term(term, owner, without_owner, namespace_names))
         self._media.replace_tag(owner, None)  # no item has it any more
-        return self._relayout_if_needed(changed_ids, {tag.namespace for tag in owned}, user_id)
+        return self._relayout_if_needed(changed_ids, namespaces, user_id)
 
-    def _rename(self, old_tag: TagName, new_tag: TagName) -> list[int]:
-        """The changed items' ids."""
+    def _rename(self, old_tag: TagName, new_tag: TagName, namespaces: set[str]) -> list[int]:
+        """The changed items' ids; adds the namespaces in which they may have changed."""
         namespace_names = self._tags.namespace_names()
         namesakes = self._tags.has_namesakes(old_tag)
         self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names, namesakes))
-        return self._media.replace_tag(old_tag, new_tag)
+        changed_ids = self._media.replace_tag(old_tag, new_tag)
+        implied = implied_tags([new_tag], self._tags.implications())
+        namespaces |= {old_tag.namespace, new_tag.namespace, *(tag.namespace for tag in implied)}
+        return changed_ids
 
     def _check_admin_may_change(self, namespace: str) -> None:
         if namespace == META_NAMESPACE:
