@@ -124,6 +124,7 @@ fieldset {
 legend { padding: 0 0.4rem; }
 .field-with-button { display: flex; gap: 0.5rem; align-items: center; }
 .field-with-button button { margin-top: 0; flex: none; }
+table + .field-with-button { margin-top: 1rem; }  /* a field to add a row, under the rows */
 input, select, textarea {
     width: 100%; box-sizing: border-box; padding: 0.4rem 0.5rem; font: inherit;
     background: var(--view); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
@@ -210,7 +211,7 @@ details.rename > form {
 }
 /* A progress bar drawn the same in every browser: an accent bar in a dark track. */
 /* Names of uploaded files can be long and have no spaces: they wrap anywhere rather than widen the table. */
-.warnings .when, .warnings .button-cell { white-space: nowrap; width: 1%; }
+.warnings .when, td.button-cell { white-space: nowrap; width: 1%; }  /* as narrow as they can be */
 .warnings .file-name, .uploads .file-name { overflow-wrap: anywhere; }
 .job-progress { display: inline-flex; align-items: center; gap: 0.6rem; white-space: nowrap; }
 progress {

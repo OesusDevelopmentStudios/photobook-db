@@ -467,3 +467,75 @@ def test_deleting_an_owner_says_its_tags_stay(admin_browser: TestClient, tags: T
     assert "Deletes the owner, after asking. The tags it owns stay, without an owner" in page
     assert "<code>hero@studio_a</code> becomes <code>hero</code>, merged\ninto <code>hero</code>" in question
     assert "The tags it owns stay" not in admin_browser.get("/admin/namespaces/general/tags/hero%40studio_a").text
+
+
+def general_link(name: str) -> str:
+    return f'<a href="/admin/namespaces/general/tags/{name}"><code>general:{name}</code></a>'
+
+
+def test_a_tag_page_shows_what_it_implies_and_what_implies_it(admin_browser: TestClient) -> None:
+    tag_admin = admin_browser.app.state.tag_admin
+    for tag in ("house", "cottage"):
+        tag_admin.create_tag(f"general:{tag}")
+    tag_admin.add_implication(TagName("general", "house"), "building", None)
+    tag_admin.add_implication(TagName("general", "building"), "structure", None)
+    tag_admin.add_implication(TagName("general", "cottage"), "house", None)
+
+    page = admin_browser.get("/admin/namespaces/general/tags/house").text
+
+    assert '<td><a href="/admin/namespaces/general/tags/building"><code>general:building</code></a></td>' in page
+    assert '<form method="post" action="/admin/namespaces/general/tags/house/implications/remove">' in page
+    assert '<input type="hidden" name="implied" value="general:building">' in page
+    assert f"Which imply in turn:\n{general_link('structure')}." in page
+    assert f"<h2>Implied by</h2>\n\n<p>{general_link('cottage')}</p>" in page
+    assert "<h2>Implies</h2>\n\n<p>Nothing.</p>" in admin_browser.get("/admin/namespaces/general/tags/structure").text
+
+
+@pytest.mark.parametrize("path", ["album/tags/trip", "copyright/tags/studio_a", "meta/tags/jpeg"])
+def test_some_tags_have_no_implications(admin_browser: TestClient, tags: TagsService, library: None, path: str) -> None:
+    tags.create_tag(TagName("album", "trip"))
+    tags.create_tag(TagName("copyright", "studio_a"))
+
+    page = admin_browser.get(f"/admin/namespaces/{path}").text
+
+    assert "<h2>Implies</h2>" not in page and "<h2>Implied by</h2>" not in page
+
+
+def test_adds_an_implication_on_the_tag_page(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    response = post(admin_browser, "/admin/namespaces/general/tags/summer/implications", implied="Warm")
+
+    assert response.headers["location"] == "/admin/namespaces/general/tags/summer?implied=general%3Awarm"
+    assert "It implies <code>general:warm</code> now: its photos and videos have that too." in (
+        admin_browser.get(response.headers["location"]).text
+    )
+    assert tags.media_count(TagName("general", "warm")) == 3
+
+
+def test_an_implied_folder_tag_links_to_the_job_that_moves_the_files(admin_browser: TestClient, library: None) -> None:
+    response = post(admin_browser, "/admin/namespaces/general/tags/summer/implications", implied="author:sample_artist")
+
+    location = response.headers["location"]
+    assert location.startswith("/admin/namespaces/general/tags/summer?implied=author%3Asample_artist&relayout_job=")
+    assert "moves the affected files to their new folders" in admin_browser.get(location).text
+
+
+def test_a_refused_implication_shows_on_the_tag_page(admin_browser: TestClient, library: None) -> None:
+    response = post(admin_browser, "/admin/namespaces/general/tags/summer/implications", implied="summer")
+
+    assert response.status_code == 422
+    assert "Invalid implication. general:summer would imply general:summer again" in response.text
+    assert 'placeholder="A tag its photos and videos get too, e.g. category:artwork" value="summer"' in response.text
+
+
+def test_removes_an_implication_on_the_tag_page(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    admin_browser.app.state.tag_admin.add_implication(TagName("general", "summer"), "warm", None)
+    path = "/admin/namespaces/general/tags/summer/implications/remove"
+
+    response = post(admin_browser, path, implied="general:warm")
+
+    assert response.headers["location"] == "/admin/namespaces/general/tags/summer?unimplied=general%3Awarm"
+    page = admin_browser.get(response.headers["location"]).text
+    assert "It no longer implies <code>general:warm</code>; its photos and videos keep the tags they have." in page
+    assert tags.implications() == {} and tags.media_count(TagName("general", "warm")) == 3
+    again = post(admin_browser, path, implied="general:warm")
+    assert again.status_code == 404 and "Implication not found" in again.text

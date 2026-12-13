@@ -13,12 +13,17 @@
     <dt>Photos and videos</dt><dd>{{ media_count }}</dd>
 </dl>
 
-{% if error %}
-<p class="error" role="alert">{{ error }}</p>
-{% elif renamed_from %}
-<p class="success" role="status">The photos and videos now have this {{ kind }} instead of <code>{{ renamed_from }}</code>.
-{% if relayout_job is not none %}
-<a href="/admin/jobs/{{ relayout_job }}">Job {{ relayout_job }}</a> moves the affected files to their new folders.
+{% if notes.error %}
+<p class="error" role="alert">{{ notes.error }}</p>
+{% elif notes.renamed_from or notes.implied or notes.unimplied %}
+<p class="success" role="status">
+{% if notes.renamed_from %}The photos and videos now have this {{ kind }} instead of <code>{{ notes.renamed_from }}</code>.
+{% elif notes.implied %}It implies <code>{{ notes.implied }}</code> now: its photos and videos have that too.
+{% else %}It no longer implies <code>{{ notes.unimplied }}</code>; its photos and videos keep the tags they have.
+{% endif %}
+{% if notes.relayout_job is not none %}
+<a href="/admin/jobs/{{ notes.relayout_job }}">Job {{ notes.relayout_job }}</a>
+moves the affected files to their new folders.
 {% endif %}</p>
 {% endif %}
 
@@ -58,6 +63,49 @@ merge.</p>
 </table>
 {% else %}
 <p class="hint">It owns no tags.</p>
+{% endif %}
+{% endif %}
+
+{% if takes_implications and admin_may_change %}
+<h2>Implies</h2>
+{% if implies %}
+<table>
+    {% for implied, path in implies %}
+    <tr>
+        <td><a href="{{ path }}"><code>{{ implied }}</code></a></td>
+        <td class="button-cell">
+            <form method="post" action="{{ tag_path }}/implications/remove">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <input type="hidden" name="implied" value="{{ implied }}">
+                <button type="submit" class="secondary" aria-label="Remove {{ implied }}">Remove</button>
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+</table>
+{% if implied_further %}
+<p class="hint">Which imply in turn:
+{% for implied, path in implied_further %}<a href="{{ path }}"><code>{{ implied }}</code></a>{% if not loop.last %}, {% endif %}{% endfor %}.
+</p>
+{% endif %}
+{% else %}
+<p>Nothing.</p>
+{% endif %}
+<form method="post" action="{{ tag_path }}/implications" class="field-with-button">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input name="implied" required autocomplete="off" spellcheck="false" aria-label="Implied tag"
+           placeholder="A tag its photos and videos get too, e.g. category:artwork" value="{{ typed_implied }}">
+    <button type="submit">Add</button>
+</form>
+<p class="hint">Every photo and video with the {{ kind }} gets the tags it implies, now and from now on; a tag without a
+namespace is a general one. They keep them when the implication goes. Album, meta and copyright tags neither imply nor
+are implied.</p>
+
+<h2>Implied by</h2>
+{% if implied_by %}
+<p>{% for implying, path in implied_by %}<a href="{{ path }}"><code>{{ implying }}</code></a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% else %}
+<p>No tag implies it.</p>
 {% endif %}
 {% endif %}
 

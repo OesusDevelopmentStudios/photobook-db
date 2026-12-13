@@ -170,7 +170,7 @@ class TagAdmin:
         values of a single-value namespace for the tag, or for an item that has it."""
         self._check_exists(tag)
         implied = self._tags.parse_tag(implied_text)
-        if {tag.namespace, implied.namespace} & set(_WITHOUT_IMPLICATIONS):
+        if not (self.takes_implications(tag.namespace) and self.takes_implications(implied.namespace)):
             raise _invalid_implication("Album, meta and copyright tags neither imply nor are implied.")
 
         try:
@@ -253,6 +253,10 @@ class TagAdmin:
 
         self._check_exists(old_tag)
         return new_tag
+
+    def takes_implications(self, namespace: str) -> bool:
+        """Whether its tags may imply and be implied."""
+        return namespace not in _WITHOUT_IMPLICATIONS
 
     def may_change(self, namespace: str) -> bool:
         """Whether the admin may add, rename and delete its tags: all but those the server sets from the files. Owners

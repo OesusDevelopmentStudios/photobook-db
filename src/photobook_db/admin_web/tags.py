@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+from dataclasses import dataclass
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -13,7 +14,7 @@ from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web.namespaces import PageNotes, Renaming, namespace_info, tag_path, tags_page, tags_path
 from photobook_db.services.jobs import JobInfo
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, split_owner
+from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, implied_tags, split_owner
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces/{namespace}/tags/{name}")
@@ -26,9 +27,43 @@ def tag_page(
     namespace: str,
     name: str,
     renamed_from: str | None = None,
+    implied: str | None = None,  # a tag it implies now
+    unimplied: str | None = None,  # one it no longer implies
     relayout_job: int | None = None,
 ) -> HTMLResponse:
-    return _tag_page(request, session, _tag(namespace, name), renamed_from=renamed_from, relayout_job=relayout_job)
+    notes = TagNotes(renamed_from=renamed_from, implied=implied, unimplied=unimplied, relayout_job=relayout_job)
+    return _tag_page(request, session, _tag(namespace, name), notes)
+
+
+@router.post("/implications", response_class=HTMLResponse)
+def add_implication(
+    request: Request, session: AdminForm, namespace: str, name: str, implied: Annotated[str, Form()]
+) -> Response:
+    """Every item with the tag gets the implied tag, now and from now on."""
+    tag = _tag(namespace, name)
+    try:
+        job = _tag_admin(request).add_implication(tag, implied, session.user.id)
+        implied_tag = request.app.state.tags.parse_tag(implied)
+    except Problem as problem:
+        return _tag_page(request, session, tag, _refused(problem), typed_implied=implied)
+
+    target = f"{tag_path(tag)}?{urlencode({'implied': str(implied_tag)})}"
+    return RedirectResponse(_with_job(target, job), status_code=303)
+
+
+@router.post("/implications/remove", response_class=HTMLResponse)
+def remove_implication(
+    request: Request, session: AdminForm, namespace: str, name: str, implied: Annotated[str, Form()]
+) -> Response:
+    """The items keep their tags."""
+    tag = _tag(namespace, name)
+    try:
+        implied_tag = request.app.state.tags.parse_tag(implied)
+        _tag_admin(request).remove_implication(tag, implied_tag)
+    except Problem as problem:
+        return _tag_page(request, session, tag, _refused(problem))
+
+    return RedirectResponse(f"{tag_path(tag)}?{urlencode({'unimplied': str(implied_tag)})}", status_code=303)
 
 
 @router.post("/rename", response_class=HTMLResponse)
@@ -65,7 +100,7 @@ def rename_tag(
         renamed, job = _tag_admin(request).rename_tag(old_tag, new_tag_text, session.user.id)
     except Problem as problem:
         if from_tag_page:
-            return _tag_page(request, session, old_tag, problem_message(problem), problem.status, typed=new_tag)
+            return _tag_page(request, session, old_tag, _refused(problem), typed=new_tag)
 
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)
         return tags_page(request, session, namespace, search, cursor or None, notes, renaming=Renaming(name, new_tag))
@@ -112,7 +147,7 @@ def set_owner(
 
         renamed, job = _tag_admin(request).set_owner(tag, new_owner, session.user.id)
     except Problem as problem:
-        return _tag_page(request, session, tag, problem_message(problem), problem.status, typed_owner=owner)
+        return _tag_page(request, session, tag, _refused(problem), typed_owner=owner)
 
     target = f"{tag_path(renamed)}?{urlencode({'renamed_from': str(tag)})}"
     return RedirectResponse(_with_job(target, job), status_code=303)
@@ -148,16 +183,30 @@ def delete_tag(request: Request, session: AdminForm, namespace: str, name: str) 
     return RedirectResponse(_with_job(f"{tags_path(namespace)}?deleted=true", job), status_code=303)
 
 
+@dataclass(frozen=True)
+class TagNotes:
+    """What the tag page says above its sections: an error, or what has just changed."""
+
+    error: str | None = None
+    status_code: int = 200
+    renamed_from: str | None = None
+    implied: str | None = None
+    unimplied: str | None = None
+    relayout_job: int | None = None
+
+
+def _refused(problem: Problem) -> TagNotes:
+    return TagNotes(problem_message(problem), problem.status)
+
+
 def _tag_page(
     request: Request,
     session: AdminSession,
     tag: TagName,
-    error: str | None = None,
-    status_code: int = 200,
-    renamed_from: str | None = None,
-    relayout_job: int | None = None,
+    notes: TagNotes = TagNotes(),
     typed: str | None = None,
     typed_owner: str = "",
+    typed_implied: str = "",
 ) -> HTMLResponse:
     tags = request.app.state.tags
     media_count = tags.media_count(tag)
@@ -168,6 +217,9 @@ def _tag_page(
     if tag.namespace == COPYRIGHT_NAMESPACE:
         owned = [(count, tag_path(count.tag)) for count in tags.media_counts(tags.owned_tags(tag.name))]
 
+    implications = tags.implications()
+    implies = implications.get(tag, [])
+    further = [found for found in implied_tags([tag], implications) if found not in implies]
     context = {
         "session": session,
         "tag": tag,
@@ -175,9 +227,7 @@ def _tag_page(
         "tag_path": tag_path(tag),
         "tags_path": tags_path(tag.namespace),
         "media_count": media_count,
-        "error": error,
-        "renamed_from": renamed_from,
-        "relayout_job": relayout_job,
+        "notes": notes,
         "new_tag": tag.name_with_owner() if typed is None else typed,
         "admin_may_change": _tag_admin(request).may_change(tag.namespace),
         "owners_allowed": tag.namespace in tags.namespaces_with_owners(),
@@ -185,8 +235,13 @@ def _tag_page(
         "owner_path": None if tag.owner is None else tag_path(_owner_tag(tag.owner)),
         "typed_owner": typed_owner,
         "owned": owned,
+        "takes_implications": _tag_admin(request).takes_implications(tag.namespace),
+        "implies": [(implied, tag_path(implied)) for implied in implies],
+        "implied_further": [(implied, tag_path(implied)) for implied in further],
+        "implied_by": [(implying, tag_path(implying)) for implying, found in implications.items() if tag in found],
+        "typed_implied": typed_implied,
     }
-    return templates.TemplateResponse(request, "tag.html", context, status_code=status_code)
+    return templates.TemplateResponse(request, "tag.html", context, status_code=notes.status_code)
 
 
 def _owner_tag(owner: str) -> TagName:
