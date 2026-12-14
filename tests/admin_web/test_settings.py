@@ -85,23 +85,16 @@ def test_library_shows_the_path_template_and_the_folder(admin_browser: TestClien
     assert "Import folder" not in page
 
 
-def test_saves_the_upload_limit(admin_browser: TestClient) -> None:
-    response = save_limits(admin_browser, image_mib="50")
+def test_saves_the_upload_limits(admin_browser: TestClient) -> None:
+    response = save_limits(admin_browser, image_mib="50", video_mib="8192")
 
     assert (response.status_code, response.headers["location"]) == (303, "/admin/settings?section=uploads&saved=true")
-    assert server_settings(admin_browser).current().max_image_upload_bytes == 50 * MIB
+    current = server_settings(admin_browser).current()
+    assert (current.max_image_upload_bytes, current.max_video_upload_bytes) == (50 * MIB, 8192 * MIB)
     assert admin_browser.app.state.jobs.list_jobs() == []
     page = admin_browser.get(response.headers["location"]).text
     assert "Saved." in page
     assert ("Uploads", True) in sidebar(page)
-
-
-def test_saves_the_video_upload_limit(admin_browser: TestClient) -> None:
-    response = save_limits(admin_browser, video_mib="8192")
-
-    assert response.status_code == 303
-    current = server_settings(admin_browser).current()
-    assert (current.max_image_upload_bytes, current.max_video_upload_bytes) == (200 * MIB, 8192 * MIB)
 
 
 def test_a_new_path_template_starts_a_relayout_job(admin_browser: TestClient) -> None:
@@ -142,21 +135,17 @@ def test_an_invalid_path_template_is_shown_in_its_form_and_not_saved(admin_brows
     assert server_settings(admin_browser).current().path_template == "{category}/{author}/{year}"
 
 
-def test_problems_without_a_field_are_shown_too(admin_browser: TestClient) -> None:
-    response = save_limits(admin_browser, image_mib="0")
+# The server's problem names no form field: it is shown above the form, which keeps what was typed.
+@pytest.mark.parametrize("kind, typed", [("image", "0"), ("video", "70000")])
+def test_a_refused_limit_stays_in_the_form(admin_browser: TestClient, kind: str, typed: str) -> None:
+    response = save_limits(admin_browser, **{f"{kind}_mib": typed})
 
     assert response.status_code == 422
-    assert "Invalid upload limit. The image upload limit must be from" in response.text
-
-
-def test_a_refused_video_limit_stays_in_the_form(admin_browser: TestClient) -> None:
-    response = save_limits(admin_browser, video_mib="70000")
-
-    assert response.status_code == 422
-    assert "Invalid upload limit. The video upload limit must be from" in response.text
-    assert re.search(r'name="max_video_upload_mib"[^>]*value="70000"', response.text)
+    assert f"Invalid upload limit. The {kind} upload limit must be from" in response.text
+    assert re.search(rf'name="max_{kind}_upload_mib"[^>]*value="{typed}"', response.text)
     assert ("Uploads", True) in sidebar(response.text)
-    assert server_settings(admin_browser).current().max_video_upload_bytes == 4096 * MIB
+    current = server_settings(admin_browser).current()
+    assert (current.max_image_upload_bytes, current.max_video_upload_bytes) == (200 * MIB, 4096 * MIB)
 
 
 def choose_accent(browser: TestClient, **fields: str) -> Response:
