@@ -2403,7 +2403,8 @@
           "effective_query": {
             "type": "string",
             "title": "Effective Query",
-            "description": "The query with the hidden-by-default filters that were added"
+            "description": "The query with the hidden-by-default filters that were added. Deprecated: apps from 0.3.2 on send include_hidden=true, so it is the query as sent; removed in 0.4.0, when nothing is hidden by default any more.",
+            "deprecated": true
           },
           "total": {
             "anyOf": [

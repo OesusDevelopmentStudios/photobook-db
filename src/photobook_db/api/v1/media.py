@@ -105,7 +105,12 @@ class MediaObject(BaseModel):
 class MediaList(BaseModel):
     items: list[MediaObject]
     next_cursor: str | None = Field(description="Pass as `cursor` for the next page; null on the last page")
-    effective_query: str = Field(description="The query with the hidden-by-default filters that were added")
+    effective_query: str = Field(
+        description="The query with the hidden-by-default filters that were added. Deprecated: apps from 0.3.2 on "
+        "send include_hidden=true, so it is the query as sent; removed in 0.4.0, when nothing is hidden by default any "
+        "more.",
+        deprecated=True,
+    )
     total: int | None = Field(description="All media the search finds, over all its pages; on the first page only")
 
 
