@@ -4,7 +4,7 @@
 """The Recovery tab: what users deleted in the app, with Undo."""
 
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +13,7 @@ from sqlalchemy import update
 from photobook_db.admin_web.recovery import time_left
 from photobook_db.db.models import Deletion
 from photobook_db.services.auth import Role
+from photobook_db.services.media import DeletionInfo
 
 from ..helpers import PASSWORD, upload_jpeg
 from .conftest import post
@@ -177,11 +178,8 @@ def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict
         (timedelta(days=8), "being deleted for good"),
     ],
 )
-def test_says_how_much_time_is_left(
-    admin_browser: TestClient, app_user: dict[str, str], after: timedelta, text: str
-) -> None:
-    delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
-    (deletion,) = admin_browser.app.state.media.list_deletions()
+def test_says_how_much_time_is_left(after: timedelta, text: str) -> None:
+    deletion = DeletionInfo(id=1, username="app_user", created_at=datetime(2026, 12, 1, 9, 30), items=[])
 
     assert time_left(deletion, deletion.created_at + after) == text
 

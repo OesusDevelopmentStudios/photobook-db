@@ -42,10 +42,3 @@ def test_lists_the_uploads_and_reloads_meanwhile(admin_browser: TestClient) -> N
     assert "No running jobs." not in page
     assert REFRESH in page
     assert REFRESH not in admin_browser.get("/admin").text  # all done
-
-
-def test_without_uploads_or_jobs_nothing_is_running(admin_browser: TestClient) -> None:
-    page = admin_browser.get("/admin").text
-
-    assert "No running jobs." in running_section(page)
-    assert 'class="uploads"' not in page

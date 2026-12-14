@@ -51,6 +51,7 @@ def test_overview_without_jobs(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin").text
 
     assert "No running jobs." in page and "No finished jobs." in page
+    assert 'class="uploads"' not in page
     assert REFRESH not in page
     assert not re.search(r'<p class="hint">\s*</p>', page)  # no empty line where the reload note would be
 

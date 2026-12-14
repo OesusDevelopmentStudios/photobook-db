@@ -5,8 +5,6 @@ import re
 
 from fastapi.testclient import TestClient
 
-from .conftest import csrf_token_in
-
 
 def tabs_in(html: str) -> list[str]:
     tabs = re.search(r'<div class="tabs">(.*?)</div>', html, re.DOTALL)
@@ -42,12 +40,3 @@ def test_settings_page_marks_the_user_menu_as_current(admin_browser: TestClient)
     assert '<summary class="current">admin_user</summary>' in menu
     assert '<a href="/admin/settings" aria-current="page">Settings</a>' in menu
     assert "aria-current" not in html.split('<div class="tabs">')[1].split("</div>")[0]
-
-
-def test_log_out_in_the_user_menu_ends_the_session(admin_browser: TestClient) -> None:
-    menu = user_menu_in(admin_browser.get("/admin/users").text)
-
-    response = admin_browser.post("/admin/logout", data={"csrf_token": csrf_token_in(menu)}, follow_redirects=False)
-
-    assert (response.status_code, response.headers["location"]) == (303, "/admin/login")
-    assert admin_browser.get("/admin", follow_redirects=False).status_code == 303

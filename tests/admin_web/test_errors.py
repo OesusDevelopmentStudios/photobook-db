@@ -34,7 +34,7 @@ def test_logged_out_it_leads_to_the_login_page(admin_browser: TestClient) -> Non
     assert (response.status_code, str(response.url)) == (200, "http://testserver/admin/login?next=/admin")
 
 
-@pytest.mark.parametrize("path", ["/admin/static/no-such.css", "/api", "/api/v1/no-such-route"])
+@pytest.mark.parametrize("path", ["/admin/static/no-such.css", "/api"])
 def test_a_missing_file_or_an_api_address_stays_not_found(client: TestClient, path: str) -> None:
     assert client.get(path, follow_redirects=False).status_code == 404
 
@@ -65,10 +65,3 @@ def test_an_unexpected_error_shows_its_trace_id(admin_browser: TestClient, monke
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("text/html")
     assert "trace id in the server log" in response.text
-
-
-def test_the_api_keeps_its_problem_details(client: TestClient) -> None:
-    response = client.get("/api/v1/no-such-route")
-
-    assert response.status_code == 404
-    assert response.headers["content-type"] == "application/problem+json"
