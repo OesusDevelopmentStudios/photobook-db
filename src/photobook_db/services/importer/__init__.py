@@ -2,7 +2,6 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 from photobook_db.services.importer._inspection import (
-    FileType,
     MediaFacts,
     file_sha256,
     inspect_image,
@@ -28,7 +27,6 @@ __all__ = [
     "DEFAULT_MAX_VIDEO_UPLOAD_BYTES",
     "IMAGE_UPLOAD_LIMIT_RANGE",
     "VIDEO_UPLOAD_LIMIT_RANGE",
-    "FileType",
     "ImportFailureInfo",
     "ImportFailures",
     "ImporterService",
