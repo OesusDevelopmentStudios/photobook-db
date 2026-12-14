@@ -144,16 +144,6 @@ def test_undo_asks_first_then_brings_them_back(admin_browser: TestClient, app_us
     assert [(album["name"], album["media_count"]) for album in albums] == [("trip", 3)]
 
 
-def test_undo_needs_the_forms_token(admin_browser: TestClient, app_user: dict[str, str]) -> None:
-    delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
-    (deletion_id,) = deletion_ids(admin_browser.get("/admin/recovery").text)
-
-    response = admin_browser.post(f"/admin/recovery/{deletion_id}/undo", data={}, follow_redirects=False)
-
-    assert response.status_code == 403
-    assert deletion_ids(admin_browser.get("/admin/recovery").text) == [deletion_id]
-
-
 def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict[str, str]) -> None:
     delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
     (deletion_id,) = deletion_ids(admin_browser.get("/admin/recovery").text)

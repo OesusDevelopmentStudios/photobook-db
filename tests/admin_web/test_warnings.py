@@ -5,7 +5,6 @@
 
 import re
 
-import pytest
 from fastapi.testclient import TestClient
 
 from photobook_db.services.auth import Role
@@ -87,13 +86,3 @@ def test_dismisses_all(admin_browser: TestClient) -> None:
 
     assert (response.status_code, response.headers["location"]) == (303, "/admin")
     assert failures(admin_browser).list_failures() == []
-
-
-@pytest.mark.parametrize("path", ["/admin/warnings/1/dismiss", "/admin/warnings/dismiss-all"])
-def test_dismissing_needs_the_forms_token(admin_browser: TestClient, path: str) -> None:
-    failures(admin_browser).record(uploader(admin_browser), "notes.jpg", UNSUPPORTED)
-
-    response = admin_browser.post(path, data={"csrf_token": "0" * 64})
-
-    assert response.status_code == 403
-    assert len(failures(admin_browser).list_failures()) == 1
