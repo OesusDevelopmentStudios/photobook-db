@@ -125,13 +125,13 @@ legend { padding: 0 0.4rem; }
 .field-with-button { display: flex; gap: 0.5rem; align-items: center; }
 .field-with-button button { margin-top: 0; flex: none; }
 table + .field-with-button { margin-top: 1rem; }  /* a field to add a row, under the rows */
-input, select, textarea {
+input, textarea {
     width: 100%; box-sizing: border-box; padding: 0.4rem 0.5rem; font: inherit;
     background: var(--view); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
 }
 textarea { font-family: "Hack", "Noto Sans Mono", monospace; }
-input:hover, select:hover, textarea:hover { border-color: var(--accent); }
-input:focus, select:focus, textarea:focus {
+input:hover, textarea:hover { border-color: var(--accent); }
+input:focus, textarea:focus {
     outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent);
 }
 input[type="checkbox"] { width: auto; margin-right: 0.5rem; }
@@ -170,7 +170,6 @@ a.button.back {
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
 .toolbar form { display: flex; gap: 0.5rem; flex: 1; max-width: 40rem; }
-.toolbar select { width: auto; }
 .toolbar button, .toolbar a.button { margin-top: 0; }
 .toolbar a.button { margin-left: auto; }
 .toolbar-actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }

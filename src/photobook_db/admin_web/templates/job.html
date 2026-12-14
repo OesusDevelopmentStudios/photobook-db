@@ -15,7 +15,7 @@
 <dl>
     <dt>What</dt><dd>{{ job_title(job) }}</dd>
     <dt>Status</dt><dd>{{ job_status(job) }}</dd>
-    <dt>Progress</dt><dd class="progress">{{ job_progress(job) }}</dd>
+    <dt>Progress</dt><dd>{{ job_progress(job) }}</dd>
     <dt>Started by</dt><dd>{{ usernames.get(job.created_by, "–") }}</dd>
     <dt>Started</dt><dd>{{ time(job.created_at) }}</dd>
     <dt>Finished</dt><dd>{{ time(job.finished_at) }}</dd>

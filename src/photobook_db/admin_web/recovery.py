@@ -81,7 +81,7 @@ def time_left(deletion: DeletionInfo, now: datetime) -> str:
         days = left // timedelta(days=1)
         return "1 day left" if days == 1 else f"{days} days left"
 
-    hours = max(0, left // timedelta(hours=1))
+    hours = left // timedelta(hours=1)
     if hours == 0:
         return "less than an hour left"
 
