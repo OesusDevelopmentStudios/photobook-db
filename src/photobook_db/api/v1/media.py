@@ -217,7 +217,7 @@ def search_media(
     page = search.search(request, visible_media)
     total = None
     if cursor is None:
-        total = search.count(q, tuple(hidden_filters), visible_media, album, media_kind).count
+        total = search.count(q, tuple(hidden_filters), visible_media, album, media_kind)
 
     return MediaList(
         items=[_media_object(record) for record in media_service.get_media_list(page.media_ids)],

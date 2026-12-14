@@ -71,12 +71,6 @@ class AlbumSummary:
     last_changed_at: datetime
 
 
-@dataclass(frozen=True)
-class SearchCount:
-    count: int
-    effective_query: str
-
-
 class SearchService:
     """Keyset pagination: pages continue after the last sort value and id, so they stay right as media are added."""
 
@@ -116,16 +110,14 @@ class SearchService:
         visible_media: ColumnElement[bool],
         album: str | None = None,
         media_kind: MediaKind | None = None,
-    ) -> SearchCount:
+    ) -> int:
         """Raises 400 invalid_query or 422 invalid_tag."""
         filtered = self._filtered(query, hidden_filters)
         links = None if album is None else _album_links(album)
         statement = _in_album(select(func.count(Media.id)), links)
         statement = statement.where(matching_condition(filtered.tree), visible_media, _of_kind(media_kind))
         with self._database.session() as session:
-            count = session.scalar(statement) or 0
-
-        return SearchCount(count, filtered.effective_query)
+            return session.scalar(statement) or 0
 
     def albums(self, visible_media: ColumnElement[bool], hidden_filters: tuple[str, ...]) -> list[AlbumSummary]:
         """Most recently changed first. An album with a media item that one of `hidden_filters` matches is left out."""

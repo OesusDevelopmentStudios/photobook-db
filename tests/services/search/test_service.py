@@ -9,7 +9,7 @@ from sqlalchemy import select, true
 from photobook_db.db import Database
 from photobook_db.db._connection import shuffled_position
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
-from photobook_db.services.search import Order, SearchCount, SearchPage, SearchRequest, SearchService, Sort
+from photobook_db.services.search import Order, SearchPage, SearchRequest, SearchService, Sort
 from photobook_db.utils.problems import Problem
 
 from ...helpers import NAMESPACES
@@ -57,7 +57,7 @@ class UnrestrictedSearch:
     def search(self, request: SearchRequest) -> SearchPage:
         return self._service.search(request, true())
 
-    def count(self, query: str, hidden_filters: tuple[str, ...] = ()) -> SearchCount:
+    def count(self, query: str, hidden_filters: tuple[str, ...] = ()) -> int:
         return self._service.count(query, hidden_filters, true())
 
 
@@ -192,18 +192,16 @@ def test_hidden_filters_are_applied_and_shown(search: UnrestrictedSearch, media_
 
 
 def test_count_is_the_number_of_items_over_all_pages(search: UnrestrictedSearch, media_ids: list[int]) -> None:
-    assert search.count("").count == len(all_pages(search, SearchRequest(limit=2)))
-    assert search.count("category:photo").count == 3
+    assert search.count("") == len(all_pages(search, SearchRequest(limit=2)))
+    assert search.count("category:photo") == 3
 
 
 def test_count_applies_hidden_filters_like_the_search(search: UnrestrictedSearch, media_ids: list[int]) -> None:
-    found = search.count("year:2025", ("category:artwork",))
-
-    assert found == SearchCount(3, "year:2025 -category:artwork")
+    assert search.count("year:2025", ("category:artwork",)) == 3
 
 
 def test_count_of_nothing_found(search: UnrestrictedSearch, media_ids: list[int]) -> None:
-    assert search.count("category:refs").count == 0
+    assert search.count("category:refs") == 0
 
 
 def test_count_refuses_an_invalid_query(search: UnrestrictedSearch, media_ids: list[int]) -> None:
