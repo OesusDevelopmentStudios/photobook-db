@@ -37,7 +37,7 @@ def create_namespace(
     request: Request,
     session: AdminForm,
     name: Annotated[str, Form()],
-    single_value: Annotated[bool, Form()] = False,  # an unticked checkbox is not sent at all
+    single_value: Annotated[bool, Form()] = False,
 ) -> Response:
     try:
         _tags(request).create_namespace(name, single_value)

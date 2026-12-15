@@ -21,7 +21,7 @@ from photobook_db.services.same_machine import app_specific_id
 from ...helpers import PASSWORD
 
 MACHINE_ID = "0123456789abcdef0123456789abcdef"
-HOST_LIBRARY = Path("/home/restricted_user/Pictures/photobook-library")
+HOST_LIBRARY = Path("/home/user/Pictures/photobook-library")
 
 
 @pytest.fixture

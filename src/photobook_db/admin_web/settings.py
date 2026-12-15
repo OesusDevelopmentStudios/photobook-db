@@ -127,7 +127,7 @@ def save_path_template(request: Request, session: AdminForm, path_template: Anno
 
 @router.post("/updates")
 def save_update_check(
-    request: Request, _session: AdminForm, update_check: Annotated[bool, Form()] = False  # unticked: not sent
+    request: Request, _session: AdminForm, update_check: Annotated[bool, Form()] = False
 ) -> RedirectResponse:
     request.app.state.updates.set_enabled(update_check)
     return RedirectResponse("/admin/settings?section=updates&saved=true", status_code=303)
@@ -138,7 +138,7 @@ def update_server(
     request: Request,
     session: AdminForm,
     password: Annotated[str, Form()],
-    new_line_confirmed: Annotated[bool, Form()] = False,  # unticked: not sent
+    new_line_confirmed: Annotated[bool, Form()] = False,
 ) -> HTMLResponse:
     available = request.app.state.updates.available_update()
     try:

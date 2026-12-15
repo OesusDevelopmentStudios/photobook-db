@@ -11,5 +11,4 @@ def utc_now() -> datetime:
 
 
 def as_utc(stored_time: datetime) -> datetime:
-    """A UTC time from the database, marked as UTC so that it is sent as e.g. 2026-11-12T10:20:03Z."""
     return stored_time.replace(tzinfo=UTC)

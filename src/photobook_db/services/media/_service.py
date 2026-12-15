@@ -124,8 +124,8 @@ class DeletionInfo:
         return self.expires_at <= now
 
 
-# Checks one media item's tags before and after a change, and its date; raises a Problem to cancel the whole change.
-TagChangeCheck = Callable[[list[TagName]], None]  # given the tags after the change
+# Given the tags an item would have after a change; raises a Problem to cancel the whole change.
+TagChangeCheck = Callable[[list[TagName]], None]
 
 _logger = logging.getLogger(__name__)
 

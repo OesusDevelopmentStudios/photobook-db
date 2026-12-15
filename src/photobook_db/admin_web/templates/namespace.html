@@ -65,7 +65,6 @@ so they cannot be added, renamed or deleted here.</p>
         <td>{{ match.media_count }}</td>
         {% if admin_may_change %}
         <td class="row-actions">
-            {# Opens a field in the row; clicking the pencil again closes it. #}
             <details class="rename"{% if refused %} open{% endif %}>
                 <summary class="icon-button" title="Rename {{ match.tag }}" aria-label="Rename {{ match.tag }}">
                     {{ pencil_icon() }}

@@ -37,8 +37,6 @@ class AvailableUpdate:
 
 
 class UpdateCheck:
-    """Asks GitHub once a day for photobook-db's latest release."""
-
     def __init__(
         self,
         settings: SettingsStore,

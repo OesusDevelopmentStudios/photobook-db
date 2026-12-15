@@ -16,7 +16,7 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password_hash: str | None, password: str) -> bool:
-    """password_hash is None for a user that does not exist; the check then takes just as long."""
+    """password_hash is None for a user that does not exist."""
     try:
         _hasher.verify(password_hash or _UNKNOWN_USER_HASH, password)
     except (VerificationError, InvalidHashError):

@@ -52,7 +52,7 @@ def create_user(
     password: Annotated[str, Form()],
     password_repeated: Annotated[str, Form()],
     restricted_tags: Annotated[str, Form()] = "",
-    may_delete_media: Annotated[bool, Form()] = False,  # an unticked checkbox is not sent at all
+    may_delete_media: Annotated[bool, Form()] = False,
 ) -> Response:
     tags = _lines(restricted_tags)
     try:
@@ -84,7 +84,7 @@ def update_user(
     user_id: Int64,
     username: Annotated[str, Form()],
     restricted_tags: Annotated[str, Form()] = "",
-    may_delete_media: Annotated[bool, Form()] = False,  # an unticked checkbox is not sent at all
+    may_delete_media: Annotated[bool, Form()] = False,
     password: Annotated[str, Form()] = "",
     password_repeated: Annotated[str, Form()] = "",
 ) -> Response:

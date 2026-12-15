@@ -2312,7 +2312,7 @@
             "title": "Library Dir",
             "description": "The library folder on this computer; a photo's or video's file is there at its storage_path",
             "examples": [
-              "/home/restricted_user/Pictures/photobook-library"
+              "/home/user/Pictures/photobook-library"
             ]
           }
         },
