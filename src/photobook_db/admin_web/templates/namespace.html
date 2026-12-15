@@ -6,9 +6,7 @@
 {% block heading %}Namespace <code>{{ namespace.name }}:</code>{% endblock %}
 {% block back %}{{ back_button("/admin/namespaces", "Back to all namespaces") }}{% endblock %}
 {% block content %}
-{# Fixed values, e.g. the ratings: the tags are the only values a photo or video may have. #}
-{% set fixed = namespace.allowed_values is not none %}
-{% set kind = "value" if fixed else "tag" %}
+{% set fixed = kind == "value" %}
 <dl>
     <dt>Tags per photo or video</dt><dd>{% if namespace.single_value %}one{% else %}any number{% endif %}</dd>
     <dt>Kind</dt><dd>{% if namespace.is_builtin %}built-in{% else %}custom{% endif %}</dd>

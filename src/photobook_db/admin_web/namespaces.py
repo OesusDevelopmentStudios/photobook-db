@@ -140,6 +140,7 @@ def tags_page(
     context = {
         "session": session,
         "namespace": namespace,
+        "kind": tag_kind(namespace),
         "tags": [(match, tag_path(match.tag)) for match in page.items],
         "tags_path": tags_path(namespace.name),
         "next_cursor": page.next_cursor,
@@ -167,6 +168,11 @@ def namespace_info(request: Request, name: str) -> NamespaceInfo:
         raise PageError(404, "This namespace does not exist.")
 
     return namespace
+
+
+def tag_kind(namespace: NamespaceInfo) -> str:
+    """What the pages call its tags. Fixed values, e.g. the ratings: the only ones a photo or video may have."""
+    return "tag" if namespace.allowed_values is None else "value"
 
 
 def _list_page(

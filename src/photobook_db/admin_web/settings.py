@@ -6,7 +6,7 @@ Management, carried out by the host helper."""
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Annotated
 
@@ -19,7 +19,7 @@ from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web._theme import PLASMA_ACCENT_COLORS
 from photobook_db.services.importer import IMAGE_UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
 from photobook_db.services.server_management import ManagementState, RequestKind, ServerManagement
-from photobook_db.services.server_settings import ServerSettings, SettingsChanges
+from photobook_db.services.server_settings import ServerSettings, ServerSettingsInfo, SettingsChanges
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/settings")
@@ -40,7 +40,8 @@ class SettingsForm:
 
 @dataclass(frozen=True)
 class ServerForm:
-    """The Server section's fields: what the host helper reports, or what was entered and refused."""
+    """The Server section's fields: what the host helper reports, or what was entered and refused. Named like the
+    requests that change them (RequestKind)."""
 
     port: str
     library_dir: str
@@ -66,7 +67,7 @@ def settings_page(
     if section not in SECTIONS:
         raise PageError(404, "There are no such settings.")
 
-    return _page(request, session, section, _stored_form(request), saved=saved, relayout_job=relayout_job)
+    return _page(request, session, section, saved=saved, relayout_job=relayout_job)
 
 
 @router.post("/accent", response_class=HTMLResponse)
@@ -81,7 +82,7 @@ def save_accent_color(
     try:
         _server_settings(request).change(SettingsChanges(web_accent_color=color), session.user.id)
     except Problem as problem:
-        return _refused(request, session, "general", _stored_form(request), problem)
+        return _refused(request, session, "general", problem)
 
     return RedirectResponse("/admin/settings?section=general&saved=true", status_code=303)
 
@@ -103,20 +104,19 @@ def save_upload_limits(
         server_settings.change(changes, session.user.id)
     except Problem as problem:
         form = SettingsForm(stored.path_template, max_image_upload_mib, max_video_upload_mib)
-        return _refused(request, session, "uploads", form, problem)
+        return _refused(request, session, "uploads", problem, form)
 
     return RedirectResponse("/admin/settings?section=uploads&saved=true", status_code=303)
 
 
 @router.post("/library", response_class=HTMLResponse)
 def save_path_template(request: Request, session: AdminForm, path_template: Annotated[str, Form()]) -> Response:
+    server_settings = _server_settings(request)
     try:
-        _settings, relayout_job = _server_settings(request).change(
-            SettingsChanges(path_template=path_template), session.user.id
-        )
+        _settings, relayout_job = server_settings.change(SettingsChanges(path_template=path_template), session.user.id)
     except Problem as problem:
-        form = SettingsForm(path_template, *_stored_limits_mib(request))
-        return _refused(request, session, "library", form, problem)
+        form = replace(_stored_form(server_settings.current()), path_template=path_template)
+        return _refused(request, session, "library", problem, form)
 
     target = "/admin/settings?section=library&saved=true"
     if relayout_job is not None:
@@ -145,21 +145,19 @@ def update_server(
         request.app.state.auth.confirm_password(session.user.id, password)
         _server_management(request).request_update(available, new_line_confirmed)
     except Problem as problem:
-        return _refused(request, session, "updates", _stored_form(request), problem)
+        return _refused(request, session, "updates", problem)
 
     assert available is not None  # request_update() refuses None
     sent = SentRequest(RequestKind.UPDATE, available.version, None, None)
-    return _page(request, session, "updates", _stored_form(request), sent=sent)
+    return _page(request, session, "updates", sent=sent)
 
 
 @router.post("/server/port", response_class=HTMLResponse)
 def change_port(
     request: Request, session: AdminForm, port: Annotated[int, Form()], password: Annotated[str, Form()]
 ) -> HTMLResponse:
-    stored = _stored_server_form(_server_management(request).current())
-    entered = ServerForm(str(port), stored.library_dir, stored.data_dir)
     return _send_to_helper(
-        request, session, password, entered, RequestKind.PORT, str(port), lambda helper: helper.request_port(port)
+        request, session, password, RequestKind.PORT, str(port), lambda helper: helper.request_port(port)
     )
 
 
@@ -167,23 +165,21 @@ def change_port(
 def move_library(
     request: Request, session: AdminForm, folder: Annotated[str, Form()], password: Annotated[str, Form()]
 ) -> HTMLResponse:
-    stored = _stored_server_form(_server_management(request).current())
-    entered = ServerForm(stored.port, folder, stored.data_dir)
-    return _send_to_helper(
-        request, session, password, entered, RequestKind.LIBRARY_DIR, folder.strip(),
-        lambda helper: helper.request_folder(RequestKind.LIBRARY_DIR, folder),
-    )
+    return _move_folder(request, session, password, RequestKind.LIBRARY_DIR, folder)
 
 
 @router.post("/server/database", response_class=HTMLResponse)
 def move_database(
     request: Request, session: AdminForm, folder: Annotated[str, Form()], password: Annotated[str, Form()]
 ) -> HTMLResponse:
-    stored = _stored_server_form(_server_management(request).current())
-    entered = ServerForm(stored.port, stored.library_dir, folder)
+    return _move_folder(request, session, password, RequestKind.DATA_DIR, folder)
+
+
+def _move_folder(
+    request: Request, session: AdminSession, password: str, kind: RequestKind, folder: str
+) -> HTMLResponse:
     return _send_to_helper(
-        request, session, password, entered, RequestKind.DATA_DIR, folder.strip(),
-        lambda helper: helper.request_folder(RequestKind.DATA_DIR, folder),
+        request, session, password, kind, folder, lambda helper: helper.request_folder(kind, folder)
     )
 
 
@@ -191,14 +187,13 @@ def _send_to_helper(
     request: Request,
     session: AdminSession,
     password: str,
-    entered: ServerForm,
     kind: RequestKind,
-    value: str,
+    entered: str,
     send: Callable[[ServerManagement], str],
 ) -> HTMLResponse:
     """Answered with the page itself, not a redirect: the server may restart before a browser could follow one."""
     management = _server_management(request)
-    port_before = _unit_port(management.current())
+    before = management.current()
     back_in = None
     try:
         request.app.state.auth.confirm_password(session.user.id, password)
@@ -206,17 +201,18 @@ def _send_to_helper(
             back_in = _rough_duration(management.move_estimate(kind))
         send(management)
     except Problem as problem:
+        server_form = replace(_stored_server_form(before), **{kind.value: entered})
         return _page(
-            request, session, "server", _stored_form(request), error=problem_message(problem), server_form=entered,
+            request, session, "server", error=problem_message(problem), server_form=server_form,
             status_code=problem.status,
         )
 
     new_address = None
     browser_port = request.url.port or (443 if request.url.scheme == "https" else 80)
-    if kind == RequestKind.PORT and browser_port == port_before:  # not through a proxy on another port
-        new_address = str(request.url.replace(port=int(value), path="/admin/settings", query="section=server"))
-    sent = SentRequest(kind, value, new_address, back_in)
-    return _page(request, session, "server", _stored_form(request), sent=sent)
+    if kind == RequestKind.PORT and browser_port == _unit_port(before):  # not through a proxy on another port
+        new_address = str(request.url.replace(port=int(entered), path="/admin/settings", query="section=server"))
+    sent = SentRequest(kind, entered.strip(), new_address, back_in)
+    return _page(request, session, "server", sent=sent)
 
 
 def _rough_duration(duration: timedelta) -> str:
@@ -256,17 +252,14 @@ def _server_settings(request: Request) -> ServerSettings:
     return request.app.state.server_settings
 
 
-def _stored_limits_mib(request: Request) -> tuple[int, int]:
-    settings = _server_settings(request).current()
-    return settings.max_image_upload_bytes // MIB, settings.max_video_upload_bytes // MIB
-
-
-def _stored_form(request: Request) -> SettingsForm:
-    return SettingsForm(_server_settings(request).current().path_template, *_stored_limits_mib(request))
+def _stored_form(stored: ServerSettingsInfo) -> SettingsForm:
+    return SettingsForm(
+        stored.path_template, stored.max_image_upload_bytes // MIB, stored.max_video_upload_bytes // MIB
+    )
 
 
 def _refused(
-    request: Request, session: AdminSession, section: str, form: SettingsForm, problem: Problem
+    request: Request, session: AdminSession, section: str, problem: Problem, form: SettingsForm | None = None
 ) -> HTMLResponse:
     return _page(request, session, section, form, error=problem_message(problem), status_code=problem.status)
 
@@ -275,7 +268,7 @@ def _page(
     request: Request,
     session: AdminSession,
     section: str,
-    form: SettingsForm,
+    form: SettingsForm | None = None,
     error: str | None = None,
     saved: bool = False,
     relayout_job: int | None = None,
@@ -283,13 +276,14 @@ def _page(
     sent: SentRequest | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
+    """Without a form given, those show what is stored."""
     settings = _server_settings(request).current()
     server_management = _server_management(request).current()
     context = {
         "session": session,
         "sections": SECTIONS,
         "section": section,
-        "form": form,
+        "form": form or _stored_form(settings),
         "error": error,
         "saved": saved,
         "relayout_job": relayout_job,

@@ -11,7 +11,15 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
-from photobook_db.admin_web.namespaces import PageNotes, Renaming, namespace_info, tag_path, tags_page, tags_path
+from photobook_db.admin_web.namespaces import (
+    PageNotes,
+    Renaming,
+    namespace_info,
+    tag_kind,
+    tag_path,
+    tags_page,
+    tags_path,
+)
 from photobook_db.services.jobs import JobInfo
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, implied_tags, split_owner
@@ -165,7 +173,7 @@ def confirm_deletion(request: Request, session: AdminPage, namespace: str, name:
         "tag": tag,
         "tag_path": tag_path(tag),
         "media_count": media_count,
-        "fixed": namespace in request.app.state.tags.fixed_values(),
+        "kind": tag_kind(namespace_info(request, tag.namespace)),
     }
     return templates.TemplateResponse(request, "tag_delete.html", context)
 
@@ -219,11 +227,13 @@ def _tag_page(
 
     implications = tags.implications()
     implies = implications.get(tag, [])
+    namespace = namespace_info(request, tag.namespace)
     further = [found for found in implied_tags([tag], implications) if found not in implies]
     context = {
         "session": session,
         "tag": tag,
-        "namespace": namespace_info(request, tag.namespace),
+        "namespace": namespace,
+        "kind": tag_kind(namespace),
         "tag_path": tag_path(tag),
         "tags_path": tags_path(tag.namespace),
         "media_count": media_count,

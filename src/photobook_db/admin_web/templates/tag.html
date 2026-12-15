@@ -2,8 +2,6 @@
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
 {% from "_buttons.html" import back_button %}
-{# Fixed values, e.g. the ratings: the tags are the only values a photo or video may have. #}
-{% set kind = "value" if namespace.allowed_values is not none else "tag" %}
 {% block title %}{{ tag }}{% endblock %}
 {% block heading %}{{ kind | capitalize }} <code>{{ tag }}</code>{% endblock %}
 {% block back %}{{ back_button(tags_path, "Back to the namespace") }}{% endblock %}

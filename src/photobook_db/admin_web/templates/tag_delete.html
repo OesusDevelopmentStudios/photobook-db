@@ -3,11 +3,11 @@
 {% extends "page.html" %}
 {% from "_buttons.html" import back_button %}
 {% block title %}Delete {{ tag }}{% endblock %}
-{% block heading %}Delete {{ "value" if fixed else "tag" }} <code>{{ tag }}</code>?{% endblock %}
+{% block heading %}Delete {{ kind }} <code>{{ tag }}</code>?{% endblock %}
 {% block back %}{{ back_button(tag_path, "Back to the tag") }}{% endblock %}
 {% block content %}
-<p>The {{ "value" if fixed else "tag" }} is taken off {{ media_count | photos_and_videos }}
-and deleted; this cannot be undone.{% if fixed %} Nothing can be given it any more.{% endif %} The photos and videos stay in the
+<p>The {{ kind }} is taken off {{ media_count | photos_and_videos }}
+and deleted; this cannot be undone.{% if kind == "value" %} Nothing can be given it any more.{% endif %} The photos and videos stay in the
 library. Restricted tags and hidden filters lose it too.</p>
 {% if tag.namespace == "copyright" %}
 <p>The tags this owner owns stay, without an owner: <code>hero@{{ tag.name }}</code> becomes <code>hero</code>, merged
