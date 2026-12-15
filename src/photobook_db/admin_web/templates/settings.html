@@ -169,7 +169,7 @@
                     {% if last_update_check is none %}
                     {% if update_check %}Not yet: the first is a minute after the server starts.{% else %}None.{% endif %}
                     {% else %}
-                    {{ last_update_check.checked_at.strftime("%Y-%m-%d %H:%M") }} UTC
+                    {{ last_update_check.checked_at | utc }}
                     {% if last_update_check.error %}
                     <span class="hint">· failed: {{ last_update_check.error }} It is tried again a day later.</span>
                     {% endif %}
@@ -252,7 +252,7 @@
         {% set unit = status.unit %}
         {% if server.waiting is not none and server.waiting.timed_out %}
         <p class="error" role="alert">A change has waited for the host helper since
-            {{ server.waiting.written_at.strftime("%Y-%m-%d %H:%M") }} UTC without being taken. Is the helper running?
+            {{ server.waiting.written_at | utc }} without being taken. Is the helper running?
             On the computer the server runs on: <code>systemctl --user status photobook-db-manage.path</code></p>
         {% elif server.busy and sent is none %}
         <p class="hint" role="status">The host helper is working on a change
@@ -339,7 +339,7 @@
                     {% else %}
                     {{ status.message }}
                     {% if status.finished_at is not none %}
-                    <span class="hint">· {{ status.finished_at.strftime("%Y-%m-%d %H:%M") }} UTC</span>
+                    <span class="hint">· {{ status.finished_at | utc }}</span>
                     {% endif %}
                     {% endif %}
                 </dd>

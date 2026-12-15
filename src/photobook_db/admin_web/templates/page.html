@@ -3,6 +3,10 @@
 {# The layout of every page behind the login: the tabs, and the user menu with Settings and Log out. #}
 {% extends "base.html" %}
 {% block width %}wide{% endblock %}
+{# A page that gives refresh_seconds reloads itself. #}
+{% block head %}
+{%- if refresh_seconds | default(none) %}<meta http-equiv="refresh" content="{{ refresh_seconds }}">{% endif %}
+{%- endblock %}
 {% block nav %}
 <nav class="menu-bar">
     {% include "_brand.html" %}

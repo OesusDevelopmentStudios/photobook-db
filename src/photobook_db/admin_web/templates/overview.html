@@ -1,8 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_jobs.html" import job_title, job_status, job_progress, time %}
-{% block head %}{% if refresh_seconds %}<meta http-equiv="refresh" content="{{ refresh_seconds }}">{% endif %}{% endblock %}
+{% from "_jobs.html" import job_title, job_status, job_progress %}
 {% block title %}Overview{% endblock %}
 {% block heading %}Overview{% endblock %}
 {% block content %}
@@ -27,7 +26,7 @@
         <td>{{ job_title(job) }}</td>
         <td>{{ job_status(job) }}</td>
         <td>{{ job_progress(job) }}</td>
-        <td>{{ time(job.created_at) }}</td>
+        <td>{{ job.created_at | utc }}</td>
         <td>{{ usernames.get(job.created_by, "–") }}</td>
     </tr>
     {% endfor %}
@@ -43,7 +42,7 @@
         </td>
         <td>{% if upload.storing %}Storing{% else %}Receiving{% endif %}</td>
         <td>{{ upload.received_bytes | filesizeformat(binary=true) }}</td>
-        <td>{{ time(upload.started_at) }}</td>
+        <td>{{ upload.started_at | utc }}</td>
         <td>{{ usernames.get(upload.user_id, "–") }}</td>
     </tr>
     {% endfor %}
@@ -68,7 +67,7 @@
     <tr><th>When</th><th>By</th><th>File</th><th>Problem</th><th></th></tr>
     {% for failure in import_failures %}
     <tr>
-        <td class="when">{{ time(failure.created_at) }}</td>
+        <td class="when">{{ failure.created_at | utc }}</td>
         <td>
             {% if failure.user_id in usernames %}{{ usernames[failure.user_id] }}
             {% else %}<span class="hint">a removed user</span>{% endif %}
@@ -116,8 +115,8 @@
         <td><a href="/admin/jobs/{{ job.id }}">{{ job.id }}</a></td>
         <td>{{ job_title(job) }}</td>
         <td>{{ job_status(job) }}</td>
-        <td>{{ time(job.created_at) }}</td>
-        <td>{{ time(job.finished_at) }}</td>
+        <td>{{ job.created_at | utc }}</td>
+        <td>{{ job.finished_at | utc }}</td>
         <td>{{ usernames.get(job.created_by, "–") }}</td>
     </tr>
     {% endfor %}

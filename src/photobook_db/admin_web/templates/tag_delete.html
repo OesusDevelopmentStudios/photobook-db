@@ -6,7 +6,7 @@
 {% block heading %}Delete {{ "value" if fixed else "tag" }} <code>{{ tag }}</code>?{% endblock %}
 {% block back %}{{ back_button(tag_path, "Back to the tag") }}{% endblock %}
 {% block content %}
-<p>The {{ "value" if fixed else "tag" }} is taken off {{ media_count }} {{ "photo or video" if media_count == 1 else "photos and videos" }}
+<p>The {{ "value" if fixed else "tag" }} is taken off {{ media_count | photos_and_videos }}
 and deleted; this cannot be undone.{% if fixed %} Nothing can be given it any more.{% endif %} The photos and videos stay in the
 library. Restricted tags and hidden filters lose it too.</p>
 {% if tag.namespace == "copyright" %}

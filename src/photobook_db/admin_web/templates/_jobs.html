@@ -31,5 +31,3 @@ Deleting for good what was deleted {{ deletions_kept_days }} days ago
 </span>
 {%- endif -%}
 {% endmacro %}
-
-{% macro time(moment) %}{% if moment %}{{ moment.strftime("%Y-%m-%d %H:%M") }} UTC{% else %}–{% endif %}{% endmacro %}

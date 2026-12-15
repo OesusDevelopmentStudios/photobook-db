@@ -2,7 +2,6 @@
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
 {% from "_buttons.html" import back_button %}
-{% macro media(count) %}{{ count }} {{ "photo or video" if count == 1 else "photos and videos" }}{% endmacro %}
 {% set old, new = preview.old_tag, preview.new_tag %}
 {% block title %}Merge {{ old }}{% endblock %}
 {% block heading %}Merge into <code>{{ new }}</code>?{% endblock %}
@@ -10,8 +9,8 @@
 {% block content %}
 {% set old_count, new_count = preview.old_media_count, preview.new_media_count %}
 <p>You are about to merge <code>{{ old }}</code> into the existing tag <code>{{ new }}</code>. Its
-{{ media(old_count) }} {{ "gets" if old_count == 1 else "get" }} <code>{{ new }}</code> instead
-{%- if new_count %} ({{ media(new_count) }} {{ "has" if new_count == 1 else "have" }} it now){% endif %}, and
+{{ old_count | photos_and_videos }} {{ "gets" if old_count == 1 else "get" }} <code>{{ new }}</code> instead
+{%- if new_count %} ({{ new_count | photos_and_videos }} {{ "has" if new_count == 1 else "have" }} it now){% endif %}, and
 <code>{{ old }}</code> is deleted; this cannot be undone. Restricted tags and hidden filters follow.</p>
 {% include "_merge_details.html" %}
 

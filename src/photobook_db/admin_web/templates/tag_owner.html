@@ -2,16 +2,15 @@
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
 {% from "_buttons.html" import back_button %}
-{% macro media(count) %}{{ count }} {{ "photo or video" if count == 1 else "photos and videos" }}{% endmacro %}
 {% set verb = "Remove" if new_tag.owner is none else ("Change" if tag.owner else "Set") %}
 {% set action = verb ~ " the owner" %}
 {% block title %}{{ action }} of {{ tag }}{% endblock %}
 {% block heading %}{{ action }} of <code>{{ tag }}</code>?{% endblock %}
 {% block back %}{{ back_button(tag_path, "Back to the tag") }}{% endblock %}
 {% block content %}
-<p>Its {{ media(media_count) }} {{ "gets" if media_count == 1 else "get" }} <code>{{ new_tag }}</code> instead of
+<p>Its {{ media_count | photos_and_videos }} {{ "gets" if media_count == 1 else "get" }} <code>{{ new_tag }}</code> instead of
 <code>{{ tag }}</code>
-{%- if preview %}; <code>{{ new_tag }}</code> exists already ({{ media(preview.new_media_count) }}
+{%- if preview %}; <code>{{ new_tag }}</code> exists already ({{ preview.new_media_count | photos_and_videos }}
 {{ "has" if preview.new_media_count == 1 else "have" }} it), so the two merge{% endif %}, and <code>{{ tag }}</code> is
 deleted. {% if new_tag.owner %}Their copyright tags follow the owner: <code>copyright:{{ new_tag.owner }}</code>
 {%- if owner_is_new %}, a new owner{% endif %}. {% endif %}Restricted tags and hidden filters follow.</p>

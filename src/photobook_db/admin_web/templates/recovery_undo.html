@@ -2,12 +2,11 @@
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
 {% set count = deletion.media_count %}
-{% set what = "1 photo or video" if count == 1 else count ~ " photos and videos" %}
 {% block title %}Undo the deletion{% endblock %}
-{% block heading %}Bring back {{ what }}?{% endblock %}
+{% block heading %}Bring back {{ count | photos_and_videos }}?{% endblock %}
 {% block content %}
 <p>{% if deletion.username %}{{ deletion.username }}{% else %}A removed user{% endif %} deleted
-    {{ "it" if count == 1 else "them" }} on {{ deletion.created_at.strftime("%Y-%m-%d %H:%M") }} UTC.
+    {{ "it" if count == 1 else "them" }} on {{ deletion.created_at | utc }}.
     {{ "It comes" if count == 1 else "They come" }} back with {{ "its" if count == 1 else "their" }} tags and album
     places, for everyone who could see {{ "it" if count == 1 else "them" }} before.</p>
 
