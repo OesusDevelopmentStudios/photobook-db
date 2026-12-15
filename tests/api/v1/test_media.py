@@ -201,6 +201,30 @@ def test_an_unknown_item_is_not_found(
     assert client.request(method, f"/api/v1/media/999{suffix}", json=body, headers=user_headers).status_code == 404
 
 
+@pytest.mark.parametrize(
+    "method, path, body, field",
+    [
+        ("GET", f"/{2**63}", None, "path.media_id"),
+        ("GET", f"?sort=random&seed={2**63}", None, "query.seed"),
+        ("POST", "/bulk-tags", {"media_ids": [2**63], "add_tags": ["beach"]}, "body.media_ids.0"),
+        ("POST", "/bulk-delete", {"media_ids": [-(2**63) - 1]}, "body.media_ids.0"),
+    ],
+    ids=["an id in the path", "the seed", "a bulk change", "a bulk deletion"],
+)
+def test_a_number_the_database_cannot_hold_is_refused(
+    client: TestClient, user_headers: dict[str, str], method: str, path: str, body: dict | None, field: str
+) -> None:
+    response = client.request(method, f"/api/v1/media{path}", json=body, headers=user_headers)
+
+    assert (response.status_code, response.json()["errors"][0]["field"]) == (422, field)
+
+
+def test_the_largest_number_the_database_holds_is_only_unknown(
+    client: TestClient, user_headers: dict[str, str]
+) -> None:
+    assert client.get(f"/api/v1/media/{2**63 - 1}", headers=user_headers).status_code == 404
+
+
 def test_file_is_the_original(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
     response = client.get(f"/api/v1/media/{uploaded['id']}/file", headers=user_headers)
 

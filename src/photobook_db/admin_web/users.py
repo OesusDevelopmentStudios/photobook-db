@@ -12,6 +12,7 @@ from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, 
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import PASSWORD_MIN_LENGTH, AuthService, Role, UserInfo
+from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/users")
@@ -70,7 +71,7 @@ def create_user(
 
 
 @router.get("/{user_id}", response_class=HTMLResponse)
-def user_page(request: Request, session: AdminPage, user_id: int, saved: bool = False) -> HTMLResponse:
+def user_page(request: Request, session: AdminPage, user_id: Int64, saved: bool = False) -> HTMLResponse:
     user = _existing_user(request, user_id)
     form = UserForm(user.username, "\n".join(_access(request).restricted_tags(user.id)), user.may_delete_media)
     return _user_page(request, session, user, form, saved=saved)
@@ -80,7 +81,7 @@ def user_page(request: Request, session: AdminPage, user_id: int, saved: bool = 
 def update_user(
     request: Request,
     session: AdminForm,
-    user_id: int,
+    user_id: Int64,
     username: Annotated[str, Form()],
     restricted_tags: Annotated[str, Form()] = "",
     may_delete_media: Annotated[bool, Form()] = False,  # an unticked checkbox is not sent at all
@@ -109,7 +110,7 @@ def update_user(
 
 
 @router.post("/{user_id}/devices/{token_id}/revoke")
-def revoke_device(request: Request, _session: AdminForm, user_id: int, token_id: int) -> RedirectResponse:
+def revoke_device(request: Request, _session: AdminForm, user_id: Int64, token_id: Int64) -> RedirectResponse:
     try:
         _auth(request).revoke_token(user_id, token_id)
     except Problem as problem:
@@ -119,12 +120,12 @@ def revoke_device(request: Request, _session: AdminForm, user_id: int, token_id:
 
 
 @router.get("/{user_id}/delete", response_class=HTMLResponse)
-def confirm_deletion(request: Request, session: AdminPage, user_id: int) -> HTMLResponse:
+def confirm_deletion(request: Request, session: AdminPage, user_id: Int64) -> HTMLResponse:
     return _delete_page(request, session, _existing_user(request, user_id))
 
 
 @router.post("/{user_id}/delete", response_class=HTMLResponse)
-def delete_user(request: Request, session: AdminForm, user_id: int) -> Response:
+def delete_user(request: Request, session: AdminForm, user_id: Int64) -> Response:
     user = _existing_user(request, user_id)
     try:
         _auth(request).delete_user(user.id)

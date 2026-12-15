@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from photobook_db.admin_web._session import AdminForm, AdminPage, PageError
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.media import DeletionInfo, MediaService
+from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
@@ -30,13 +31,13 @@ def recovery_page(request: Request, session: AdminPage, undone: int | None = Non
 
 
 @router.get("/{deletion_id}/undo", response_class=HTMLResponse)
-def confirm_undo(request: Request, session: AdminPage, deletion_id: int) -> HTMLResponse:
+def confirm_undo(request: Request, session: AdminPage, deletion_id: Int64) -> HTMLResponse:
     context = {"session": session, "deletion": _existing_deletion(request, deletion_id)}
     return templates.TemplateResponse(request, "recovery_undo.html", context)
 
 
 @router.post("/{deletion_id}/undo")
-def undo(request: Request, _session: AdminForm, deletion_id: int) -> RedirectResponse:
+def undo(request: Request, _session: AdminForm, deletion_id: Int64) -> RedirectResponse:
     try:
         restored = _media(request).undo_deletion(deletion_id)
     except Problem as problem:
@@ -46,7 +47,7 @@ def undo(request: Request, _session: AdminForm, deletion_id: int) -> RedirectRes
 
 
 @router.post("/media/{media_id}/undo")
-def undo_one(request: Request, _session: AdminForm, media_id: int) -> RedirectResponse:
+def undo_one(request: Request, _session: AdminForm, media_id: Int64) -> RedirectResponse:
     try:
         _media(request).undo_media_deletion(media_id)
     except Problem as problem:
@@ -56,7 +57,7 @@ def undo_one(request: Request, _session: AdminForm, media_id: int) -> RedirectRe
 
 
 @router.get("/media/{media_id}/thumbnail")
-def deleted_media_thumbnail(request: Request, _session: AdminPage, media_id: int) -> Response:
+def deleted_media_thumbnail(request: Request, _session: AdminPage, media_id: Int64) -> Response:
     """Only for the admin's session: the API answers 404 for deleted media, to everyone."""
     state = request.app.state
     try:

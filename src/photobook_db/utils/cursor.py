@@ -7,7 +7,7 @@ import base64
 import json
 from typing import Any
 
-_INTEGER_LIMIT = 2**63  # SQLite's integers have 64 bits; a larger one cannot even be compared with
+from photobook_db.utils.integers import fits_the_database
 
 
 def encode_cursor(content: dict[str, object]) -> str:
@@ -26,7 +26,7 @@ def decode_cursor(cursor: str) -> dict[str, Any]:
 
 def _integer(digits: str) -> int:
     number = int(digits)
-    if not -_INTEGER_LIMIT <= number < _INTEGER_LIMIT:
-        raise ValueError("an integer SQLite cannot hold")
+    if not fits_the_database(number):
+        raise ValueError("an integer the database cannot hold")
 
     return number

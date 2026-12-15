@@ -3,12 +3,16 @@
 
 """A browser logged in to the admin pages: the test client keeps the session cookie like a browser."""
 
+import importlib
+import pkgutil
 import re
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
+from photobook_db import admin_web
 from photobook_db.services.auth import Role
 from photobook_db.services.tags import TagsService
 
@@ -32,6 +36,19 @@ def admin_browser(client: TestClient) -> TestClient:
 @pytest.fixture
 def tags(admin_browser: TestClient) -> TagsService:
     return admin_browser.app.state.tags
+
+
+def admin_routes() -> list[APIRoute]:
+    """Every page and form, from each module's router: a new one is in it without being listed here."""
+    modules = [importlib.import_module(f"{admin_web.__name__}.{info.name}") for info in
+               pkgutil.iter_modules(admin_web.__path__)]
+    routers = [module.router for module in modules if hasattr(module, "router")]
+    return [route for router in routers for route in router.routes if isinstance(route, APIRoute)]
+
+
+def admin_path(route: APIRoute, value: object, **values: object) -> str:
+    """The route's address with this value for its parameters, but for those in `values`."""
+    return "/admin" + re.sub(r"\{([^}:]+)[^}]*\}", lambda match: str(values.get(match[1], value)), route.path)
 
 
 def post(browser: TestClient, path: str, **fields: str) -> Response:

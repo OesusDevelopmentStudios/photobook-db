@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from photobook_db.api.v1.dependencies import AuthServiceDependency, CurrentAuthentication
 from photobook_db.services.auth import PASSWORD_MAX_LENGTH, Role, TokenInfo, UserInfo
+from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import problem_responses
 from photobook_db.utils.time import as_utc
 
@@ -77,7 +78,7 @@ def list_tokens(authentication: CurrentAuthentication, auth: AuthServiceDependen
     summary="Revoke one of your tokens; revoking the current one logs out",
     responses=problem_responses(401, 404, 422),
 )
-def revoke_token(token_id: int, authentication: CurrentAuthentication, auth: AuthServiceDependency) -> None:
+def revoke_token(token_id: Int64, authentication: CurrentAuthentication, auth: AuthServiceDependency) -> None:
     auth.revoke_token(authentication.user.id, token_id)
 
 

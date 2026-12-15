@@ -16,6 +16,7 @@ from photobook_db.api.v1.dependencies import (
     SearchServiceDependency,
 )
 from photobook_db.api.v1.media import media_path, revision_query
+from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import problem_responses
 from photobook_db.utils.time import as_utc
 
@@ -47,8 +48,8 @@ class AlbumName(BaseModel):
 
 
 class AlbumMove(BaseModel):
-    media_ids: list[int] = Field(min_length=1, max_length=1000, description="In the order they are to have")
-    before_media_id: int | None = Field(description="They go just before this one; null: at the end of the album")
+    media_ids: list[Int64] = Field(min_length=1, max_length=1000, description="In the order they are to have")
+    before_media_id: Int64 | None = Field(description="They go just before this one; null: at the end of the album")
 
 
 @router.get("", summary="Albums, most recently changed first", responses=problem_responses(401, 422))

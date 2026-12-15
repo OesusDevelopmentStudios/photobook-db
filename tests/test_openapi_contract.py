@@ -5,6 +5,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 from photobook_db.app import create_app
 from photobook_db.config import Config
@@ -47,6 +48,42 @@ def test_only_the_hidden_filters_are_deprecated(config: Config) -> None:
     ]
     preferences = schema["paths"]["/api/v1/preferences"]
     assert all("Removed in 0.4.0." in preferences[method]["description"] for method in ("get", "put"))
+
+
+def test_every_number_the_api_takes_has_limits(config: Config) -> None:
+    """Else one that SQLite cannot hold fails with a server error: photobook_db.utils.integers.Int64."""
+    schema = create_app(config).openapi()
+    operations = [
+        (f"{method.upper()} {path}", operation)
+        for path, path_item in schema["paths"].items()
+        for method, operation in path_item.items()
+    ]
+    inputs = [
+        (f"{name}?{parameter['name']}", parameter["schema"])
+        for name, operation in operations
+        for parameter in operation.get("parameters", [])
+    ] + [
+        (name, content["schema"])
+        for name, operation in operations
+        for content in operation.get("requestBody", {}).get("content", {}).values()
+    ]
+    integers = [(name, number) for name, part in inputs for number in _integers_in(part, schema)]
+
+    assert len(integers) > 15
+    assert [name for name, number in integers if not number.keys() & {"format", "maximum", "enum"}] == []
+
+
+def _integers_in(part: object, schema: dict[str, Any]) -> list[dict[str, Any]]:
+    if isinstance(part, list):
+        return [number for item in part for number in _integers_in(item, schema)]
+
+    if not isinstance(part, dict):
+        return []
+
+    if "$ref" in part:
+        return _integers_in(schema["components"]["schemas"][part["$ref"].split("/")[-1]], schema)
+
+    return [part] if part.get("type") == "integer" else _integers_in(list(part.values()), schema)
 
 
 def test_api_matches_committed_schema(config: Config) -> None:

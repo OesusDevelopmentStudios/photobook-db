@@ -8,12 +8,13 @@ from fastapi.responses import RedirectResponse
 
 from photobook_db.admin_web._session import AdminForm
 from photobook_db.services.importer import ImportFailures
+from photobook_db.utils.integers import Int64
 
 router = APIRouter(prefix="/warnings")
 
 
 @router.post("/{failure_id}/dismiss")
-def dismiss(request: Request, _session: AdminForm, failure_id: int) -> RedirectResponse:
+def dismiss(request: Request, _session: AdminForm, failure_id: Int64) -> RedirectResponse:
     _import_failures(request).dismiss(failure_id)
     return RedirectResponse("/admin", status_code=303)
 

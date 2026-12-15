@@ -6,7 +6,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from .conftest import post
+from .conftest import admin_path, admin_routes, post
 
 
 def test_a_form_value_fastapi_refuses_shows_the_error_page(admin_browser: TestClient) -> None:
@@ -37,6 +37,23 @@ def test_logged_out_it_leads_to_the_login_page(admin_browser: TestClient) -> Non
 @pytest.mark.parametrize("path", ["/admin/static/no-such.css", "/api"])
 def test_a_missing_file_or_an_api_address_stays_not_found(client: TestClient, path: str) -> None:
     assert client.get(path, follow_redirects=False).status_code == 404
+
+
+# E.g. a job's number: SQLite's integers have 64 bits. As for a word instead of a number
+def test_a_number_the_database_cannot_hold_is_refused(admin_browser: TestClient) -> None:
+    paths = {
+        (method, admin_path(route, 1, **{parameter.name: 2**63}))  # one at a time, the others fine
+        for route in admin_routes()
+        for parameter in route.dependant.path_params
+        if parameter.field_info.annotation is int
+        for method in route.methods
+    }
+    pages = {path: admin_browser.get(path, follow_redirects=False).status_code for method, path in paths
+             if method == "GET"}
+    forms = {path: post(admin_browser, path).status_code for method, path in paths if method == "POST"}
+
+    assert pages and pages == dict.fromkeys(pages, 303)
+    assert forms and forms == dict.fromkeys(forms, 422)
 
 
 def test_a_wrong_query_parameter_shows_the_error_page(admin_browser: TestClient) -> None:

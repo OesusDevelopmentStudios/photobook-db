@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from photobook_db.admin_web._session import AdminForm, AdminPage, PageError
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.jobs import JobInfo, JobStatus
+from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/jobs")
@@ -25,7 +26,7 @@ def remove_finished_jobs(request: Request, _session: AdminForm) -> RedirectRespo
 
 
 @router.get("/{job_id}", response_class=HTMLResponse)
-def job_page(request: Request, session: AdminPage, job_id: int) -> HTMLResponse:
+def job_page(request: Request, session: AdminPage, job_id: Int64) -> HTMLResponse:
     try:
         job: JobInfo = request.app.state.jobs.get_job(job_id)
     except Problem:

@@ -248,6 +248,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "format": "int64",
               "title": "Token Id"
             }
           }
@@ -344,7 +345,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "format": "int64"
                 },
                 {
                   "type": "null"
@@ -745,6 +747,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "format": "int64",
               "title": "Media Id"
             }
           }
@@ -822,6 +825,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "format": "int64",
               "title": "Media Id"
             }
           }
@@ -890,6 +894,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "format": "int64",
               "title": "Media Id"
             }
           }
@@ -957,6 +962,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "format": "int64",
               "title": "Media Id"
             }
           },
@@ -967,7 +973,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "format": "int64"
                 },
                 {
                   "type": "null"
@@ -985,7 +992,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "format": "int64"
                 },
                 {
                   "type": "null"
@@ -1003,7 +1011,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "format": "int64"
                 },
                 {
                   "type": "null"
@@ -1097,6 +1106,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "format": "int64",
               "title": "Media Id"
             }
           },
@@ -1121,7 +1131,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "format": "int64"
                 },
                 {
                   "type": "null"
@@ -1195,6 +1206,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "format": "int64",
               "title": "Media Id"
             }
           }
@@ -1272,6 +1284,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "format": "int64",
               "title": "Media Id"
             }
           }
@@ -1348,6 +1361,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "format": "int64",
               "title": "Media Id"
             }
           }
@@ -2011,7 +2025,8 @@
         "properties": {
           "media_ids": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "format": "int64"
             },
             "type": "array",
             "maxItems": 1000,
@@ -2022,7 +2037,8 @@
           "before_media_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "format": "int64"
               },
               {
                 "type": "null"
@@ -2076,7 +2092,8 @@
         "properties": {
           "media_ids": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "format": "int64"
             },
             "type": "array",
             "maxItems": 1000,
@@ -2094,7 +2111,8 @@
         "properties": {
           "media_ids": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "format": "int64"
             },
             "type": "array",
             "maxItems": 1000,

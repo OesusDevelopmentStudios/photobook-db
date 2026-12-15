@@ -1,25 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import importlib
-import pkgutil
-import re
 from datetime import timedelta
 from urllib.parse import quote
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import update
 
-from photobook_db import admin_web
 from photobook_db.db.models import ApiToken, User
 from photobook_db.services.auth import Role
 from photobook_db.utils.time import utc_now
 
 from ..helpers import PASSWORD
-from .conftest import csrf_token_in
+from .conftest import admin_path, admin_routes, csrf_token_in
 
 
 def log_in(client: TestClient, username: str, password: str = PASSWORD, next: str | None = None) -> Response:
@@ -133,23 +128,12 @@ def test_logout_ends_the_session(admin_browser: TestClient) -> None:
     assert admin_browser.get("/admin", follow_redirects=False).status_code == 303
 
 
-def admin_form_paths() -> list[str]:
-    """Every form the admin pages take, from each module's router: a new page is in it without being listed here."""
-    paths = []
-    for module_info in pkgutil.iter_modules(admin_web.__path__):
-        router = getattr(importlib.import_module(f"{admin_web.__name__}.{module_info.name}"), "router", None)
-        for route in router.routes if router is not None else []:
-            if isinstance(route, APIRoute) and "POST" in route.methods:
-                paths.append("/admin" + re.sub(r"\{[^}]+\}", "1", route.path))  # any id: the token comes first
-
-    return paths
-
-
 # Only logging in and setting the server up come before a session, so before its token.
 @pytest.mark.parametrize("csrf_token", [None, "0" * 64], ids=["missing", "wrong"])
 def test_every_form_needs_the_sessions_csrf_token(admin_browser: TestClient, csrf_token: str | None) -> None:
     data = {} if csrf_token is None else {"csrf_token": csrf_token}
-    paths = [path for path in admin_form_paths() if path not in ("/admin/login", "/admin/setup")]
+    forms = [route for route in admin_routes() if "POST" in route.methods and route.path not in ("/login", "/setup")]
+    paths = [admin_path(route, 1) for route in forms]  # any id: the token comes first
 
     answers = {path: admin_browser.post(path, data=data, follow_redirects=False) for path in paths}
 

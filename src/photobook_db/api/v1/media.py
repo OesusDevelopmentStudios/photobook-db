@@ -33,6 +33,7 @@ from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
 from photobook_db.services.search import DEFAULT_LIMIT, MAX_LIMIT, MediaKind, Order, SearchRequest, Sort
 from photobook_db.services.storage import StorageService
+from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem, problem_responses, validation_error, validation_errors
 from photobook_db.utils.time import as_utc
 
@@ -56,7 +57,7 @@ AlbumName = Annotated[
     str | None, Query(max_length=200, description="Only this album's media: the name of an album: tag, e.g. trip")
 ]
 Revision = Annotated[
-    int | None, Query(description="Its `revision`, as the media object's links give it: caches fetch a changed file")
+    Int64 | None, Query(description="Its `revision`, as the media object's links give it: caches fetch a changed file")
 ]
 MediaKindFilter = Annotated[MediaKind | None, Query(description="Only images or only videos; left out: both")]
 
@@ -140,13 +141,13 @@ class TagCountList(BaseModel):
 
 
 class BulkTagChanges(BaseModel):
-    media_ids: list[int] = Field(min_length=1, max_length=1000)
+    media_ids: list[Int64] = Field(min_length=1, max_length=1000)
     add_tags: list[str] = Field(default=[], max_length=200, examples=[["author:sample_artist"]])
     remove_tags: list[str] = Field(default=[], max_length=200, examples=[["general:summer"]])
 
 
 class BulkDeletion(BaseModel):
-    media_ids: list[int] = Field(min_length=1, max_length=1000)
+    media_ids: list[Int64] = Field(min_length=1, max_length=1000)
 
 
 class DeletedCount(BaseModel):
@@ -199,7 +200,7 @@ def search_media(
     q: SearchText = "",
     sort: Annotated[Sort, Query(description="album: the order media were added to `album`; needs it")] = Sort.TAKEN_AT,
     order: Annotated[Order, Query(description="Ignored for sort=random and sort=album")] = Order.DESC,
-    seed: Annotated[int | None, Query(description="Required for sort=random: same seed, same order")] = None,
+    seed: Annotated[Int64 | None, Query(description="Required for sort=random: same seed, same order")] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: Annotated[str | None, Query(max_length=500, description="next_cursor of the previous page")] = None,
     include_hidden: IncludeHidden = False,
@@ -313,14 +314,14 @@ def delete_many(
     responses=problem_responses(401, 404, 422),
 )
 def rotate_media(
-    media_id: int, rotation: Rotation, restrictions: CurrentRestrictions, rotations: RotationServiceDependency
+    media_id: Int64, rotation: Rotation, restrictions: CurrentRestrictions, rotations: RotationServiceDependency
 ) -> MediaObject:
     record = rotations.rotate(media_id, rotation.degrees, restrictions)
     return _media_object(record)
 
 
 @router.get("/{media_id}", summary="One photo or video", responses=problem_responses(401, 404, 422))
-def get_media(media_id: int, restrictions: CurrentRestrictions, media_service: MediaServiceDependency) -> MediaObject:
+def get_media(media_id: Int64, restrictions: CurrentRestrictions, media_service: MediaServiceDependency) -> MediaObject:
     return _media_object(media_service.get_visible_media(media_id, restrictions))
 
 
@@ -332,7 +333,10 @@ def get_media(media_id: int, restrictions: CurrentRestrictions, media_service: M
     responses=problem_responses(401, 404, 422),
 )
 def get_tag_counts(
-    media_id: int, restrictions: CurrentRestrictions, media_service: MediaServiceDependency, tags: TagsServiceDependency
+    media_id: Int64,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+    tags: TagsServiceDependency,
 ) -> TagCountList:
     media = media_service.get_visible_media(media_id, restrictions)
     counts = tags.media_counts(list(media.tags))
@@ -350,7 +354,7 @@ def get_tag_counts(
     },
 )
 def get_media_file(
-    media_id: int,
+    media_id: Int64,
     request: Request,
     restrictions: FileRestrictions,
     media_service: MediaServiceDependency,
@@ -382,7 +386,7 @@ def get_media_file(
     },
 )
 def get_media_thumbnail(
-    media_id: int,
+    media_id: Int64,
     request: Request,
     restrictions: CurrentRestrictions,
     media_service: MediaServiceDependency,
@@ -411,7 +415,7 @@ def get_media_thumbnail(
     responses=problem_responses(401, 404, 503),
 )
 def get_storyboard(
-    media_id: int,
+    media_id: Int64,
     restrictions: CurrentRestrictions,
     media_service: MediaServiceDependency,
     storage: StorageServiceDependency,
@@ -433,7 +437,7 @@ def get_storyboard(
     },
 )
 def get_storyboard_sprite(
-    media_id: int,
+    media_id: Int64,
     request: Request,
     restrictions: CurrentRestrictions,
     media_service: MediaServiceDependency,
@@ -456,7 +460,7 @@ def get_storyboard_sprite(
     responses=problem_responses(401, 404),
 )
 def create_stream_url(
-    media_id: int,
+    media_id: Int64,
     authentication: CurrentAuthentication,
     restrictions: CurrentRestrictions,
     media_service: MediaServiceDependency,

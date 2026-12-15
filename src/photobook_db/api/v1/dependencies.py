@@ -19,6 +19,7 @@ from photobook_db.services.search import SearchService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
+from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
 
 # auto_error=False: a missing token is answered with our own 401 problem, not FastAPI's error.
@@ -112,13 +113,13 @@ def current_restrictions(
 
 
 def file_restrictions(
-    media_id: int,
+    media_id: Int64,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_token)],
     auth: Annotated[AuthService, Depends(auth_service)],
     access: Annotated[AccessService, Depends(access_service)],
     streams: Annotated[StreamService, Depends(stream_service)],
-    t: Annotated[int | None, Query(description="With exp and sig: a URL from POST /media/{id}/stream")] = None,
-    exp: Annotated[int | None, Query(description="When the stream URL expires, in Unix time")] = None,
+    t: Annotated[Int64 | None, Query(description="With exp and sig: a URL from POST /media/{id}/stream")] = None,
+    exp: Annotated[Int64 | None, Query(description="When the stream URL expires, in Unix time")] = None,
     sig: Annotated[str | None, Query(max_length=100, description="The stream URL's signature")] = None,
 ) -> Restrictions:
     """A player that cannot send the token uses a signed stream URL for that one file instead."""
