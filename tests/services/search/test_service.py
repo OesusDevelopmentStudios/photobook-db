@@ -133,6 +133,14 @@ def test_pages_together_hold_every_item_once(
     assert sorted(one_page) == sorted(media_ids)
 
 
+# In an album the database sorts them itself, where the index of the dates has equal ones in order already.
+def test_items_of_the_same_moment_go_by_their_id(search: UnrestrictedSearch, database: Database) -> None:
+    burst = [add_media(database, number, FIRST_DAY, ["album:trip"]) for number in range(5)]
+
+    assert all_pages(search, SearchRequest(album="trip", limit=2)) == burst[::-1]
+    assert all_pages(search, SearchRequest(album="trip", limit=2, order=Order.ASC)) == burst
+
+
 def test_last_page_has_no_cursor(search: UnrestrictedSearch, media_ids: list[int]) -> None:
     assert search.search(SearchRequest(limit=7)).next_cursor is None
     assert search.search(SearchRequest(limit=6)).next_cursor is not None
