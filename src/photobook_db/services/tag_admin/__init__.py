@@ -186,8 +186,7 @@ class TagAdmin:
             raise _invalid_implication(f"{implied} would imply {tag} again: a tag cannot imply itself.")
 
         with_new = implications | {tag: [*implications.get(tag, []), implied]}
-        single_value = {namespace.name for namespace in self._tags.list_namespaces() if namespace.single_value}
-        conflict = conflicting_values(implied_tags([tag], with_new), single_value)
+        conflict = conflicting_values(implied_tags([tag], with_new), self._tags.single_value_namespace_names())
         if conflict is not None:
             namespace, values = conflict
             raise _invalid_implication(f"{tag} would imply two values of {namespace}: {_listed(values)}.")

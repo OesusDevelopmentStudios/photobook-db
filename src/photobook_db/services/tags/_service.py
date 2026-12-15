@@ -4,7 +4,7 @@
 import base64
 import binascii
 import json
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 
 from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_
@@ -76,12 +76,12 @@ class TagsService:
     def resolve_tags(self, texts: list[str], new_values_allowed: bool = False) -> list[TagName]:
         """In a single-value namespace a later tag replaces an earlier one. Fixed-value tags must exist unless
         `new_values_allowed`, so a typo cannot slip past a restriction such as rating:private."""
-        tags = [self.parse_tag(text) for text in texts]
+        tags = self.parse_tags(texts)
         self.check_user_editable(tags)
         if not new_values_allowed:
             self._check_fixed_values(tags, texts)
 
-        single_value = {namespace.name for namespace in self.list_namespaces() if namespace.single_value}
+        single_value = self.single_value_namespace_names()
         kept: list[TagName] = []
         seen_single_value: set[str] = set()
         for tag in reversed(list(dict.fromkeys(tags))):
@@ -130,14 +130,14 @@ class TagsService:
     def parse_tag(self, text: str) -> TagName:
         """"Author:Sample Artist" → author:sample_artist; "hero@Sample Studio" → general:hero@sample_studio.
         Raises 422 invalid_tag, also for an owner in a namespace whose tags have none."""
-        namespace, rest = split_tag(text, self.namespace_names())
-        name, owner = split_owner(rest)
-        owner = None if owner is None else normalized_owner_name(owner, text)
-        tag = TagName(namespace, normalized_tag_name(name), owner)
-        if tag.owner is not None and namespace not in self.namespaces_with_owners():
-            raise Problem(422, "invalid_tag", "Invalid tag", f"Tags in {namespace} cannot have an owner.", tag=text)
-
+        [tag] = self.parse_tags([text])
         return tag
+
+    def parse_tags(self, texts: Iterable[str]) -> list[TagName]:
+        """Each as parse_tag() does, with the namespaces read once for all."""
+        namespace_names = self.namespace_names()
+        with_owners = self.namespaces_with_owners()
+        return [_parsed_tag(text, namespace_names, with_owners) for text in texts]
 
     def namespaces_with_owners(self) -> set[str]:
         query = select(Namespace.name).where(Namespace.fixed_values.is_(False), Namespace.name.not_in(_WITHOUT_OWNERS))
@@ -353,6 +353,10 @@ class TagsService:
         with self._database.session() as session:
             return set(session.scalars(select(Namespace.name)))
 
+    def single_value_namespace_names(self) -> set[str]:
+        with self._database.session() as session:
+            return set(session.scalars(select(Namespace.name).where(Namespace.single_value.is_(True))))
+
     def read_only_namespace_names(self) -> set[str]:
         with self._database.session() as session:
             return set(session.scalars(select(Namespace.name).where(Namespace.user_editable.is_(False))))
@@ -425,6 +429,17 @@ class TagsService:
             return "The library's path template uses this namespace."
 
         return None
+
+
+def _parsed_tag(text: str, namespace_names: set[str], with_owners: set[str]) -> TagName:
+    namespace, rest = split_tag(text, namespace_names)
+    name, owner = split_owner(rest)
+    owner = None if owner is None else normalized_owner_name(owner, text)
+    tag = TagName(namespace, normalized_tag_name(name), owner)
+    if tag.owner is not None and namespace not in with_owners:
+        raise Problem(422, "invalid_tag", "Invalid tag", f"Tags in {namespace} cannot have an owner.", tag=text)
+
+    return tag
 
 
 def _namespace_info(

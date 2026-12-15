@@ -19,7 +19,7 @@ from photobook_db.services.media import MediaRecord
 from photobook_db.services.tags import TagName
 from photobook_db.utils.time import utc_now
 
-from ...helpers import raised_problem, user_tags
+from ...helpers import raised_problem, recorded_queries, user_tags
 from ..library_services import LibraryServices
 
 NO_RESTRICTIONS = Restrictions([])
@@ -84,6 +84,19 @@ def test_adds_and_removes_tags(library: Library) -> None:
 
     assert tag_texts(changed) == ["author:sample_artist", "category:photo", "general:summer", "general:sunset_sky"]
     assert changed.updated_at >= image.updated_at
+
+
+def test_removing_many_tags_reads_the_namespaces_once(library: Library) -> None:
+    image = library.add_media("red", ("summer",))
+
+    with recorded_queries() as for_one:
+        library.change_tags(image.id, add_tags=[], remove_tags=["character:hero@sample_studio"])
+    with recorded_queries() as for_many:
+        library.change_tags(
+            image.id, add_tags=[], remove_tags=[f"character:hero_{number}@sample_studio" for number in range(50)]
+        )
+
+    assert for_one and len(for_many) == len(for_one)
 
 
 @pytest.mark.parametrize("change", [{"add_tags": ["meta:video"]}, {"remove_tags": ["meta:jpeg"]}])

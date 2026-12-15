@@ -182,7 +182,7 @@ class MediaService:
         restricted from count as unknown. Raises 404 not_found without saying which id, 422 invalid_tag (also if a media
         item would become restricted), or 422 tag_read_only for a tag only the server sets."""
         additions = self._tags.resolve_tags(add_tags)
-        removals = {self._tags.parse_tag(text) for text in remove_tags}
+        removals = set(self._tags.parse_tags(remove_tags))
         self._tags.check_user_editable(removals)
         unique_ids = list(dict.fromkeys(media_ids))
         with self._database.session() as session:
@@ -558,7 +558,7 @@ class MediaService:
         check: TagChangeCheck,
     ) -> list[int]:
         """Does not commit. Returns the ids of the media whose tags changed."""
-        single_value = self._single_value_namespaces()
+        single_value = self._tags.single_value_namespace_names()
         implications = stored_implications(session)
         current_tags = _tags_of(session, media_ids)
         changes: list[_TagChange] = []
@@ -578,7 +578,8 @@ class MediaService:
         """The tags an item given these ends up with: also what they imply, and their owners. Raises what `check`
         raises (a user's restrictions), then 422 implication_conflict for two implied values of a single-value
         namespace: in this order, so that a user never learns of a tag the restrictions hide."""
-        return _completed(tags, self._tags.implications(), self._single_value_namespaces(), check or _no_check)
+        single_value = self._tags.single_value_namespace_names()
+        return _completed(tags, self._tags.implications(), single_value, check or _no_check)
 
     def reapply_implications(self, tag: TagName) -> list[int]:
         """Every item with the tag gets what its tags imply now, in one transaction; files are not moved: returns
@@ -625,11 +626,8 @@ class MediaService:
     ) -> MergedImplications:
         items = list(_tags_of(session, media_ids).values())
         return merged_implications(
-            stored_implications(session), old_tag, new_tag, self._single_value_namespaces(), items
+            stored_implications(session), old_tag, new_tag, self._tags.single_value_namespace_names(), items
         )
-
-    def _single_value_namespaces(self) -> set[str]:
-        return {namespace.name for namespace in self._tags.list_namespaces() if namespace.single_value}
 
     def _move_files_to_layout(self, media_ids: list[int]) -> None:
         """A failed move is logged; the file stays where the database says, and the tag change stays."""

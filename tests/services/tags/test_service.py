@@ -7,7 +7,7 @@ from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag
 from photobook_db.services.tags import MergedImplications, TagName, TagsService, implied_tags, merged_implications
 
-from ...helpers import raised_problem
+from ...helpers import raised_problem, recorded_queries
 
 PATH_TEMPLATE_NAMESPACES = frozenset({"category", "author"})
 
@@ -177,6 +177,15 @@ def test_resolve_keeps_every_tag_of_a_multi_value_namespace(tags: TagsService) -
     resolved = tags.resolve_tags(["author:first_artist", "author:second_artist"])
 
     assert [str(tag) for tag in resolved] == ["author:first_artist", "author:second_artist"]
+
+
+def test_resolving_many_tags_reads_the_namespaces_once(tags: TagsService) -> None:
+    with recorded_queries() as for_one:
+        tags.resolve_tags(["character:hero@sample_studio"])
+    with recorded_queries() as for_many:
+        tags.resolve_tags([f"character:hero_{number}@sample_studio" for number in range(50)])
+
+    assert for_one and len(for_many) == len(for_one)
 
 
 def test_ratings_are_public_and_private_by_default(tags: TagsService) -> None:

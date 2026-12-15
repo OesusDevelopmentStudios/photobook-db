@@ -6,14 +6,15 @@
 import io
 import json
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from typing import Protocol
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from PIL import Image
-from sqlalchemy import update
+from sqlalchemy import Engine, event, update
 
 from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.access import AccessService
@@ -38,6 +39,21 @@ def raised_problem(action: Callable[[], object]) -> Problem:
     with pytest.raises(Problem) as raised:
         action()
     return raised.value
+
+
+@contextmanager
+def recorded_queries() -> Iterator[list[str]]:
+    """The SQL statements sent to any database meanwhile."""
+    statements: list[str] = []
+
+    def record(_connection: object, _cursor: object, statement: str, *_arguments: object) -> None:
+        statements.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, "before_cursor_execute", record)
 
 
 class UserServices(Protocol):
