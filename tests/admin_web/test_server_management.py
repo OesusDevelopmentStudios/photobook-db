@@ -19,7 +19,7 @@ from photobook_db.admin_web.settings import SECTIONS, _rough_duration
 from photobook_db.services.server_management import ServerManagement
 
 from ..helpers import PASSWORD
-from .conftest import csrf_token_in
+from .conftest import post
 from .test_settings import search_index
 from .test_updates import github_says
 
@@ -68,8 +68,7 @@ def helper_says(shared: Path, **changes: Any) -> None:
 
 
 def send(browser: TestClient, form: str, url: str = "http://testserver", **fields: str) -> Response:
-    data = {"csrf_token": csrf_token_in(browser.get(SERVER).text)} | fields
-    return browser.post(f"{url}/admin/settings/server/{form}", data=data, follow_redirects=False)
+    return post(browser, f"{url}/admin/settings/server/{form}", **fields)
 
 
 def request_lines(shared: Path) -> list[str]:
@@ -174,7 +173,7 @@ def test_a_port_change_through_a_proxy_has_no_new_address_to_offer(admin_browser
 def test_moves_a_folder(admin_browser: TestClient, shared: Path, form: str, kind: str, noun: str, back_in: str) -> None:
     helper_says(shared)
 
-    response = send(admin_browser, form, folder="/home/kid/Photos", password=PASSWORD)
+    response = send(admin_browser, form, folder=" /home/kid/Photos ", password=PASSWORD)
 
     assert response.status_code == 200
     assert request_lines(shared) == [f"kind={kind}", "value=/home/kid/Photos"]
@@ -183,6 +182,7 @@ def test_moves_a_folder(admin_browser: TestClient, shared: Path, form: str, kind
         f"The server should come back online in around {back_in}. "
         "Please do not restart the host machine during this time."
     ) in text_of(response.text)
+    assert "<code>/home/kid/Photos</code>" in response.text  # without the spaces typed around it
 
 
 @pytest.mark.parametrize(
@@ -285,8 +285,7 @@ def test_the_library_section_leads_to_server_management(admin_browser: TestClien
 # Settings → Updates: the Update button
 
 def update(browser: TestClient, **fields: str) -> Response:
-    data = {"csrf_token": csrf_token_in(browser.get(UPDATES).text)} | fields
-    return browser.post("/admin/settings/updates/update", data=data, follow_redirects=False)
+    return post(browser, "/admin/settings/updates/update", **fields)
 
 
 def test_no_update_without_a_newer_release(admin_browser: TestClient, shared: Path) -> None:

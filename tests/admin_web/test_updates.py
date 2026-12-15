@@ -11,7 +11,7 @@ from httpx2 import Response
 
 from photobook_db.services.updates import FetchFailed, Release, UpdateCheck
 
-from .conftest import csrf_token_in
+from .conftest import post
 
 UPDATES = "/admin/settings?section=updates"
 
@@ -32,8 +32,7 @@ def github_says(browser: TestClient, tag: str | None, current: str = "0.3.1") ->
 
 
 def save(browser: TestClient, **fields: str) -> Response:
-    form = {"csrf_token": csrf_token_in(browser.get(UPDATES).text)} | fields
-    return browser.post("/admin/settings/updates", data=form, follow_redirects=False)
+    return post(browser, "/admin/settings/updates", **fields)
 
 
 def notice(page: str) -> str | None:

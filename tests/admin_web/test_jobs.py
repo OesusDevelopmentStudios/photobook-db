@@ -6,7 +6,6 @@
 import re
 
 from fastapi.testclient import TestClient
-from httpx2 import Response
 from sqlalchemy import update
 
 from photobook_db.db.models import Job
@@ -14,7 +13,7 @@ from photobook_db.services.jobs import JobInfo, JobKind, JobStatus
 from photobook_db.services.server_settings import SettingsChanges
 
 from ..helpers import wait_for_job
-from .conftest import csrf_token_in
+from .conftest import post
 
 REFRESH = '<meta http-equiv="refresh" content="2">'
 
@@ -102,16 +101,11 @@ def test_relayout_job_is_linked_from_the_settings(admin_browser: TestClient) -> 
     assert "<dt>Moved</dt><dd>0</dd>" in page
 
 
-def start_removal(browser: TestClient) -> Response:
-    form = {"csrf_token": csrf_token_in(browser.get("/admin").text)}
-    return browser.post("/admin/jobs/remove-finished", data=form, follow_redirects=False)
-
-
 def test_removes_the_finished_jobs(admin_browser: TestClient) -> None:
     finished_job(admin_browser)
     assert "24 hours after they finish." in admin_browser.get("/admin").text
 
-    response = start_removal(admin_browser)
+    response = post(admin_browser, "/admin/jobs/remove-finished")
 
     assert (response.status_code, response.headers["location"]) == (303, "/admin?removed=1")
     page = admin_browser.get(response.headers["location"]).text

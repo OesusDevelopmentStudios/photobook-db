@@ -19,12 +19,6 @@ from photobook_db.services.tags import TagsService
 from ..helpers import PASSWORD
 
 
-def csrf_token_in(html: str) -> str:
-    match = re.search(r'name="csrf_token" value="([0-9a-f]+)"', html)
-    assert match is not None, "the page has no form with a CSRF token"
-    return match.group(1)
-
-
 @pytest.fixture
 def admin_browser(client: TestClient) -> TestClient:
     client.app.state.auth.create_user("admin_user", PASSWORD, Role.ADMIN)
@@ -52,6 +46,7 @@ def admin_path(route: APIRoute, value: object, **values: object) -> str:
 
 
 def post(browser: TestClient, path: str, **fields: str) -> Response:
-    """Sends a form with the CSRF token of the logged-in session."""
-    form = {"csrf_token": csrf_token_in(browser.get("/admin/namespaces").text)} | fields
-    return browser.post(path, data=form, follow_redirects=False)
+    """Sends a form with the CSRF token of the logged-in session, which is the same on every page."""
+    token = re.search(r'name="csrf_token" value="([0-9a-f]+)"', browser.get("/admin/namespaces").text)
+    assert token is not None, "the page has no form with a CSRF token"
+    return browser.post(path, data={"csrf_token": token[1]} | fields, follow_redirects=False)

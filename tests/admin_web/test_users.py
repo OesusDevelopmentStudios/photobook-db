@@ -3,12 +3,11 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx2 import Response
 
 from photobook_db.services.auth import AuthService, Role, UserInfo
 
 from ..helpers import PASSWORD, restrict
-from .conftest import csrf_token_in
+from .conftest import post
 
 NEW_PASSWORD = "a brand new password"
 BACK_BUTTON = '<a class="button back" href="/admin/users" aria-label="Back to all users">'
@@ -22,11 +21,6 @@ def admin_user(auth: AuthService) -> UserInfo:
 @pytest.fixture
 def restricted_user(auth: AuthService) -> UserInfo:
     return auth.create_user("restricted_user", PASSWORD)
-
-
-def post(browser: TestClient, path: str, **fields: str) -> Response:
-    form = {"csrf_token": csrf_token_in(browser.get("/admin/users").text)} | fields
-    return browser.post(path, data=form, follow_redirects=False)
 
 
 def restricted_terms(browser: TestClient, user: UserInfo) -> list[str]:

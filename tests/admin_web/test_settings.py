@@ -9,15 +9,13 @@ from httpx2 import Response
 
 from photobook_db.services.server_settings import ServerSettings, SettingsChanges
 
-from .conftest import csrf_token_in
+from .conftest import post
 
 MIB = 1024 * 1024
 
 
 def save(browser: TestClient, section: str, **fields: str) -> Response:
-    """Sends a section's form with the given fields."""
-    form = {"csrf_token": csrf_token_in(browser.get(f"/admin/settings?section={section}").text)} | fields
-    return browser.post(f"/admin/settings/{section}", data=form, follow_redirects=False)
+    return post(browser, f"/admin/settings/{section}", **fields)
 
 
 def save_limits(browser: TestClient, image_mib: str = "200", video_mib: str = "4096") -> Response:
@@ -148,11 +146,6 @@ def test_a_refused_limit_stays_in_the_form(admin_browser: TestClient, kind: str,
     assert (current.max_image_upload_bytes, current.max_video_upload_bytes) == (200 * MIB, 4096 * MIB)
 
 
-def choose_accent(browser: TestClient, **fields: str) -> Response:
-    form = {"csrf_token": csrf_token_in(browser.get("/admin/settings").text)} | fields
-    return browser.post("/admin/settings/accent", data=form, follow_redirects=False)
-
-
 def pressed_swatches(page: str) -> list[str]:
     return re.findall(r'class="swatch" name="accent_color" value="(#[0-9a-f]{6})"[^>]*aria-pressed="true"', page)
 
@@ -165,7 +158,7 @@ def test_pages_use_the_plasma_blue_at_first(admin_browser: TestClient) -> None:
 
 
 def test_a_swatch_changes_the_accent_colour(admin_browser: TestClient) -> None:
-    response = choose_accent(admin_browser, accent_color="#e93a9a")
+    response = save(admin_browser, "accent", accent_color="#e93a9a")
 
     assert response.headers["location"] == "/admin/settings?section=general&saved=true"
     assert server_settings(admin_browser).web_accent_color() == "#e93a9a"
@@ -173,7 +166,7 @@ def test_a_swatch_changes_the_accent_colour(admin_browser: TestClient) -> None:
 
 
 def test_a_custom_accent_colour_is_shown_as_such(admin_browser: TestClient) -> None:
-    choose_accent(admin_browser, accent_color="custom", custom_color="#123456")
+    save(admin_browser, "accent", accent_color="custom", custom_color="#123456")
 
     page = admin_browser.get("/admin/settings").text
     assert server_settings(admin_browser).web_accent_color() == "#123456"
@@ -182,7 +175,7 @@ def test_a_custom_accent_colour_is_shown_as_such(admin_browser: TestClient) -> N
 
 
 def test_an_invalid_colour_is_refused(admin_browser: TestClient) -> None:
-    response = choose_accent(admin_browser, accent_color="custom", custom_color="blue")
+    response = save(admin_browser, "accent", accent_color="custom", custom_color="blue")
 
     assert response.status_code == 422
     assert "Web accent color: A colour as #rrggbb" in response.text

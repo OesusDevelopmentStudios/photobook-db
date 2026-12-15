@@ -14,7 +14,7 @@ from photobook_db.services.auth import Role
 from photobook_db.utils.time import utc_now
 
 from ..helpers import PASSWORD
-from .conftest import admin_path, admin_routes, csrf_token_in
+from .conftest import admin_path, admin_routes, post
 
 
 def log_in(client: TestClient, username: str, password: str = PASSWORD, next: str | None = None) -> Response:
@@ -119,9 +119,7 @@ def test_session_is_listed_with_the_devices(admin_browser: TestClient) -> None:
 
 
 def test_logout_ends_the_session(admin_browser: TestClient) -> None:
-    csrf_token = csrf_token_in(admin_browser.get("/admin").text)
-
-    response = admin_browser.post("/admin/logout", data={"csrf_token": csrf_token}, follow_redirects=False)
+    response = post(admin_browser, "/admin/logout")
 
     assert (response.status_code, response.headers["location"]) == (303, "/admin/login")
     assert admin_browser.app.state.auth.list_tokens(admin_browser.app.state.auth.list_users()[0].id) == []
