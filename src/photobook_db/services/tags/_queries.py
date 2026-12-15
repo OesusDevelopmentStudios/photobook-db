@@ -11,6 +11,8 @@ from photobook_db.services.tags._names import TagName
 
 COPYRIGHT_NAMESPACE = "copyright"  # its tags are the owners of other tags
 
+_LAST_CHARACTER = "\U0010ffff"  # sorts after every other character
+
 # A tag's owner, joined by with_owner()
 Owner = aliased(Tag, name="owner")
 
@@ -33,6 +35,11 @@ def tag_id_query(*conditions: ColumnElement[bool]) -> Select[tuple[int]]:
 def is_tag(tag: TagName) -> ColumnElement[bool]:
     """For a query joining Tag with its Namespace."""
     return and_(Namespace.name == tag.namespace, Tag.name == tag.name, owned_by(tag.owner))
+
+
+def name_starts_with(prefix: str) -> ColumnElement[bool]:
+    """A range, which uses the index. Not LIKE: '_' is in many tag names and would be a wildcard there."""
+    return and_(Tag.name >= prefix, Tag.name < prefix + _LAST_CHARACTER)
 
 
 def owned_by(owner: str | None) -> ColumnElement[bool]:

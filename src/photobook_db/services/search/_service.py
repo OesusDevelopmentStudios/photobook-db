@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import base64
-import binascii
-import json
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
@@ -19,6 +16,7 @@ from photobook_db.services.search._conditions import matching_condition
 from photobook_db.services.search._hidden_filters import FilteredQuery, apply_hidden_filters
 from photobook_db.services.search._parser import parse_query
 from photobook_db.services.tags import ALBUM_NAMESPACE, normalized_tag_name
+from photobook_db.utils.cursor import decode_cursor, encode_cursor
 from photobook_db.utils.problems import validation_error
 
 DEFAULT_LIMIT = 100
@@ -89,7 +87,7 @@ class SearchService:
         statement = _in_album(select(Media.id, *sort_keys), links)
         statement = statement.where(matching_condition(filtered.tree), visible_media, _of_kind(request.media_kind))
         if request.cursor is not None:
-            last_values, last_id = _decode_cursor(request.cursor, request.sort)
+            last_values, last_id = _page_end(request.cursor, request.sort)
             statement = statement.where(_after(sort_keys, last_values, last_id, descending))
 
         directed = [key.desc() if descending else key.asc() for key in [*sort_keys, Media.id]]
@@ -100,7 +98,7 @@ class SearchService:
 
         page_rows = rows[: request.limit]
         has_next_page = len(rows) > request.limit
-        next_cursor = _encode_cursor(list(page_rows[-1][1:]), page_rows[-1][0]) if has_next_page else None
+        next_cursor = _cursor_after(list(page_rows[-1][1:]), page_rows[-1][0]) if has_next_page else None
         return SearchPage([row[0] for row in page_rows], next_cursor, filtered.effective_query)
 
     def count(
@@ -209,17 +207,16 @@ def _after(keys: list[ColumnElement], last: list[object], last_id: int, descendi
     return or_(key > last_value, and_(key == last_value, Media.id > last_id))
 
 
-def _encode_cursor(sort_values: list[object], media_id: int) -> str:
-    """base64url JSON {"v": <last sort value>, "id": <last id>}, as the API documents it; for album order "v" is the
+def _cursor_after(sort_values: list[object], media_id: int) -> str:
+    """{"v": <last sort value>, "id": <last id>}, as the API documents it; for album order "v" is the
     position in the album."""
     values = [value.isoformat() if isinstance(value, datetime) else value for value in sort_values]
-    text = json.dumps({"v": values[0] if len(values) == 1 else values, "id": media_id}, separators=(",", ":"))
-    return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+    return encode_cursor({"v": values[0] if len(values) == 1 else values, "id": media_id})
 
 
-def _decode_cursor(cursor: str, sort: Sort) -> tuple[list[object], int]:
+def _page_end(cursor: str, sort: Sort) -> tuple[list[object], int]:
     try:
-        content = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        content = decode_cursor(cursor)
         media_id = content["id"]
         value = content["v"]
         if not isinstance(media_id, int):
@@ -232,5 +229,5 @@ def _decode_cursor(cursor: str, sort: Sort) -> tuple[list[object], int]:
             return [value], media_id
 
         return [datetime.fromisoformat(value)], media_id
-    except (binascii.Error, ValueError, TypeError, KeyError, UnicodeDecodeError):
+    except (ValueError, TypeError, KeyError):
         raise validation_error("query.cursor", "Use next_cursor of the previous page, with the same sort.") from None

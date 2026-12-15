@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-import base64
-import binascii
-import json
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 
@@ -25,6 +22,7 @@ from photobook_db.services.tags._queries import (
     COPYRIGHT_NAMESPACE,
     Owner,
     is_tag,
+    name_starts_with,
     owned_by,
     owner_id,
     owner_sort_key,
@@ -34,6 +32,7 @@ from photobook_db.services.tags._queries import (
     tag_id_query,
     with_owner,
 )
+from photobook_db.utils.cursor import decode_cursor, encode_cursor
 from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
 
@@ -64,9 +63,6 @@ META_NAMESPACE = "meta"
 ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
 # Besides these, namespaces with fixed values (ratings) have no owners
 _WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
-
-# Sorts after every other character, so names from `prefix` up to `prefix + this` start with `prefix`.
-_LAST_CHARACTER = "\U0010ffff"
 
 
 class TagsService:
@@ -248,10 +244,10 @@ class TagsService:
         """Tags for which `is_hidden` says so are left out (a restricted user's tags). `media_count` counts all media,
         also ones a restricted user cannot see, but not deleted ones. Media tagged meanwhile may skip or repeat a tag
         across pages. Raises 422 validation_error for a damaged cursor."""
-        after = None if cursor is None else _decode_cursor(cursor)
+        after = None if cursor is None else _page_end(cursor)
         found = self._most_used(prefix, namespace, limit + 1, is_hidden, after)
         items = found[:limit]
-        return TagPage(items, _encode_cursor(items[-1]) if len(found) > limit else None)
+        return TagPage(items, _cursor_after(items[-1]) if len(found) > limit else None)
 
     def create_tag(self, tag: TagName) -> None:
         """Also its owner, if new. Raises 409 already_exists."""
@@ -294,7 +290,7 @@ class TagsService:
             query = query.where(Namespace.name == namespaces.pop())
 
         if name_prefix:
-            query = query.where(Tag.name >= name_prefix, Tag.name < name_prefix + _LAST_CHARACTER)
+            query = query.where(name_starts_with(name_prefix))
 
         if after is not None:
             same_count_later = and_(
@@ -451,22 +447,21 @@ def _namespace_info(
     )
 
 
-def _encode_cursor(last: TagCount) -> str:
-    """base64url JSON {"count": <its media count>, "tag": "<namespace>:<name>"} of the page's last tag."""
-    text = json.dumps({"count": last.media_count, "tag": str(last.tag)}, separators=(",", ":"))
-    return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+def _cursor_after(last: TagCount) -> str:
+    """{"count": <its media count>, "tag": "<namespace>:<name>"} of the page's last tag."""
+    return encode_cursor({"count": last.media_count, "tag": str(last.tag)})
 
 
-def _decode_cursor(cursor: str) -> TagCount:
+def _page_end(cursor: str) -> TagCount:
     try:
-        content = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        content = decode_cursor(cursor)
         count, text = content["count"], content["tag"]
         namespace, separator, rest = text.partition(":")
         if not isinstance(count, int) or not separator:
             raise ValueError
 
         return TagCount(TagName(namespace, *split_owner(rest)), count)
-    except (binascii.Error, ValueError, TypeError, KeyError, AttributeError, UnicodeDecodeError):
+    except (ValueError, TypeError, KeyError, AttributeError):
         raise validation_error("query.cursor", "Use next_cursor of the previous page.") from None
 
 

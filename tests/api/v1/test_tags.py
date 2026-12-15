@@ -5,6 +5,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from photobook_db.utils.cursor import encode_cursor
 
 from ...helpers import change_tags, jpeg_bytes, upload, upload_jpeg, user_tags
 
@@ -58,8 +59,17 @@ def test_pages_through_a_namespace(client: TestClient, user_headers: dict[str, s
     ]
 
 
-def test_a_damaged_cursor_is_refused(client: TestClient, user_headers: dict[str, str]) -> None:
-    response = client.get("/api/v1/tags", params={"cursor": "not a cursor"}, headers=user_headers)
+@pytest.mark.parametrize(
+    "cursor",
+    [
+        "not a cursor",
+        encode_cursor({"count": 1, "tag": "beach"}),
+        encode_cursor({"count": 2**63, "tag": "general:beach"}),  # more than SQLite can compare with
+    ],
+    ids=["not base64", "no namespace", "a huge count"],
+)
+def test_a_damaged_cursor_is_refused(client: TestClient, user_headers: dict[str, str], cursor: str) -> None:
+    response = client.get("/api/v1/tags", params={"cursor": cursor}, headers=user_headers)
 
     assert (response.status_code, response.json()["errors"][0]["field"]) == (422, "query.cursor")
 

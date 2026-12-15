@@ -10,6 +10,7 @@ from photobook_db.db import Database
 from photobook_db.db._connection import shuffled_position
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
 from photobook_db.services.search import Order, SearchPage, SearchRequest, SearchService, Sort
+from photobook_db.utils.cursor import encode_cursor
 from photobook_db.utils.problems import Problem
 
 from ...helpers import NAMESPACES
@@ -171,7 +172,17 @@ def test_shuffled_position_depends_on_seed_and_item() -> None:
     assert 0 <= shuffled_position(1, 10) < 2**56
 
 
-@pytest.mark.parametrize("cursor", ["not base64!", "bm90IGpzb24", "eyJ2IjoxfQ", "eyJ2Ijoibm8gZGF0ZSIsImlkIjoxfQ"])
+@pytest.mark.parametrize(
+    "cursor",
+    [
+        "not base64!",
+        "bm90IGpzb24",
+        "eyJ2IjoxfQ",
+        "eyJ2Ijoibm8gZGF0ZSIsImlkIjoxfQ",
+        encode_cursor({"v": "2025-07-14T00:00:00", "id": 2**63}),  # more than SQLite can compare with
+    ],
+    ids=["not base64", "not JSON", "no id", "no date", "a huge id"],
+)
 def test_damaged_cursor_is_refused(search: UnrestrictedSearch, media_ids: list[int], cursor: str) -> None:
     assert invalid_field(lambda: search.search(SearchRequest(cursor=cursor))) == "query.cursor"
 
