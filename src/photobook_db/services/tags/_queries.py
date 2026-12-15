@@ -25,6 +25,11 @@ def owner_sort_key() -> ColumnElement[str]:
     return func.coalesce(Owner.name, "")
 
 
+def tag_id_query(*conditions: ColumnElement[bool]) -> Select[tuple[int]]:
+    """The ids of the tags that match, e.g. is_tag(tag); the conditions may also use their Namespace."""
+    return select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(*conditions)
+
+
 def is_tag(tag: TagName) -> ColumnElement[bool]:
     """For a query joining Tag with its Namespace."""
     return and_(Namespace.name == tag.namespace, Tag.name == tag.name, owned_by(tag.owner))

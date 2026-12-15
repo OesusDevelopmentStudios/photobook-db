@@ -17,6 +17,7 @@ from photobook_db.services.tags._queries import (
     owned_by,
     stored_implications,
     stored_tag_id,
+    tag_id_query,
     with_owner,
 )
 from photobook_db.services.tags._service import (
@@ -58,5 +59,6 @@ __all__ = [
     "split_tag",
     "stored_implications",
     "stored_tag_id",
+    "tag_id_query",
     "with_owner",
 ]

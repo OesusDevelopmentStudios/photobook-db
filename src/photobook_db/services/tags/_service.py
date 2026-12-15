@@ -31,6 +31,7 @@ from photobook_db.services.tags._queries import (
     owner_tag_id,
     stored_implications,
     stored_tag_id,
+    tag_id_query,
     with_owner,
 )
 from photobook_db.utils.problems import Problem, validation_error
@@ -145,9 +146,8 @@ class TagsService:
             return set(session.scalars(query))
 
     def tag_exists(self, tag: TagName) -> bool:
-        query = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(is_tag(tag))
         with self._database.session() as session:
-            return session.scalar(query) is not None
+            return session.scalar(tag_id_query(is_tag(tag))) is not None
 
     def implications(self) -> dict[TagName, list[TagName]]:
         """As stored_implications() says."""
@@ -163,10 +163,9 @@ class TagsService:
 
     def remove_implication(self, tag: TagName, implied: TagName) -> bool:
         """False if there was no such implication."""
-        tag_ids = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id)
         query = delete(TagImplication).where(
-            TagImplication.tag_id == tag_ids.where(is_tag(tag)).scalar_subquery(),
-            TagImplication.implied_tag_id == tag_ids.where(is_tag(implied)).scalar_subquery(),
+            TagImplication.tag_id == tag_id_query(is_tag(tag)).scalar_subquery(),
+            TagImplication.implied_tag_id == tag_id_query(is_tag(implied)).scalar_subquery(),
         )
         with self._database.session() as session:
             removed = session.execute(query).rowcount
@@ -201,11 +200,7 @@ class TagsService:
         another_owner = (
             Tag.owner_id.is_not(None) if tag.owner is None else Tag.owner_id.is_distinct_from(owner_id(tag.owner))
         )
-        query = (
-            select(Tag.id)
-            .join(Namespace, Tag.namespace_id == Namespace.id)
-            .where(Namespace.name == tag.namespace, Tag.name == tag.name, another_owner)
-        )
+        query = tag_id_query(Namespace.name == tag.namespace, Tag.name == tag.name, another_owner)
         with self._database.session() as session:
             return session.scalar(query.limit(1)) is not None
 
@@ -400,7 +395,7 @@ class TagsService:
                 raise Problem(409, "namespace_in_use", "Namespace is in use", reason)
 
     def namespace_usage(self, name: str) -> tuple[int, int]:
-        tag_ids = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(Namespace.name == name)
+        tag_ids = tag_id_query(Namespace.name == name)
         media_count = (
             select(func.count(media_tag.c.media_id.distinct()))
             .join(Media, Media.id == media_tag.c.media_id)

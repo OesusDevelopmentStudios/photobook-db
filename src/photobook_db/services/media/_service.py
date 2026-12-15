@@ -31,6 +31,7 @@ from photobook_db.services.tags import (
     normalized_tag_name,
     stored_implications,
     stored_tag_id,
+    tag_id_query,
     with_owner,
 )
 from photobook_db.utils.problems import Problem, validation_error
@@ -231,9 +232,7 @@ class MediaService:
         added; a media item that had both keeps the new one's. A renamed album keeps its order; a merged one's media
         follow the other album's, in their order. Raises 404 not_found."""
         with self._database.session() as session:
-            old_tag_id = session.scalar(
-                select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(is_tag(old_tag))
-            )
+            old_tag_id = session.scalar(tag_id_query(is_tag(old_tag)))
             if old_tag_id is None:
                 raise Problem(404, "not_found", "Tag not found")
 
@@ -396,9 +395,7 @@ class MediaService:
         links = media_tag.c
         with self._database.session() as session:
             album_tag = session.scalar(
-                select(Tag.id).join(Namespace, Namespace.id == Tag.namespace_id).where(
-                    Namespace.name == ALBUM_NAMESPACE, Tag.name == normalized_tag_name(album)
-                )
+                tag_id_query(Namespace.name == ALBUM_NAMESPACE, Tag.name == normalized_tag_name(album))
             )
             order = session.execute(
                 select(links.media_id, links.position)
@@ -585,8 +582,8 @@ class MediaService:
         """Every item with the tag gets what its tags imply now, in one transaction; files are not moved: returns
         the changed media ids, for a relayout. Raises 422 implication_conflict, and then nothing changes."""
         with self._database.session() as session:
-            found_id = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(is_tag(tag))
-            tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id == found_id.scalar_subquery())
+            tag_id = tag_id_query(is_tag(tag)).scalar_subquery()
+            tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id == tag_id)
             media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
             changed_ids = self._change_tags(session, media_rows, tagged_ids, [], set(), _no_check)
             session.commit()
@@ -615,9 +612,7 @@ class MediaService:
     def merge_plan(self, old_tag: TagName, new_tag: TagName) -> MergedImplications:
         """The implications replace_tag(old_tag, new_tag) would leave, and those it would drop; changes nothing."""
         with self._database.session() as session:
-            tag_ids = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(
-                or_(is_tag(old_tag), is_tag(new_tag))
-            )
+            tag_ids = tag_id_query(or_(is_tag(old_tag), is_tag(new_tag)))
             media_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_(tag_ids))
             return self._merge_plan(session, old_tag, new_tag, media_ids)
 
@@ -741,13 +736,7 @@ def _save_tag_changes(session: Session, changes: list[_TagChange]) -> None:
 def _new_links(session: Session, links: list[tuple[int, int]]) -> list[dict[str, object]]:
     """Rows for media_tag from (media id, tag id): in an album, each new one goes to the end, in the given order."""
     tag_ids = {tag_id for _media_id, tag_id in links}
-    album_tag_ids = set(
-        session.scalars(
-            select(Tag.id).join(Namespace, Namespace.id == Tag.namespace_id).where(
-                Tag.id.in_(tag_ids), Namespace.name == ALBUM_NAMESPACE
-            )
-        )
-    )
+    album_tag_ids = set(session.scalars(tag_id_query(Tag.id.in_(tag_ids), Namespace.name == ALBUM_NAMESPACE)))
     last_positions = dict(
         session.execute(
             select(media_tag.c.tag_id, func.max(media_tag.c.position))
@@ -804,10 +793,7 @@ def _place(session: Session, tag_id: int, media_ids: list[int], kept: dict[int, 
 
 
 def _is_album(session: Session, tag_id: int) -> bool:
-    album = select(Tag.id).join(Namespace, Namespace.id == Tag.namespace_id).where(
-        Tag.id == tag_id, Namespace.name == ALBUM_NAMESPACE
-    )
-    return session.scalar(album) is not None
+    return session.scalar(tag_id_query(Tag.id == tag_id, Namespace.name == ALBUM_NAMESPACE)) is not None
 
 
 def _added_times(session: Session, tag_id: int) -> dict[int, datetime]:

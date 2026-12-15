@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement, and_, not_, or_, select, true
 
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
 from photobook_db.services.search._parser import All, DateMatch, Node, Not, TagMatch
-from photobook_db.services.tags import owned_by
+from photobook_db.services.tags import owned_by, tag_id_query
 
 # Sorts after every other character: names from `prefix` up to `prefix + this` start with `prefix`.
 _LAST_CHARACTER = "\U0010ffff"
@@ -31,9 +31,7 @@ def matching_condition(node: Node) -> ColumnElement[bool]:
 
 def _has_tag(match: TagMatch) -> ColumnElement[bool]:
     """Finds the matching tags first, then their media: both steps use an index."""
-    matching_tags = select(Tag.id).join(Namespace, Tag.namespace_id == Namespace.id).where(
-        Namespace.name == match.namespace
-    )
+    matching_tags = tag_id_query(Namespace.name == match.namespace)
     if match.any_name_starting:
         if match.name:  # not LIKE: '_' is in many tag names and would be a wildcard there
             matching_tags = matching_tags.where(Tag.name >= match.name, Tag.name < match.name + _LAST_CHARACTER)
