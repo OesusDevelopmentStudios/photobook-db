@@ -78,6 +78,8 @@ Volume=%h/Pictures/photobook-library/.photobook:/data:Z
 # Lets the desktop app see that the server runs on this computer, and where the library is
 Volume=/etc/machine-id:/run/host/machine-id:ro
 Environment=PHOTOBOOK_HOST_LIBRARY_DIR=%h/Pictures/photobook-library
+# Shown to the admin, as the server only knows its folder in the container
+Environment=PHOTOBOOK_HOST_DATA_DIR=%h/Pictures/photobook-library/.photobook
 
 # Files the server writes belong to you
 UserNS=keep-id:uid=1000,gid=1000

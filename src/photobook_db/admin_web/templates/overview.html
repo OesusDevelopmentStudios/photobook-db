@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
+{% from "_folders.html" import host_folder %}
 {% from "_jobs.html" import job_title, job_status, job_progress %}
 {% block title %}Overview{% endblock %}
 {% block heading %}Overview{% endblock %}
@@ -9,7 +10,8 @@
     <dt>Version</dt><dd>{{ version }}</dd>
     <dt>Photos and videos</dt><dd>{{ media_count }}</dd>
     <dt>Users</dt><dd>{{ user_count }}</dd>
-    <dt>Library folder</dt><dd><code>{{ settings.library_dir }}</code></dd>
+    <dt>Library folder</dt><dd>{{ host_folder(folders.library) }}</dd>
+    <dt>Database folder</dt><dd>{{ host_folder(folders.data) }}</dd>
     <dt>Path template</dt><dd><code>{{ settings.path_template }}</code></dd>
 </dl>
 

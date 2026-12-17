@@ -1,0 +1,7 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# A HostFolder: where a folder of the server is on the computer it runs on. #}
+{% macro host_folder(folder) -%}
+{% if folder.is_volume %}Podman volume {% endif %}<code>{{ folder.path }}</code>
+{%- if folder.in_container %} <span class="hint">· in the container</span>{% endif %}
+{%- endmacro %}

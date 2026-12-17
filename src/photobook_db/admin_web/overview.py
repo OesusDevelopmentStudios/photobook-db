@@ -24,6 +24,7 @@ def overview(request: Request, session: AdminPage, removed: int | None = None) -
         "media_count": state.media.media_count(),
         "user_count": len(state.auth.list_users()),
         "settings": state.server_settings.current(),
+        "folders": state.server_management.host_folders(),
         "running_jobs": running,
         "uploads": uploads,
         "finished_jobs": [job for job in jobs if job.status not in UNFINISHED],

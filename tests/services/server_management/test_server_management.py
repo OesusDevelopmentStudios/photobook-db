@@ -15,6 +15,7 @@ import pytest
 from photobook_db.services.server_management import (
     MOVE_RESTART_TIME,
     HelperRequest,
+    HostFolder,
     Progress,
     RequestKind,
     ServerManagement,
@@ -371,3 +372,44 @@ def test_an_update_waits_like_any_change(shared: Path) -> None:
         managing(shared).request_update(update_to("0.3.1"))
 
     assert refused.value.code == "server_management_busy"
+
+
+INSIDE = (Path("/library"), Path("/data"))
+NAMED = (Path("/srv/photos"), Path("/srv/photos-data"))  # by the environment
+
+
+def test_the_folders_are_the_hosts_as_the_helper_reports_them(shared: Path) -> None:
+    (shared / "status.json").write_text(json.dumps(helper_status()))
+
+    folders = ServerManagement(shared, *INSIDE, host_folders=NAMED).host_folders()
+
+    assert (folders.library, folders.data) == (HostFolder(LIBRARY), HostFolder(f"{LIBRARY}/.photobook"))
+
+
+def test_the_folders_follow_a_move(shared: Path) -> None:
+    management = ServerManagement(shared, *INSIDE, host_folders=NAMED)
+    moved = helper_status()["unit"] | {"library_dir": "/mnt/photos", "data_dir": "/mnt/photos/.photobook"}
+    for unit in (helper_status()["unit"], moved):
+        (shared / "status.json").write_text(json.dumps(helper_status(unit=unit)))
+        assert management.host_folders().library.path == unit["library_dir"]
+        assert management.host_folders().data.path == unit["data_dir"]
+
+
+def test_a_database_in_a_podman_volume_is_no_folder(shared: Path) -> None:
+    unit = helper_status()["unit"] | {"data_dir": "photobook-data"}
+    (shared / "status.json").write_text(json.dumps(helper_status(unit=unit)))
+
+    assert ServerManagement(shared, *INSIDE).host_folders().data == HostFolder("photobook-data", is_volume=True)
+
+
+def test_without_a_helper_the_folders_come_from_the_environment(shared: Path) -> None:
+    folders = ServerManagement(shared, *INSIDE, host_folders=(NAMED[0], None)).host_folders()
+
+    assert folders.library == HostFolder("/srv/photos")
+    assert folders.data == HostFolder("/data", in_container=True)  # nobody says where it is on the host
+
+
+def test_outside_a_container_the_servers_own_folders_are_the_hosts() -> None:
+    folders = ServerManagement(None, Path("/home/kid/library"), Path("/home/kid/data")).host_folders()
+
+    assert (folders.library, folders.data) == (HostFolder("/home/kid/library"), HostFolder("/home/kid/data"))

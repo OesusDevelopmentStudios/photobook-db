@@ -3,7 +3,6 @@
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from photobook_db.db import SettingsStore
 from photobook_db.services.importer import ImporterService, check_image_upload_limit, check_video_upload_limit
@@ -22,7 +21,6 @@ class ServerSettingsInfo:
     max_image_upload_bytes: int
     max_video_upload_bytes: int
     web_accent_color: str  # "#rrggbb"
-    library_dir: Path
 
 
 @dataclass(frozen=True)
@@ -54,7 +52,6 @@ class ServerSettings:
             max_image_upload_bytes=self._importer.max_image_upload_bytes(),
             max_video_upload_bytes=self._importer.max_video_upload_bytes(),
             web_accent_color=self.web_accent_color(),
-            library_dir=self._storage.library_dir,
         )
 
     def change(self, changes: SettingsChanges, user_id: int | None) -> tuple[ServerSettingsInfo, JobInfo | None]:

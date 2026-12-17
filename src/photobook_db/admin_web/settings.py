@@ -294,7 +294,7 @@ def _page(
         "error": error,
         "saved": saved,
         "relayout_job": relayout_job,
-        "library_dir": settings.library_dir,
+        "library_folder": _server_management(request).host_folders().library,
         "image_upload_limit_mib": (IMAGE_UPLOAD_LIMIT_RANGE[0] // MIB, IMAGE_UPLOAD_LIMIT_RANGE[1] // MIB),
         "video_upload_limit_mib": (VIDEO_UPLOAD_LIMIT_RANGE[0] // MIB, VIDEO_UPLOAD_LIMIT_RANGE[1] // MIB),
         "plasma_accent_colors": PLASMA_ACCENT_COLORS,

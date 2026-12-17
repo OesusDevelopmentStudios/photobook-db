@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
+{% from "_folders.html" import host_folder %}
 {% block title %}Settings{% endblock %}
 {% block heading %}Settings{% endblock %}
 {% block head %}<script src="/admin/static/settings-search.js" defer></script>{% endblock %}
@@ -133,7 +134,7 @@
         </form>
         <div class="setting" id="library-folder">
             <dl>
-                <dt>Library folder</dt><dd><code>{{ library_dir }}</code></dd>
+                <dt>Library folder</dt><dd>{{ host_folder(library_folder) }}</dd>
             </dl>
             <p class="hint">The library folder is set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>). In
                 the container install.sh sets up, <a href="/admin/settings?section=server">Server</a> moves it.</p>

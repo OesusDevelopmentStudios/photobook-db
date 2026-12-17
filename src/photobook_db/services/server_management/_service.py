@@ -62,6 +62,21 @@ class ManagementState:
         return working or (self.waiting is not None and not self.waiting.timed_out)
 
 
+@dataclass(frozen=True)
+class HostFolder:
+    """Where a folder of the server is on the computer it runs on."""
+
+    path: str
+    is_volume: bool = False  # the path is a Podman volume's name
+    in_container: bool = False  # the path inside the container, as nothing says where it is on the host
+
+
+@dataclass(frozen=True)
+class HostFolders:
+    library: HostFolder
+    data: HostFolder  # the database and the thumbnails
+
+
 class ServerManagement:
     """Server Management through the host helper: what it reports in the shared folder, and requests to it (one at a
     time). Values are checked here as far as the server can; the helper checks them again against the host."""
@@ -72,9 +87,12 @@ class ServerManagement:
         library_dir: Path,
         data_dir: Path,
         now: Callable[[], datetime] = utc_now,
+        host_folders: tuple[Path | None, Path | None] = (None, None),
     ) -> None:
-        """library_dir and data_dir: the folders as the server sees them, to measure what a move takes."""
+        """library_dir and data_dir: the folders as the server sees them, to measure what a move takes; host_folders:
+        the same two on the host, as far as the environment names them."""
         self._dir = manage_dir
+        self._named_folders = host_folders
         self._folders = {RequestKind.LIBRARY_DIR: library_dir, RequestKind.DATA_DIR: data_dir}
         self._now = now
         self._lock = threading.Lock()  # between looking whether the helper is free and writing the request
@@ -84,6 +102,25 @@ class ServerManagement:
             return ManagementState(configured=False, status=None, waiting=None)
 
         return ManagementState(configured=True, status=read_status(self._dir / "status.json"), waiting=self._waiting())
+
+    def host_folders(self) -> HostFolders:
+        """As the helper reports them, so right after a move too; else as the environment names them."""
+        status = self.current().status
+        unit = None if status is None else status.unit
+        library, data = self._named_folders
+        return HostFolders(
+            library=self._host_folder(unit and unit.library_dir, library, self._folders[RequestKind.LIBRARY_DIR]),
+            data=self._host_folder(unit and unit.data_dir, data, self._folders[RequestKind.DATA_DIR]),
+        )
+
+    def _host_folder(self, reported: str | None, named: Path | None, own: Path) -> HostFolder:
+        if reported is not None:
+            return HostFolder(reported, is_volume=not reported.startswith("/"))
+
+        if named is not None:
+            return HostFolder(str(named))
+
+        return HostFolder(str(own), in_container=self._dir is not None)  # only the container image sets the folder
 
     def request_port(self, port: int) -> str:
         """The request's id. Raises 409 server_management_unavailable or server_management_busy, 422

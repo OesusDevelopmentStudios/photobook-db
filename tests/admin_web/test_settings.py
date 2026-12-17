@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
+from photobook_db.config import Config
 from photobook_db.services.server_settings import ServerSettings, SettingsChanges
 
 from .conftest import post
@@ -73,11 +74,11 @@ def test_uploads_shows_the_limits(admin_browser: TestClient) -> None:
     assert re.search(r'name="max_video_upload_mib"[^>]*value="4096"[^>]*\s+min="1" max="65536"', page)
 
 
-def test_library_shows_the_path_template_and_the_folder(admin_browser: TestClient) -> None:
+def test_library_shows_the_path_template_and_the_folder(admin_browser: TestClient, config: Config) -> None:
     page = admin_browser.get("/admin/settings?section=library").text
 
     assert 'value="{category}/{author}/{year}"' in page
-    assert str(server_settings(admin_browser).current().library_dir) in page
+    assert f"<dd><code>{config.library_dir}</code></dd>" in page
     assert 'name="rating_values"' not in page  # managed on the rating namespace's page
     assert '<a href="/admin/namespaces/rating/tags">rating</a>' in page
     assert "Import folder" not in page

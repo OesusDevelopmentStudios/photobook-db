@@ -29,9 +29,10 @@ class Config:
     library_dir: Path
     # Proxies whose X-Forwarded-For and X-Forwarded-Proto are believed; "*" trusts every address.
     trusted_proxies: tuple[str, ...] = DEFAULT_TRUSTED_PROXIES
-    # In a container, the host's machine ID and library folder differ from the container's own.
+    # In a container, the host's machine ID and folders differ from the container's own.
     host_machine_id_file: Path = DEFAULT_HOST_MACHINE_ID_FILE
     host_library_dir: Path | None = None  # None: library_dir
+    host_data_dir: Path | None = None  # only shown to the admin; None: data_dir
     # The folder shared with the host helper for Server Management (/manage in the container); None: no helper
     manage_dir: Path | None = None
     warnings: tuple[str, ...] = ()  # logged when the server starts
@@ -47,6 +48,7 @@ def config_from_environment(environment: Mapping[str, str] = os.environ) -> Conf
         host_machine_id_file=_absolute_path(environment, "PHOTOBOOK_HOST_MACHINE_ID_FILE")
         or DEFAULT_HOST_MACHINE_ID_FILE,
         host_library_dir=_absolute_path(environment, "PHOTOBOOK_HOST_LIBRARY_DIR"),
+        host_data_dir=_absolute_path(environment, "PHOTOBOOK_HOST_DATA_DIR"),
         manage_dir=_absolute_path(environment, "PHOTOBOOK_MANAGE_DIR"),
         warnings=tuple(
             f"{variable} is ignored: {reason}" for variable, reason in RETIRED_VARIABLES.items()

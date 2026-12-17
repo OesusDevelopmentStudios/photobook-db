@@ -25,7 +25,6 @@ DEFAULTS = ServerSettingsInfo(
     max_image_upload_bytes=DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
     max_video_upload_bytes=DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
     web_accent_color="#3daee9",
-    library_dir=Path("/srv/library"),
 )
 
 

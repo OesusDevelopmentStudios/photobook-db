@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,9 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 from photobook_db.admin_web.settings import SECTIONS, _rough_duration
+from photobook_db.app import create_app
+from photobook_db.config import Config
+from photobook_db.services.auth import Role
 from photobook_db.services.server_management import ServerManagement
 
 from ..helpers import PASSWORD
@@ -67,6 +71,12 @@ def helper_says(shared: Path, **changes: Any) -> None:
     (shared / "status.json").write_text(json.dumps(helper_status(**changes)))
 
 
+def folders_on(page: str) -> dict[str, str]:
+    """The folders a page names, as the admin reads them."""
+    found = re.findall(r"<dt>(Library folder|Database folder)</dt>\s*<dd>(.*?)</dd>", page, re.DOTALL)
+    return {name: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", folder)).strip() for name, folder in found}
+
+
 def send(browser: TestClient, form: str, url: str = "http://testserver", **fields: str) -> Response:
     return post(browser, f"{url}/admin/settings/server/{form}", **fields)
 
@@ -85,6 +95,35 @@ def field_value(page: str, form: str, name: str) -> str:
     found = re.search(rf'name="{name}"[^>]*value="([^"]*)"', form_html)
     assert found is not None
     return found.group(1)
+
+
+def test_the_pages_show_the_folders_as_they_are_on_the_host(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+    library = {"Library folder": LIBRARY}
+
+    assert folders_on(admin_browser.get("/admin").text) == library | {"Database folder": f"{LIBRARY}/.photobook"}
+    assert folders_on(admin_browser.get("/admin/settings?section=library").text) == library
+
+
+def test_the_overview_names_a_podman_volume(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared, unit=helper_status()["unit"] | {"data_dir": "photobook-data"})
+
+    assert folders_on(admin_browser.get("/admin").text)["Database folder"] == "Podman volume photobook-data"
+
+
+def test_the_overview_shows_the_folders_the_environment_names(config: Config) -> None:
+    named = replace(config, host_library_dir=Path("/srv/photos"), host_data_dir=Path("/srv/photos-data"))
+    with TestClient(create_app(named)) as browser:
+        browser.app.state.auth.create_user("admin_user", PASSWORD, Role.ADMIN)
+        page = browser.post("/admin/login", data={"username": "admin_user", "password": PASSWORD}).text
+
+    assert folders_on(page) == {"Library folder": "/srv/photos", "Database folder": "/srv/photos-data"}
+
+
+def test_a_folder_only_known_inside_the_container_says_so(admin_browser: TestClient, shared: Path) -> None:
+    folders = folders_on(admin_browser.get("/admin").text)  # no helper, nothing in the environment
+
+    assert folders["Database folder"].endswith("/data · in the container")
 
 
 def test_a_server_outside_the_container_has_no_server_management(admin_browser: TestClient) -> None:

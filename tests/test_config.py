@@ -71,11 +71,12 @@ def test_reads_the_trusted_proxies(text: str | None, trusted: tuple[str, ...]) -
     assert config_from_environment(environment).trusted_proxies == trusted
 
 
-def test_reads_where_the_host_keeps_its_machine_id_and_the_library() -> None:
+def test_reads_where_the_host_keeps_its_machine_id_and_the_folders() -> None:
     environment = HOME | {
         "PHOTOBOOK_LIBRARY_DIR": "/library",
         "PHOTOBOOK_HOST_MACHINE_ID_FILE": "/run/host/machine-id",
         "PHOTOBOOK_HOST_LIBRARY_DIR": "/home/user/Pictures/photobook-library",
+        "PHOTOBOOK_HOST_DATA_DIR": "/home/user/Pictures/photobook-library/.photobook",
     }
 
     config = config_from_environment(environment)
@@ -84,13 +85,14 @@ def test_reads_where_the_host_keeps_its_machine_id_and_the_library() -> None:
     assert config.host_library_dir == Path(
         "/home/user/Pictures/photobook-library"
     )  # need not exist in a container
+    assert config.host_data_dir == Path("/home/user/Pictures/photobook-library/.photobook")
 
 
-def test_uses_this_computers_machine_id_and_library_by_default() -> None:
+def test_uses_this_computers_machine_id_and_folders_by_default() -> None:
     config = config_from_environment(HOME)
 
     assert config.host_machine_id_file == Path("/etc/machine-id")
-    assert config.host_library_dir is None
+    assert (config.host_library_dir, config.host_data_dir) == (None, None)
 
 
 def test_reads_the_folder_shared_with_the_host_helper() -> None:
@@ -108,7 +110,8 @@ def test_reads_the_folder_shared_with_the_host_helper() -> None:
         *(pytest.param("PHOTOBOOK_TRUSTED_PROXIES", text, id=f"rejects_invalid_trusted_proxies-{text}")
           for text in ["", " , ", "localhost", "10.0.0.0/33"]),
         *(pytest.param(variable, "Pictures/photobook-library", id=f"host_paths_must_be_absolute-{variable}")
-          for variable in ["PHOTOBOOK_HOST_MACHINE_ID_FILE", "PHOTOBOOK_HOST_LIBRARY_DIR", "PHOTOBOOK_MANAGE_DIR"]),
+          for variable in ["PHOTOBOOK_HOST_MACHINE_ID_FILE", "PHOTOBOOK_HOST_LIBRARY_DIR", "PHOTOBOOK_HOST_DATA_DIR",
+                           "PHOTOBOOK_MANAGE_DIR"]),
     ],
 )
 def test_rejects_invalid_values(variable: str, text: str) -> None:
