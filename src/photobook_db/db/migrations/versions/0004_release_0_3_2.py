@@ -3,7 +3,8 @@
 
 """From 0.3.1 to 0.3.2 in one step:
 - a tag may have an owner, a tag of the new built-in namespace "copyright": hero@sample_studio is another tag than
-  hero, or hero@another_studio. A namespace of an admin's already called "copyright" becomes "old_copyright";
+  hero, or hero@another_studio. A namespace of an admin's already called "copyright" becomes "old_copyright", also in
+  restrictions, hidden filters and the path template;
 - '@' now separates a tag's name from its owner. A name with one '@' between two names, in a namespace whose tags may
   have an owner, is split into the name and its owner; any other '@' becomes '_' (merged into the tag of that name, if
   there is one);
@@ -19,7 +20,7 @@ that replaced an '@' stays. It forgets the implications; the tags they gave stay
 import json
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
@@ -39,12 +40,8 @@ OPERATOR_CHARACTERS = ",|()"
 
 
 def upgrade() -> None:
-    connection = op.get_bind()
-    connection.execute(
-        sa.text("UPDATE namespace SET name = :new WHERE name = :old"),
-        {"old": COPYRIGHT_NAMESPACE, "new": OLD_COPYRIGHT_NAMESPACE},
-    )
-    connection.execute(
+    _rename_namespace(COPYRIGHT_NAMESPACE, OLD_COPYRIGHT_NAMESPACE)
+    op.get_bind().execute(
         sa.text(
             "INSERT INTO namespace (name, single_value, is_builtin, user_editable, fixed_values, created_at) "
             "VALUES (:name, 0, 1, 0, 0, :now)"
@@ -105,10 +102,32 @@ def downgrade() -> None:
         tag.drop_column("owner_id")
         tag.create_unique_constraint("uq_tag_namespace_id_name", ["namespace_id", "name"])
 
+    _rename_namespace(OLD_COPYRIGHT_NAMESPACE, COPYRIGHT_NAMESPACE)
+
+
+def _rename_namespace(old_name: str, new_name: str) -> None:
+    """With everything that names it: a restriction left behind would block nothing."""
+    connection = op.get_bind()
+    names = {"old": old_name, "new": new_name}
+    if connection.execute(sa.text("UPDATE namespace SET name = :new WHERE name = :old"), names).rowcount == 0:
+        return
+
     connection.execute(
-        sa.text("UPDATE namespace SET name = :old WHERE name = :new"),
-        {"old": COPYRIGHT_NAMESPACE, "new": OLD_COPYRIGHT_NAMESPACE},
+        sa.text(
+            "UPDATE OR REPLACE user_restriction SET term = :new || substr(term, length(:old) + 1) "
+            "WHERE substr(term, 1, length(:old) + 1) = :old || ':'"
+        ),
+        names,
     )
+    connection.execute(
+        sa.text(
+            "UPDATE setting SET value = replace(value, '{' || :old || '}', '{' || :new || '}') "
+            "WHERE key = 'path_template'"
+        ),
+        names,
+    )
+    prefix = re.compile(f"(^|[{re.escape(OPERATOR_CHARACTERS)}])(-?){old_name}:", re.IGNORECASE)
+    _change_hidden_filters(lambda term: prefix.sub(rf"\1\2{new_name}:", term))
 
 
 def _namespaces() -> dict[str, tuple[int, bool]]:
@@ -236,11 +255,15 @@ def _rewrite_restrictions(renamed: dict[tuple[str, str], str]) -> None:
 
 
 def _rewrite_hidden_filters(renamed: dict[tuple[str, str], str]) -> None:
+    namespace_names = {name for (name,) in op.get_bind().execute(sa.text("SELECT name FROM namespace"))}
+    _change_hidden_filters(lambda term: _filter_without_at_signs(term, renamed, namespace_names))
+
+
+def _change_hidden_filters(changed: Callable[[str], str]) -> None:
     connection = op.get_bind()
-    namespace_names = {name for (name,) in connection.execute(sa.text("SELECT name FROM namespace"))}
     for user_id, stored in connection.execute(sa.text("SELECT user_id, hidden_filters FROM user_pref")).all():
         filters = json.loads(stored)
-        new_filters = list(dict.fromkeys(_filter_without_at_signs(term, renamed, namespace_names) for term in filters))
+        new_filters = list(dict.fromkeys(changed(term) for term in filters))
         if new_filters != filters:
             connection.execute(
                 sa.text("UPDATE user_pref SET hidden_filters = :filters WHERE user_id = :user_id"),

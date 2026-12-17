@@ -618,6 +618,45 @@ def test_upgrade_to_0_3_2_blocks_at_least_what_restrictions_blocked(database_pat
     ]
 
 
+def test_an_admins_copyright_namespace_keeps_its_meaning_under_its_new_name(database_path: Path) -> None:
+    """Else a restriction on one of its tags would name an owner, and block nothing."""
+    migrate(database_path, RELEASE_0_3_0)
+    add_0_2_0_rows(database_path)
+    add_tags_with_at_signs(database_path)
+    filters = ["-COPYRIGHT:old_owner", "rating:private|-copyright:(a|b),kid", "character:copyright:x"]
+    execute(
+        database_path,
+        "DELETE FROM user_restriction",
+        "INSERT INTO user_restriction (user_id, term) VALUES "
+        "(5, 'copyright:old_owner'), (5, 'copyright:old*'), (5, 'copyright:kid@home'), (5, 'general:copyright:x')",
+        f"UPDATE user_pref SET hidden_filters = '{json.dumps(filters)}'",
+        """INSERT INTO setting (key, value) VALUES ('path_template', '"{category}/{copyright}"')""",
+    )
+    restrictions = "SELECT term FROM user_restriction ORDER BY term"
+    hidden_filters = "SELECT hidden_filters FROM user_pref"
+    path_template = "SELECT value FROM setting WHERE key = 'path_template'"
+
+    migrate(database_path, RELEASE_0_3_2)
+
+    assert rows(database_path, restrictions) == [
+        ("general:copyright:x",), ("old_copyright:kid@home",), ("old_copyright:old*",), ("old_copyright:old_owner",)
+    ]
+    assert json.loads(str(rows(database_path, hidden_filters)[0][0])) == [
+        "-old_copyright:old_owner", "rating:private|-old_copyright:(a|b),kid", "character:copyright:x"
+    ]
+    assert rows(database_path, path_template) == [('"{category}/{old_copyright}"',)]
+
+    migrate(database_path, RELEASE_0_3_0, downgrade=True)
+
+    assert rows(database_path, restrictions) == [
+        ("copyright:kid@home",), ("copyright:old*",), ("copyright:old_owner",), ("general:copyright:x",)
+    ]
+    assert json.loads(str(rows(database_path, hidden_filters)[0][0])) == [
+        "-copyright:old_owner", "rating:private|-copyright:(a|b),kid", "character:copyright:x"
+    ]
+    assert rows(database_path, path_template) == [('"{category}/{copyright}"',)]
+
+
 def test_undoing_0_3_2_joins_owners_to_the_names_again(database_path: Path, tmp_path: Path) -> None:
     """The '_' that replaced an '@' stays, and so does the merged album. Implications are forgotten."""
     migrate(database_path, RELEASE_0_3_0)
