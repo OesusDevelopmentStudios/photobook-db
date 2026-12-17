@@ -14,9 +14,9 @@
     ("library", "library-folder", "Library folder", "location directory path storage photobook_library_dir"),
     ("library", "rating-values", "Rating values", "ratings public private namespace tags"),
     ("updates", "update-check", "Check for new versions", "update upgrade release github new version notice"),
-    ("updates", "last-update-check", "Last check", "update latest release version newer when github"),
+    ("updates", "last-update-check", "Last check", "update latest release version newer when github check now"),
 ] %}
-{% if available_update is not none %}
+{% if newer_release is not none %}
 {% set searchable = searchable + [
     ("updates", "update-server", "Update", "upgrade install new version release backup"),
 ] %}
@@ -171,7 +171,8 @@
                     {% else %}
                     {{ last_update_check.checked_at | utc }}
                     {% if last_update_check.error %}
-                    <span class="hint">· failed: {{ last_update_check.error }} It is tried again a day later.</span>
+                    <span class="hint">· failed: {{ last_update_check.error }}
+                        {%- if update_check %} It is tried again a day later.{% endif %}</span>
                     {% endif %}
                     {% endif %}
                 </dd>
@@ -179,31 +180,35 @@
                 <dt>Latest release</dt>
                 <dd>
                     <a href="{{ last_update_check.url }}">{{ last_update_check.latest_version }}</a>
-                    {% if available_update is not none %}
+                    {% if newer_release is not none %}
                     <span class="hint">· newer than this server.
-                        {% if not available_update.same_line %}It starts a new 0.x line: the app's users need its
+                        {% if not newer_release.same_line %}It starts a new 0.x line: the app's users need its
                         new version too before they can connect again.{% endif %}</span>
-                    {% elif update_check %}
+                    {% else %}
                     <span class="hint">· this server is up to date.</span>
                     {% endif %}
                 </dd>
                 {% endif %}
             </dl>
+            <form method="post" action="/admin/settings/updates/check">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <button type="submit" class="secondary">Check Now</button>
+            </form>
         </div>
-        {% if available_update is not none %}
+        {% if newer_release is not none %}
         <div class="setting" id="update-server">
             {% if manageable %}
             <form method="post" action="/admin/settings/updates/update">
                 <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
                 <fieldset{% if server.busy %} disabled{% endif %}>
-                    <legend>Update to {{ available_update.version }}</legend>
+                    <legend>Update to {{ newer_release.version }}</legend>
                     <span class="hint">The host helper downloads it while the server runs, backs up the database
                         (the last 3 backups are kept) and restarts the server. If the new version does not start, the
                         old one comes back with its database.</span>
-                    {% if not available_update.same_line %}
+                    {% if not newer_release.same_line %}
                     <label>
                         <input type="checkbox" name="new_line_confirmed" value="true" required>
-                        {{ available_update.version }} starts a new 0.x line: the apps of this line cannot connect to
+                        {{ newer_release.version }} starts a new 0.x line: the apps of this line cannot connect to
                         it until they are updated too.
                     </label>
                     {% endif %}

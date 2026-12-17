@@ -16,8 +16,9 @@ from .conftest import post
 UPDATES = "/admin/settings?section=updates"
 
 
-def github_says(browser: TestClient, tag: str | None, current: str = "0.3.1") -> None:
-    """A check whose answer is the given release, or a failure; this server is `current`."""
+def github_says(browser: TestClient, tag: str | None, current: str = "0.3.1", checked: bool = True) -> None:
+    """A check whose answer is the given release, or a failure; this server is `current`. With checked=False, the
+    answer waits for the next check."""
 
     def fetch() -> Release:
         if tag is None:
@@ -28,11 +29,18 @@ def github_says(browser: TestClient, tag: str | None, current: str = "0.3.1") ->
     updates = UpdateCheck(browser.app.state.settings, current, fetch)
     browser.app.state.updates.stop()
     browser.app.state.updates = updates
-    updates.check_now()
+    if checked:
+        updates.check_now()
 
 
 def save(browser: TestClient, **fields: str) -> Response:
     return post(browser, "/admin/settings/updates", **fields)
+
+
+def check_now(browser: TestClient) -> Response:
+    """Presses the page's button."""
+    assert re.search(r'<form method="post" action="/admin/settings/updates/check">', browser.get(UPDATES).text)
+    return post(browser, "/admin/settings/updates/check")
 
 
 def notice(page: str) -> str | None:
@@ -105,14 +113,39 @@ def test_a_failed_check_says_why(admin_browser: TestClient) -> None:
     assert "Latest release" not in text
 
 
-def test_with_the_check_off_there_is_no_notice(admin_browser: TestClient) -> None:
+def test_with_the_check_off_only_the_updates_page_shows_the_last_result(admin_browser: TestClient) -> None:
     github_says(admin_browser, "v0.3.2")
 
     save(admin_browser)
 
     page = admin_browser.get(UPDATES).text
     assert notice(page) is None
-    assert "newer than this server" not in page
+    assert "Latest release 0.3.2 · newer than this server." in section_text(page)
+    assert admin_browser.get("/api/v1/server/info").json()["update"] is None
+
+
+@pytest.mark.parametrize("daily_check", [True, False])
+def test_checks_at_once_when_asked(admin_browser: TestClient, daily_check: bool) -> None:
+    github_says(admin_browser, "v0.3.2", checked=False)
+    admin_browser.app.state.updates.set_enabled(daily_check)
+
+    response = check_now(admin_browser)
+
+    assert (response.status_code, response.headers["location"]) == (303, f"{UPDATES}#last-update-check")
+    page = admin_browser.get(UPDATES).text
+    assert "Latest release 0.3.2 · newer than this server." in section_text(page)
+    assert notice(page) == ("photobook-db 0.3.2 is available" if daily_check else None)
+    assert admin_browser.app.state.updates.enabled() is daily_check
+
+
+def test_a_failed_check_while_the_daily_one_is_off_promises_no_other(admin_browser: TestClient) -> None:
+    github_says(admin_browser, None, checked=False)
+    admin_browser.app.state.updates.set_enabled(False)
+
+    check_now(admin_browser)
+
+    text = section_text(admin_browser.get(UPDATES).text)
+    assert text.endswith("failed: GitHub could not be reached: timed out")
 
 
 @pytest.mark.parametrize("path", ["/admin/login", "/admin/setup"])

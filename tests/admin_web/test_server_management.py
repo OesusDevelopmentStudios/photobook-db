@@ -345,6 +345,16 @@ def test_a_new_line_is_confirmed_a_second_time(admin_browser: TestClient, shared
     assert request_lines(shared) == ["kind=update", "value=0.4.0"]
 
 
+def test_updates_to_a_release_found_while_the_daily_check_is_off(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+    github_says(admin_browser, "v0.3.2")
+    admin_browser.app.state.updates.set_enabled(False)
+
+    assert "Update to 0.3.2" in admin_browser.get(UPDATES).text
+    assert update(admin_browser, password=PASSWORD).status_code == 200
+    assert request_lines(shared) == ["kind=update", "value=0.3.2"]
+
+
 def test_the_update_waits_while_the_helper_works(admin_browser: TestClient, shared: Path) -> None:
     helper_says(shared, state="working", outcome=None)
     github_says(admin_browser, "v0.3.2")

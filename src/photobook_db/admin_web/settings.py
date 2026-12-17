@@ -133,6 +133,13 @@ def save_update_check(
     return RedirectResponse("/admin/settings?section=updates&saved=true", status_code=303)
 
 
+@router.post("/updates/check")
+def check_for_updates(request: Request, _session: AdminForm) -> RedirectResponse:
+    """Waits for GitHub's answer, or until it counts as a failure; the page then shows either."""
+    request.app.state.updates.check_now()
+    return RedirectResponse("/admin/settings?section=updates#last-update-check", status_code=303)
+
+
 @router.post("/updates/update", response_class=HTMLResponse)
 def update_server(
     request: Request,
@@ -140,15 +147,15 @@ def update_server(
     password: Annotated[str, Form()],
     new_line_confirmed: Annotated[bool, Form()] = False,
 ) -> HTMLResponse:
-    available = request.app.state.updates.available_update()
+    newer = request.app.state.updates.newer_release()
     try:
         request.app.state.auth.confirm_password(session.user.id, password)
-        _server_management(request).request_update(available, new_line_confirmed)
+        _server_management(request).request_update(newer, new_line_confirmed)
     except Problem as problem:
         return _refused(request, session, "updates", problem)
 
-    assert available is not None  # request_update() refuses None
-    sent = SentRequest(RequestKind.UPDATE, available.version, None, None)
+    assert newer is not None  # request_update() refuses None
+    sent = SentRequest(RequestKind.UPDATE, newer.version, None, None)
     return _page(request, session, "updates", sent=sent)
 
 
@@ -294,6 +301,7 @@ def _page(
         "is_custom_accent": settings.web_accent_color not in dict(PLASMA_ACCENT_COLORS).values(),
         "update_check": request.app.state.updates.enabled(),
         "last_update_check": request.app.state.updates.last_check(),
+        "newer_release": request.app.state.updates.newer_release(),
         "server_version": request.app.state.updates.current_version,
         "server": server_management,
         "server_form": server_form or _stored_server_form(server_management),

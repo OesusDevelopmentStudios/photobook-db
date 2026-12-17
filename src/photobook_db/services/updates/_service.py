@@ -46,6 +46,7 @@ class UpdateCheck:
         self._settings = settings
         self.current_version = current_version
         self._fetch = fetch
+        self._checking = threading.Lock()  # the admin's check and the daily one take turns
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -69,9 +70,13 @@ class UpdateCheck:
         )
 
     def available_update(self) -> AvailableUpdate | None:
-        """A release newer than this server, from the last check; None while the check is off."""
+        """What newer_release() says, for the notices; None while the daily check is off."""
+        return self.newer_release() if self.enabled() else None
+
+    def newer_release(self) -> AvailableUpdate | None:
+        """A release newer than this server, from the last check, also while the daily check is off."""
         last = self.last_check()
-        if not self.enabled() or last is None or last.latest_version is None or last.url is None:
+        if last is None or last.latest_version is None or last.url is None:
             return None
 
         latest = parse_version(last.latest_version)
@@ -90,7 +95,11 @@ class UpdateCheck:
         return self.check_now()
 
     def check_now(self) -> LastCheck:
-        """Keeps the outcome, a failure too."""
+        """Also while the daily check is off. Keeps the outcome, a failure too."""
+        with self._checking:
+            return self._check()
+
+    def _check(self) -> LastCheck:
         try:
             release = self._fetch()
             if parse_version(release.tag) is None:

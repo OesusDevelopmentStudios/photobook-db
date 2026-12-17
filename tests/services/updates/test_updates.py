@@ -3,6 +3,7 @@
 
 import io
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -149,9 +150,34 @@ def test_turned_off_it_asks_nothing_and_shows_nothing(settings: SettingsStore, g
 
     assert updates.check_if_due() is None
     assert github.asked == 1
-    assert updates.available_update() is None  # the earlier answer is not shown either
+    assert updates.available_update() is None  # no notice of the earlier answer either
+    assert updates.newer_release() == AvailableUpdate("0.3.2", True, RELEASE_URL)  # for the Updates page
     settings.set(UPDATE_CHECK_SETTING, True)
     assert updates.available_update() is not None
+
+
+def test_two_checks_at_once_ask_one_after_the_other(settings: SettingsStore) -> None:
+    asking = threading.Lock()
+    overlapped: list[bool] = []
+
+    def fetch() -> Release:
+        free = asking.acquire(blocking=False)
+        overlapped.append(not free)
+        time.sleep(0.1)
+        if free:
+            asking.release()
+
+        return Release("v0.3.2", RELEASE_URL)
+
+    updates = UpdateCheck(settings, "0.3.1", fetch)
+    threads = [threading.Thread(target=updates.check_now) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+
+    for thread in threads:
+        thread.join()
+
+    assert overlapped == [False, False]
 
 
 def test_the_thread_checks_a_while_after_the_start(
