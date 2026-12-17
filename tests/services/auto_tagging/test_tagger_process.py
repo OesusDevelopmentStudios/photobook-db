@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""TaggerProcess with the real process and a fake model (fake_tagger.py)."""
+
+import json
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from photobook_db.services.auto_tagging import Fingerprints, Picture, TaggerFailed, TaggerProcess, tagger_command
+from photobook_db.services.auto_tagging import _tagger_process
+
+FAKE_TAGGER = Path(__file__).with_name("fake_tagger.py")
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class Pictures:
+    """Files with the given contents, each as a picture of its own."""
+
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
+
+    def of(self, *contents: str) -> list[tuple[Picture, Path]]:
+        pictures = []
+        for content in contents:
+            path = self._folder / f"{content}.webp"
+            path.write_text(content)
+            pictures.append((Picture(content.encode().hex().ljust(64, "0"), 0), path))
+
+        return pictures
+
+
+@pytest.fixture
+def pictures(tmp_path: Path) -> Pictures:
+    return Pictures(tmp_path)
+
+
+@pytest.fixture
+def fingerprints(tmp_path: Path) -> Fingerprints:
+    prepared = Fingerprints(tmp_path / "autotag.sqlite3")
+    prepared.prepare()
+    return prepared
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def tagger(tmp_path: Path, fingerprints: Fingerprints, clock: Clock) -> Iterator[TaggerProcess]:
+    started = TaggerProcess([sys.executable, str(FAKE_TAGGER), str(tmp_path / "autotag.sqlite3")], clock)
+    yield started
+    started.stop()
+
+
+def test_saves_the_fingerprints(tagger: TaggerProcess, fingerprints: Fingerprints, pictures: Pictures) -> None:
+    house, tree = pictures.of("house", "tree")
+    assert not tagger.running  # nothing to do yet
+
+    assert tagger.fingerprint("drawings", [house, tree]) == set()
+    assert tagger.fingerprint("photos", [tree]) == set()
+
+    assert fingerprints.vectors("drawings-1", [house[0], tree[0]]) == {
+        house[0]: b"drawings:house", tree[0]: b"drawings:tree"
+    }
+    assert fingerprints.vectors("photos-1", [house[0], tree[0]]) == {tree[0]: b"photos:tree"}
+
+
+def test_an_unreadable_picture_does_not_stop_the_others(
+    tagger: TaggerProcess, fingerprints: Fingerprints, pictures: Pictures, tmp_path: Path
+) -> None:
+    house, broken = pictures.of("house", "no picture")
+    gone = (Picture("c3" * 32, 0), tmp_path / "gone.webp")
+
+    assert tagger.fingerprint("drawings", [broken, gone, house]) == {broken[0].sha256, gone[0].sha256}
+
+    assert fingerprints.missing("drawings-1", [broken[0], gone[0], house[0]]) == [broken[0], gone[0]]
+
+
+def test_it_gives_way_to_everything_else_and_reports_nothing(
+    tagger: TaggerProcess, fingerprints: Fingerprints, pictures: Pictures
+) -> None:
+    [state] = pictures.of("state")
+
+    tagger.fingerprint("drawings", [state])
+
+    assert fingerprints.vectors("drawings-1", [state[0]]) == {state[0]: b"19 True 1"}
+
+
+def test_it_ends_when_idle_and_starts_again(tagger: TaggerProcess, pictures: Pictures, clock: Clock) -> None:
+    tagger.fingerprint("drawings", pictures.of("house"))
+    clock.now += 59
+    tagger.end_if_idle()
+    assert tagger.running
+
+    clock.now += 1
+    tagger.end_if_idle()
+
+    assert not tagger.running
+    assert tagger.fingerprint("drawings", pictures.of("tree")) == set()
+
+
+def test_a_crash_is_reported_and_the_next_request_works(
+    tagger: TaggerProcess, fingerprints: Fingerprints, pictures: Pictures
+) -> None:
+    house, crash = pictures.of("house", "crash")
+
+    with pytest.raises(TaggerFailed, match="ended with code 9"):
+        tagger.fingerprint("drawings", [house, crash])
+
+    assert not tagger.running
+    assert fingerprints.missing("drawings-1", [house[0]]) == [house[0]]  # a request is saved as a whole
+    assert tagger.fingerprint("drawings", [house]) == set()
+
+
+def test_one_that_hangs_is_ended(
+    tagger: TaggerProcess, pictures: Pictures, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_tagger_process, "PICTURE_TIMEOUT_SECONDS", 0.5)
+
+    with pytest.raises(TaggerFailed, match="gave no answer within 1 seconds"):
+        tagger.fingerprint("drawings", pictures.of("hang"))
+
+    assert not tagger.running
+
+
+def test_stopping_the_server_does_not_wait_for_a_picture(tagger: TaggerProcess, pictures: Pictures) -> None:
+    failures: list[str] = []
+
+    def work() -> None:
+        try:
+            tagger.fingerprint("drawings", pictures.of("hang"))
+        except TaggerFailed as failure:
+            failures.append(str(failure))
+
+    worker = threading.Thread(target=work)
+    worker.start()
+    while not tagger.running:
+        time.sleep(0.01)
+
+    time.sleep(0.3)  # in the middle of the picture
+    started_at = time.monotonic()
+    tagger.stop()
+    worker.join()
+
+    assert time.monotonic() - started_at < 3
+    assert failures == ["The tagger is stopped"]
+    assert not tagger.running
+    with pytest.raises(TaggerFailed, match="stopped"):  # and it stays so
+        tagger.fingerprint("drawings", pictures.of("house"))
+
+
+# The tagger process on a processor it has no network lock for
+UNLOCKED = (
+    "import sys; from pathlib import Path\n"
+    "from photobook_db.services.auto_tagging import _network_lock, _process\n"
+    "_network_lock.platform.machine = lambda: 'riscv64'\n"
+    "_process.run(lambda name: sys.exit('a model was loaded'), Path(sys.argv[1]))"
+)
+
+
+def test_it_does_not_run_without_the_network_lock(tmp_path: Path, pictures: Pictures) -> None:
+    tagger = TaggerProcess([sys.executable, "-c", UNLOCKED, str(tmp_path / "autotag.sqlite3")])
+
+    with pytest.raises(TaggerFailed, match="does not run without its network lock: no network lock for the .* riscv64"):
+        tagger.fingerprint("drawings", pictures.of("house"))
+
+    assert not tagger.running
+
+
+def test_without_the_lock_it_loads_no_model_whatever_it_is_asked(tmp_path: Path) -> None:
+    process = subprocess.run(
+        [sys.executable, "-c", UNLOCKED, str(tmp_path / "autotag.sqlite3")],
+        input='{"model": "drawings", "pictures": []}\n',
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    [answer] = process.stdout.splitlines()
+    assert "refused" in json.loads(answer)
+    assert (process.returncode, process.stderr) == (0, "")
+
+
+def test_the_command_runs_the_installed_process(tmp_path: Path, fingerprints: Fingerprints) -> None:
+    """Without models it starts, locks itself, and fails only once it needs one."""
+    tagger = TaggerProcess(tagger_command(tmp_path / "no-models", tmp_path / "autotag.sqlite3", cores=1))
+
+    with pytest.raises(TaggerFailed, match="ended with code 1"):
+        tagger.fingerprint("drawings", [(Picture("a1" * 32, 0), tmp_path / "house.webp")])

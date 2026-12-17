@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from photobook_db.services.auto_tagging import Fingerprints, Picture
+
+HOUSE, TREE = Picture("a1" * 32, 0), Picture("b2" * 32, 0)
+TURNED_HOUSE = Picture(HOUSE.sha256, 1)
+
+
+@pytest.fixture
+def path(tmp_path: Path) -> Path:
+    return tmp_path / "autotag.sqlite3"
+
+
+@pytest.fixture
+def fingerprints(path: Path) -> Fingerprints:
+    prepared = Fingerprints(path)
+    prepared.prepare()
+    return prepared
+
+
+def test_says_which_pictures_have_none(fingerprints: Fingerprints) -> None:
+    fingerprints.save("drawings-1", [(HOUSE, b"house")])
+
+    assert fingerprints.missing("drawings-1", [TREE, HOUSE]) == [TREE]
+    assert fingerprints.missing("photos-1", [TREE, HOUSE]) == [TREE, HOUSE]  # each model makes its own
+    assert fingerprints.vectors("drawings-1", [TREE, HOUSE]) == {HOUSE: b"house"}
+
+
+def test_a_changed_file_needs_a_new_one(fingerprints: Fingerprints) -> None:
+    fingerprints.save("drawings-1", [(HOUSE, b"house")])
+
+    assert fingerprints.missing("drawings-1", [TURNED_HOUSE]) == [TURNED_HOUSE]
+    fingerprints.save("drawings-1", [(TURNED_HOUSE, b"turned")])
+    assert fingerprints.vectors("drawings-1", [HOUSE, TURNED_HOUSE]) == {TURNED_HOUSE: b"turned"}
+
+
+def test_drops_those_of_files_that_are_gone(fingerprints: Fingerprints) -> None:
+    fingerprints.save("drawings-1", [(HOUSE, b"house"), (TREE, b"tree")])
+
+    assert fingerprints.remove_others([TREE.sha256]) == 1
+
+    assert fingerprints.missing("drawings-1", [HOUSE, TREE]) == [HOUSE]
+
+
+def test_they_outlast_a_restart(fingerprints: Fingerprints, path: Path) -> None:
+    fingerprints.save("drawings-1", [(HOUSE, b"house")])
+
+    again = Fingerprints(path)
+    again.prepare()
+
+    assert again.missing("drawings-1", [HOUSE]) == []
+
+
+def _scribble(path: Path) -> None:
+    path.write_bytes(b"not a database" * 100)
+
+
+def _tear(path: Path) -> None:
+    """Half of it is lost, as after a full disk; the start, which names the format, is fine."""
+    content = path.read_bytes()
+    path.write_bytes(content[: len(content) // 2])
+
+
+def _age(path: Path) -> None:
+    with sqlite3.connect(path) as connection:
+        connection.execute("PRAGMA user_version = 99")
+
+    connection.close()
+
+
+@pytest.mark.parametrize("damage", [_scribble, _tear, _age])
+def test_a_damaged_or_foreign_file_is_replaced(fingerprints: Fingerprints, path: Path, damage: object) -> None:
+    pictures = [Picture(f"{index:064x}", 0) for index in range(50)]
+    fingerprints.save("drawings-1", [(picture, b"x" * 1536) for picture in pictures])
+    with sqlite3.connect(path) as connection:
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    connection.close()
+    assert callable(damage)
+    damage(path)
+
+    fingerprints.prepare()
+
+    assert fingerprints.missing("drawings-1", pictures) == pictures
+    fingerprints.save("drawings-1", [(HOUSE, b"house")])
+    assert fingerprints.missing("drawings-1", [HOUSE]) == []

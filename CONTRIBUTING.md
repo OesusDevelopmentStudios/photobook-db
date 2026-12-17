@@ -11,7 +11,7 @@ environment in the repository and install the project with its development tools
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e '.[dev]'
+pip install -e '.[dev,autotag]'
 ```
 
 FFmpeg (`ffmpeg` and `ffprobe` on `PATH`) is optional: with it the server takes videos, and the video tests run;
