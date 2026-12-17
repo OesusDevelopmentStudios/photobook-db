@@ -75,5 +75,17 @@ A tag can **imply** others: every photo and video with `house` also gets `buildi
   another value of such a namespace is dropped. The question before the merge lists everything that goes.
 - **Delete** takes a tag off every photo and video, after asking, and deletes its implications both ways.
 - Restricted tags (User Management) and the hidden filters of apps before 0.3.2 follow renames, merges and
-  deletions. A restriction is
-  never loosened: where a rename leaves other tags of the old name (another owner's), the restriction keeps them too.
+  deletions. A restriction is never loosened: where a rename leaves other tags of the old name (another owner's), the
+  restriction keeps them too.
+
+## Tags from before 0.3.2
+
+Owners came with 0.3.2, and with them a meaning for `@` and the namespace `copyright`. The update changes the tags that
+used either:
+
+- A name with one `@` in it is read as a tag and its owner, where owners are allowed: `character:hero@studio_a` is now
+  `hero`, owned by `studio_a`.
+- Any other `@` becomes `_`: `album:trip@home` is now `album:trip_home`. If that tag exists already, the two merge.
+- A namespace of your own called `copyright` is now `old_copyright`, with all its tags, also in the path template.
+
+Restricted tags and hidden filters follow these changes, so nobody sees more than before. The update moves no files.
