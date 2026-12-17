@@ -1,4 +1,5 @@
-# Only pyproject.toml, README.md, LICENSE, src/ and the host helper (deploy/host/) go into the image.
+# Only pyproject.toml, README.md, LICENSE, src/ and the host helper (deploy/host/) go into the image; tools/ makes
+# the auto-tagging edition's models while it is built.
 .git/
 .venv/
 **/__pycache__/

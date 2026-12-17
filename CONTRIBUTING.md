@@ -27,6 +27,18 @@ photobook-db serve
 curl http://127.0.0.1:8737/api/v1/server/info
 ```
 
+### The container images
+
+There are two editions, both built from `Containerfile`. The standard one is the default; the auto-tagging one also has
+the picture models and what runs them, and downloads about 400 MB while it is built:
+
+```sh
+podman build -t photobook-db .
+podman build -t photobook-db:autotag --target autotag .
+```
+
+`tools/prepare_models.py` makes the models, from downloads at a fixed revision with a fixed checksum.
+
 ## Available settings
 
 These environment variables are read when the server starts.
@@ -40,6 +52,7 @@ These environment variables are read when the server starts.
 | `PHOTOBOOK_TRUSTED_PROXIES` | `127.0.0.1` | Addresses (or networks, comma-separated, or `*`) of a reverse proxy whose `X-Forwarded-*` headers are believed. See [deploy/Caddyfile.example](deploy/Caddyfile.example) |
 | `PHOTOBOOK_HOST_MACHINE_ID_FILE` | `/etc/machine-id` | The machine ID of the computer the server runs on. A desktop app that proves it runs there gets the library folder's path, to open a photo's or video's folder in the file manager. The container image reads `/run/host/machine-id`: mount the host's `/etc/machine-id` there, read-only, as [deploy/photobook-db.container](deploy/photobook-db.container) does |
 | `PHOTOBOOK_HOST_LIBRARY_DIR` | `PHOTOBOOK_LIBRARY_DIR` | The library folder as programs on that computer see it; in a container, the host folder mounted at `/library` |
+| `PHOTOBOOK_HOST_DATA_DIR` | `PHOTOBOOK_DATA_DIR` | The same for the folder mounted at `/data`. Only shown in the web admin, and only needed without the host helper |
 | `PHOTOBOOK_MANAGE_DIR` | not set | The folder shared with the host helper that `deploy/install.sh` adds, for the web admin's Server Management; the container image sets `/manage`. Not set: Server Management is unavailable |
 
 ## API documentation
@@ -69,6 +82,7 @@ src/photobook_db/
 ├── services/       one package per service, each with a single responsibility
 └── utils/          small helpers shared by several services
 tests/              mirrors src/photobook_db/: tests/api/v1/test_server.py tests api/v1/server.py
+tools/              scripts for building the container images; not part of the server
 ```
 
 **Routers and admin pages are thin.** They validate the input, call a service and turn the result

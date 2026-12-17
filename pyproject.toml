@@ -30,6 +30,11 @@ dependencies = [
 photobook-db = "photobook_db.cli:main"
 
 [project.optional-dependencies]
+# The auto-tagging edition of the container image. No onnxruntime for Python 3.15 yet.
+autotag = [
+    "onnxruntime==1.32.0",  # runs the picture models; its telemetry is switched off in the Containerfile
+    "numpy==2.5.5",  # learns the tags from what they give
+]
 dev = [
     "pytest==9.2.0",  # tests
     "pytest-xdist==3.8.0",  # runs the tests in parallel

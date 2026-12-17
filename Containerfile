@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 #
-# Container image for photobook-db (amd64 and arm64). Build and run:
+# Container images for photobook-db (amd64 and arm64), in two editions: the standard one, and one that can also tag
+# photos and videos by itself (target "autotag"; about 270 MB larger, and it needs a faster computer). Build and run:
 #
 #   podman build -t photobook-db .
+#   podman build -t photobook-db:autotag --target autotag .
 #   podman run -d --name photobook-db -p 8737:8737 \
 #       -v photobook-data:/data -v ~/Pictures/photobook-library:/library:Z photobook-db
 
@@ -45,9 +47,18 @@ RUN ./configure --prefix=/opt/ffmpeg \
     && make -j"$(nproc)" \
     && make install
 
-# --- The server
+# --- The picture models of the auto-tagging edition. They are the same for every processor, so they are made once, on the
+# computer that builds the images.
+FROM --platform=$BUILDPLATFORM docker.io/library/python:3.14-slim-trixie AS models
+# onnxruntime would report its use to Microsoft
+ENV ORT_DISABLE_TELEMETRY=1
+RUN pip install --no-cache-dir onnx==1.23.2 onnxruntime==1.32.0
+COPY tools/prepare_models.py /build/
+RUN python /build/prepare_models.py /models
+
+# --- The server, the same in both editions
 # The Debian release is named, so a rebuild does not switch the system underneath.
-FROM docker.io/library/python:3.14-slim-trixie
+FROM docker.io/library/python:3.14-slim-trixie AS server
 
 # No .pyc files in the image, log lines appear at once, no pip cache or update checks
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -93,3 +104,17 @@ ENV PHOTOBOOK_HOST=0.0.0.0 \
 EXPOSE 8737
 
 CMD ["photobook-db", "serve"]
+
+# --- The auto-tagging edition
+FROM server AS autotag
+USER root
+RUN pip install '.[autotag]'
+COPY --from=models /models /opt/photobook-models
+USER photobook
+# The folder is what turns auto tagging on: without it the server has none.
+# The other line: onnxruntime would report its use to Microsoft.
+ENV PHOTOBOOK_AUTO_TAGGING_MODELS=/opt/photobook-models \
+    ORT_DISABLE_TELEMETRY=1
+
+# --- The standard edition: last, so that it is what a build without a target makes
+FROM server AS standard
