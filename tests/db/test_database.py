@@ -512,7 +512,7 @@ def test_undoing_0_3_0_gives_back_the_0_2_0_database(database_path: Path, tmp_pa
     assert comparable(schema(database_path)) == comparable(schema(fresh_0_2_0))
 
 
-TAG_OWNERS = "0004_tag_owners"
+RELEASE_0_3_2 = "0004_release_0_3_2"
 # Without the fixed values of rating and category
 OWNED_TAG_ROWS = (
     "SELECT namespace.name, tag.name, owner.name FROM tag JOIN namespace ON namespace.id = tag.namespace_id "
@@ -553,12 +553,28 @@ def add_tags_with_at_signs(database_path: Path) -> None:
     )
 
 
-def test_upgrade_to_owners_splits_names_and_gives_items_their_owners(database_path: Path) -> None:
+def test_upgrade_from_0_3_1_keeps_every_row(database_path: Path) -> None:
+    migrate(database_path, RELEASE_0_3_0)  # 0.3.1 changed nothing in the database
+    add_0_2_0_rows(database_path)
+    execute(database_path, "UPDATE media_tag SET position = 1024 WHERE media_id = 1 AND tag_id = 40")
+    links = "SELECT media_id, tag_id, added_at, position FROM media_tag ORDER BY tag_id, media_id"
+    queries = (USER_ROWS, MEDIA_0_2_0_ROWS, links, TAG_ROWS, JOB_KINDS)
+    before = [rows(database_path, query) for query in queries]
+
+    migrate(database_path, RELEASE_0_3_2)
+
+    assert [rows(database_path, query) for query in queries] == before
+    # No tag has an owner or implies another at first
+    assert rows(database_path, "SELECT DISTINCT owner_id FROM tag") == [(None,)]
+    assert rows(database_path, "SELECT COUNT(*) FROM tag_implication") == [(0,)]
+
+
+def test_upgrade_to_0_3_2_splits_names_and_gives_items_their_owners(database_path: Path) -> None:
     migrate(database_path, RELEASE_0_3_0)
     add_0_2_0_rows(database_path)
     add_tags_with_at_signs(database_path)
 
-    migrate(database_path, TAG_OWNERS)
+    migrate(database_path, RELEASE_0_3_2)
 
     assert rows(database_path, OWNED_TAG_ROWS) == [
         ("album", "trip", None), ("album", "trip_home", None),
@@ -581,12 +597,12 @@ def test_upgrade_to_owners_splits_names_and_gives_items_their_owners(database_pa
     assert rows(database_path, "SELECT COUNT(*) FROM tag WHERE id = 54") == [(0,)]
 
 
-def test_upgrade_to_owners_blocks_at_least_what_restrictions_blocked(database_path: Path) -> None:
+def test_upgrade_to_0_3_2_blocks_at_least_what_restrictions_blocked(database_path: Path) -> None:
     migrate(database_path, RELEASE_0_3_0)
     add_0_2_0_rows(database_path)
     add_tags_with_at_signs(database_path)
 
-    migrate(database_path, TAG_OWNERS)
+    migrate(database_path, RELEASE_0_3_2)
 
     assert rows(database_path, "SELECT term FROM user_restriction WHERE user_id = 5 ORDER BY term") == [
         ("album:trip*",),  # was album:trip@*: cut at the '@', it blocks more, never less
@@ -602,12 +618,16 @@ def test_upgrade_to_owners_blocks_at_least_what_restrictions_blocked(database_pa
     ]
 
 
-def test_undoing_owners_joins_them_to_the_names_again(database_path: Path, tmp_path: Path) -> None:
-    """The '_' that replaced an '@' stays, and so does the merged album."""
+def test_undoing_0_3_2_joins_owners_to_the_names_again(database_path: Path, tmp_path: Path) -> None:
+    """The '_' that replaced an '@' stays, and so does the merged album. Implications are forgotten."""
     migrate(database_path, RELEASE_0_3_0)
     add_0_2_0_rows(database_path)
     add_tags_with_at_signs(database_path)
-    migrate(database_path, TAG_OWNERS)
+    migrate(database_path, RELEASE_0_3_2)
+    execute(
+        database_path,
+        "INSERT INTO tag_implication (tag_id, implied_tag_id, created_at) VALUES (50, 41, '2026-12-13 10:00:00')",
+    )
 
     migrate(database_path, RELEASE_0_3_0, downgrade=True)
 

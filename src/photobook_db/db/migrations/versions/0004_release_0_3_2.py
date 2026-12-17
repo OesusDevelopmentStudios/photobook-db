@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Tag owners:
+"""From 0.3.1 to 0.3.2 in one step:
 - a tag may have an owner, a tag of the new built-in namespace "copyright": hero@sample_studio is another tag than
   hero, or hero@another_studio. A namespace of an admin's already called "copyright" becomes "old_copyright";
 - '@' now separates a tag's name from its owner. A name with one '@' between two names, in a namespace whose tags may
@@ -10,9 +10,11 @@
 - an item with an owned tag also has its owner's copyright tag;
 - restrictions and hidden filters follow the changed names. A restriction pattern with an '@' is cut there
   (album:trip@* becomes album:trip*), so that nobody sees more than before; a restriction naming no tag yet keeps the
-  form of an owned tag where one is allowed.
+  form of an owned tag where one is allowed;
+- a tag may imply others, as the admin sets them: an item with the tag (house) also gets those (building). There are
+  none at first.
 Undoing it joins each owner to its tag's name again (hero@sample_studio) and removes the copyright namespace; an '_'
-that replaced an '@' stays."""
+that replaced an '@' stays. It forgets the implications; the tags they gave stay, as ordinary tags."""
 
 import json
 import re
@@ -23,7 +25,7 @@ from datetime import UTC, datetime
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0004_tag_owners"
+revision: str = "0004_release_0_3_2"
 down_revision: str | None = "0003_release_0_3_0"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -66,8 +68,24 @@ def upgrade() -> None:
     _rewrite_restrictions(renamed)
     _rewrite_hidden_filters(renamed)
 
+    op.create_table(
+        "tag_implication",
+        sa.Column("tag_id", sa.Integer(), nullable=False),
+        sa.Column("implied_tag_id", sa.Integer(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.ForeignKeyConstraint(["tag_id"], ["tag.id"], name="fk_tag_implication_tag_id_tag", ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["implied_tag_id"], ["tag.id"], name="fk_tag_implication_implied_tag_id_tag", ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("tag_id", "implied_tag_id", name="pk_tag_implication"),
+    )
+    op.create_index("ix_tag_implication_implied_tag_id", "tag_implication", ["implied_tag_id"])
+
 
 def downgrade() -> None:
+    op.drop_index("ix_tag_implication_implied_tag_id", "tag_implication")
+    op.drop_table("tag_implication")
+
     connection = op.get_bind()
     connection.execute(sa.text(
         "UPDATE tag SET name = tag.name || '@' || owner.name, owner_id = NULL "
