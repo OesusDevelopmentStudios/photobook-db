@@ -74,6 +74,11 @@ class AccessService:
         namespace_names = self._namespace_names()
         return sorted({_checked_tag(tag, f"{field}.{index}", namespace_names) for index, tag in enumerate(tags)})
 
+    def matching(self, terms: list[str]) -> Restrictions:
+        """Tags and patterns, matched as restricted tags are."""
+        namespace_names = self._namespace_names()
+        return Restrictions([_parsed(term, namespace_names) for term in terms])
+
     def rewritten_terms(self, terms: list[str], rewrite: Callable[[str], str | None]) -> list[str]:
         """After a tag rename or delete, as restricted tags are rewritten: None removes a term, and either of two
         (hero|villain, when namesakes of a renamed tag remain) becomes both. Sorted, without repeats."""

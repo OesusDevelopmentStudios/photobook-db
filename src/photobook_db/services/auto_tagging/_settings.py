@@ -14,6 +14,7 @@ from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import AUTO_TAG_MODES, PICTURE_MODELS, AutoTagCategory, AutoTagTerm, Namespace, Tag
 from photobook_db.services.access import AccessService
 from photobook_db.services.auto_tagging._availability import HardwareCheck, Suitability
+from photobook_db.services.media import CategoryRules
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.utils.problems import Problem, validation_error
 
@@ -121,6 +122,11 @@ class AutoTaggingSettings:
             session.commit()
 
         return self._category_settings(category)
+
+    def tagger_rules(self, category: TagName) -> CategoryRules:
+        """What the tagger follows there now. Raises 404 not_found for a tag that is no category."""
+        settings = self.category(category)
+        return CategoryRules(category, self._access.matching(settings.skip), self._access.matching(settings.never))
 
     def restore_defaults(self) -> None:
         """The numbers of both models, and in every category the picture model and the terms. The main switch and the

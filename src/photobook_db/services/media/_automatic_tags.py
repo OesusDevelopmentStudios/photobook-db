@@ -10,6 +10,15 @@ from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, implied_tag
 
 
 @dataclass(frozen=True)
+class CategoryRules:
+    """What the tagger follows in one category; the terms are matched as restricted tags are."""
+
+    category: TagName
+    skip: Restrictions  # an item with a matching tag is left alone
+    never: Restrictions  # a matching tag is never added
+
+
+@dataclass(frozen=True)
 class AutomaticChange:
     """The tagger's change of one item."""
 
@@ -25,13 +34,14 @@ def may_add(
     implications: dict[TagName, list[TagName]],
     single_value: set[str],
     restrictions: Restrictions,
+    never: Restrictions,
 ) -> bool:
-    """Not if the tag, one it implies, or the owner of either is blocked on the item; not if it would replace a value of
-    a single-value namespace that a human gave, or that a restriction names: taking one off could show the item to a
-    restricted user. old_tags: the item's, with their origins; restrictions: every user's."""
+    """Not if the tag, one it implies, or the owner of either is blocked on the item or matches "never"; not if it would
+    replace a value of a single-value namespace that a human gave, or that a restriction names: taking one off could
+    show the item to a restricted user. old_tags: the item's, with their origins; restrictions: every user's."""
     brought = [tag, *implied_tags([tag], implications)]
     brought += [TagName(COPYRIGHT_NAMESPACE, one.owner) for one in brought if one.owner is not None]
-    if any(one in blocked for one in brought):
+    if any(one in blocked or never.is_tag_hidden(one) for one in brought):
         return False
 
     replaced = [

@@ -19,7 +19,7 @@ from photobook_db.db.models import (
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
-from photobook_db.services.media._automatic_tags import AutomaticChange, may_add, may_take_back
+from photobook_db.services.media._automatic_tags import AutomaticChange, CategoryRules, may_add, may_take_back
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
@@ -604,37 +604,45 @@ class MediaService:
         single_value = self._tags.single_value_namespace_names()
         return _ChangeRules(single_value, stored_implications(session), check, by, merged)
 
-    def apply_automatic_tags(self, changes: Sequence[AutomaticChange], restrictions: Restrictions) -> list[int]:
-        """The tagger's changes, one per item, in short transactions. No user's restrictions are checked, as for an
-        admin, but it adds and takes back only what may_add() and may_take_back() allow; an item it would give two
-        values of a single-value namespace through implications gets none of the additions. Deleted items are left
-        alone. restrictions: every user's. Files are not moved: returns the ids of the changed media, for a relayout."""
+    def apply_automatic_tags(
+        self, changes: Sequence[AutomaticChange], restrictions: Restrictions, category: CategoryRules
+    ) -> list[int]:
+        """The tagger's changes of one category's items, one per item, in short transactions. No user's restrictions
+        are checked, as for an admin, but it adds and takes back only what may_add() and may_take_back() allow; an item
+        it would give two values of a single-value namespace through implications gets none of the additions. Items
+        that are deleted, no longer of the category, or match its "skip" terms now are left alone. restrictions: every
+        user's. Files are not moved: returns the ids of the changed media, for a relayout."""
         changed_ids: list[int] = []
         for start in range(0, len(changes), _TAGGER_BATCH):
+            batch = changes[start:start + _TAGGER_BATCH]
             with self._database.session() as session:
-                changed_ids += self._apply_automatic_batch(session, changes[start:start + _TAGGER_BATCH], restrictions)
+                changed_ids += self._apply_automatic_batch(session, batch, restrictions, category)
                 session.commit()
 
         return changed_ids
 
     def _apply_automatic_batch(
-        self, session: Session, batch: Sequence[AutomaticChange], restrictions: Restrictions
+        self, session: Session, batch: Sequence[AutomaticChange], restrictions: Restrictions, category: CategoryRules
     ) -> list[int]:
         rules = self._rules(session, _no_check, "tagger")
         media_ids = [wanted.media_id for wanted in batch]
-        present = set(session.scalars(select(Media.id).where(Media.id.in_(media_ids), NOT_DELETED)))
+        category_id = tag_id_query(is_tag(category.category)).scalar_subquery()
+        of_category = select(media_tag.c.media_id).where(media_tag.c.tag_id == category_id)
+        present = set(session.scalars(
+            select(Media.id).where(Media.id.in_(media_ids), Media.id.in_(of_category), NOT_DELETED)
+        ))
         current_tags = _tags_with_origins_of(session, media_ids)
         blocks = _blocks_of(session, media_ids)
         changes: list[_TagChange] = []
         for wanted in batch:
-            if wanted.media_id not in present:
+            old_tags = dict(current_tags.get(wanted.media_id, []))
+            if wanted.media_id not in present or not category.skip.is_visible(old_tags):
                 continue
 
-            old_tags = dict(current_tags.get(wanted.media_id, []))
             blocked = blocks.get(wanted.media_id, set())
             added = [
                 tag for tag in wanted.added
-                if may_add(tag, old_tags, blocked, rules.implications, rules.single_value, restrictions)
+                if may_add(tag, old_tags, blocked, rules.implications, rules.single_value, restrictions, category.never)
             ]
             taken_back = {tag for tag in wanted.taken_back if may_take_back(tag, old_tags, restrictions)}
             change = _change_unless_conflicting(wanted.media_id, old_tags, added, taken_back, rules)
