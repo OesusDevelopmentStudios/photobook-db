@@ -76,6 +76,7 @@ class MediaRecord:
     updated_at: datetime
     imported_by_user_id: int | None
     tags: list[TagName]  # sorted by namespace, then name
+    auto_tags: list[TagName]  # those of `tags` the tagger gave, in the same order
     revision: int = 0
     media_kind: str = "image"
     duration_ms: int | None = None
@@ -160,7 +161,7 @@ class MediaService:
         """In the order of `media_ids`; ids that do not exist are left out."""
         with self._database.session() as session:
             media_rows = {media.id: media for media in session.scalars(select(Media).where(Media.id.in_(media_ids)))}
-            tags = _tags_of(session, list(media_rows))
+            tags = _tags_with_origins_of(session, list(media_rows))
             return [
                 _record_with_tags(media_rows[media_id], tags.get(media_id, []))
                 for media_id in media_ids
@@ -815,28 +816,54 @@ def _tag_ids(session: Session, tags: list[TagName]) -> list[int]:
 
 
 def _record(session: Session, media: Media) -> MediaRecord:
-    return _record_with_tags(media, _tags_of(session, [media.id]).get(media.id, []))
+    return _record_with_tags(media, _tags_with_origins_of(session, [media.id]).get(media.id, []))
 
 
 def _tags_of(session: Session, media_ids: list[int] | Select[tuple[int]]) -> dict[int, list[TagName]]:
+    return {
+        media_id: [tag for tag, _origin in tags] for media_id, tags in _tags_with_origins_of(session, media_ids).items()
+    }
+
+
+def _tags_with_origins_of(
+    session: Session, media_ids: list[int] | Select[tuple[int]]
+) -> dict[int, list[tuple[TagName, str]]]:
     """A query for the ids avoids SQLite's limit on the number of values in one statement."""
     tag_rows = session.execute(
         with_owner(
-            select(media_tag.c.media_id, Namespace.name, Tag.name, Owner.name)
+            select(media_tag.c.media_id, Namespace.name, Tag.name, Owner.name, media_tag.c.origin)
             .join(Tag, Tag.namespace_id == Namespace.id)
             .join(media_tag, media_tag.c.tag_id == Tag.id)
         )
         .where(media_tag.c.media_id.in_(media_ids))
         .order_by(Namespace.name, Tag.name, Owner.name)  # SQLite sorts NULL first: a tag without owner first
     )
-    tags: dict[int, list[TagName]] = {}
-    for media_id, namespace, name, owner in tag_rows:
-        tags.setdefault(media_id, []).append(TagName(namespace, name, owner))
+    tags: dict[int, list[tuple[TagName, str]]] = {}
+    for media_id, namespace, name, owner, origin in tag_rows:
+        tags.setdefault(media_id, []).append((TagName(namespace, name, owner), origin))
 
     return tags
 
 
-def _record_with_tags(media: Media, tags: list[TagName]) -> MediaRecord:
+def _automatic(tags: list[tuple[TagName, str]]) -> list[TagName]:
+    """Those the tagger gave. A copyright tag is there while the item has a tag of its owner, so it counts as given by
+    the tagger unless a human gave one of them; a meta tag describes the file, whoever added it."""
+    owners_by_humans = {tag.owner for tag, origin in tags if tag.owner is not None and origin != "auto"}
+    automatic = []
+    for tag, origin in tags:
+        if tag.namespace == COPYRIGHT_NAMESPACE:
+            by_tagger = tag.name not in owners_by_humans
+        else:
+            by_tagger = origin == "auto" and tag.namespace != META_NAMESPACE
+
+        if by_tagger:
+            automatic.append(tag)
+
+    return automatic
+
+
+def _record_with_tags(media: Media, tags_with_origins: list[tuple[TagName, str]]) -> MediaRecord:
+    tags = [tag for tag, _origin in tags_with_origins]
     return MediaRecord(
         id=media.id,
         sha256=media.sha256,
@@ -853,6 +880,7 @@ def _record_with_tags(media: Media, tags: list[TagName]) -> MediaRecord:
         updated_at=media.updated_at,
         imported_by_user_id=media.imported_by_user_id,
         tags=tags,
+        auto_tags=_automatic(tags_with_origins),
         revision=media.revision,
         media_kind=media.media_kind,
         duration_ms=media.duration_ms,

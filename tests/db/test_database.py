@@ -209,12 +209,21 @@ def test_constraints_are_named_as_the_models_name_them(database: Database, datab
 
     assert "CONSTRAINT ck_media_taken_at_source CHECK" in media_sql
     assert "CONSTRAINT ck_media_media_kind CHECK" in media_sql
+    [link_sql] = [sql for kind, name, sql in schema(database_path) if name == "media_tag"]
+    assert "CONSTRAINT ck_media_tag_origin CHECK" in link_sql
+
+
+def add_block(database_path: Path, media_id: int) -> None:
+    """The tagger never gives the item its tag summer again."""
+    execute(database_path, "INSERT INTO auto_tag_block (media_id, tag_id, created_at) "
+                           f"SELECT {media_id}, id, '2026-12-18 10:00:00' FROM tag WHERE name = 'summer'")
 
 
 def test_deleting_media_removes_what_refers_to_it(database: Database, database_path: Path) -> None:
     media_id = add_media_with_tag(database)
     execute(database_path, "INSERT INTO file_move (media_id, from_path, to_path, created_at) "
                            f"VALUES ({media_id}, 'a.jpg', 'b.jpg', '2025-01-01 00:00:00')")
+    add_block(database_path, media_id)
 
     with database.session() as session:
         session.execute(delete(Media).where(Media.id == media_id))
@@ -222,6 +231,29 @@ def test_deleting_media_removes_what_refers_to_it(database: Database, database_p
 
     assert rows(database_path, "SELECT COUNT(*) FROM media_tag") == [(0,)]
     assert rows(database_path, "SELECT COUNT(*) FROM file_move") == [(0,)]
+    assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_block") == [(0,)]
+
+
+def test_deleting_a_tag_removes_its_blocks(database: Database, database_path: Path) -> None:
+    media_id = add_media_with_tag(database)
+    add_block(database_path, media_id)
+
+    execute(database_path, "DELETE FROM media_tag", "DELETE FROM tag WHERE name = 'summer'")
+
+    assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_block") == [(0,)]
+
+
+def test_a_tag_of_an_item_is_a_humans_unless_told_otherwise(database: Database, database_path: Path) -> None:
+    add_media_with_tag(database)
+
+    assert rows(database_path, "SELECT origin FROM media_tag") == [("user",)]
+
+
+def test_refuses_an_unknown_origin(database: Database) -> None:
+    add_media_with_tag(database)
+
+    with pytest.raises(IntegrityError), database.engine.begin() as connection:
+        connection.execute(text("UPDATE media_tag SET origin = 'robot'"))
 
 
 def test_without_stored_ratings_the_defaults_become_tags(database_path: Path) -> None:
@@ -687,3 +719,39 @@ def test_undoing_0_3_2_joins_owners_to_the_names_again(database_path: Path, tmp_
     fresh_0_3_0 = tmp_path / "fresh.sqlite3"
     migrate(fresh_0_3_0, RELEASE_0_3_0)
     assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_0))
+
+
+TAG_ORIGINS = "0005_tag_origins"
+
+
+def test_upgrade_from_0_3_2_keeps_every_link_as_given_by_a_human(database_path: Path) -> None:
+    migrate(database_path, RELEASE_0_3_0)
+    add_0_2_0_rows(database_path)
+    add_tags_with_at_signs(database_path)
+    migrate(database_path, RELEASE_0_3_2)
+    links = "SELECT media_id, tag_id, added_at, position FROM media_tag ORDER BY tag_id, media_id"
+    queries = (USER_ROWS, MEDIA_0_2_0_ROWS, links, OWNED_TAG_ROWS, JOB_KINDS)
+    before = [rows(database_path, query) for query in queries]
+
+    migrate(database_path, TAG_ORIGINS)
+
+    assert [rows(database_path, query) for query in queries] == before
+    assert rows(database_path, "SELECT DISTINCT origin FROM media_tag") == [("user",)]
+    assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_block") == [(0,)]
+
+
+def test_undoing_tag_origins_keeps_the_automatic_tags_as_ordinary_ones(database_path: Path, tmp_path: Path) -> None:
+    migrate(database_path, RELEASE_0_3_0)
+    add_0_2_0_rows(database_path)
+    migrate(database_path, TAG_ORIGINS)
+    execute(database_path, "UPDATE media_tag SET origin = 'auto' WHERE media_id = 4 AND tag_id = 41")
+    add_block(database_path, 2)
+    links = "SELECT media_id, tag_id, added_at, position FROM media_tag ORDER BY tag_id, media_id"
+    before = rows(database_path, links)
+
+    migrate(database_path, RELEASE_0_3_2, downgrade=True)
+
+    assert rows(database_path, links) == before
+    fresh_0_3_2 = tmp_path / "fresh.sqlite3"
+    migrate(fresh_0_3_2, RELEASE_0_3_2)
+    assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_2))

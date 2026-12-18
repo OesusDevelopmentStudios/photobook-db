@@ -48,6 +48,9 @@ MEDIA_KINDS = ("image", "video")
 _MEDIA_KINDS_SQL = ", ".join(f"'{kind}'" for kind in MEDIA_KINDS)
 _ROLES_SQL = ", ".join(f"'{role}'" for role in ROLES)
 _JOB_STATUSES_SQL = ", ".join(f"'{status}'" for status in JOB_STATUSES)
+# Who gave an item a tag: a human, the tagger, or the tagger and then a human confirmed it
+TAG_ORIGINS = ("user", "auto", "kept")
+_TAG_ORIGINS_SQL = ", ".join(f"'{origin}'" for origin in TAG_ORIGINS)
 
 
 class Base(DeclarativeBase):
@@ -140,10 +143,22 @@ media_tag = Table(
     Column("added_at", DateTime, nullable=False, default=utc_now),  # an album changed last when one was added
     # Only for album tags: the media's order in the album, with gaps so that a move mostly changes one row
     Column("position", Integer, nullable=True),
+    Column("origin", String, nullable=False, server_default="user"),
+    CheckConstraint(f"origin IN ({_TAG_ORIGINS_SQL})", name="origin"),
     Index(None, "tag_id", "media_id"),  # finds the media with a tag
     Index(None, "tag_id", "added_at", "media_id"),
     Index(None, "tag_id", "position"),  # an album's media, in their order
 )
+
+
+class AutoTagBlock(Base):
+    """The tagger never adds this tag to this item again: a human took it off after the tagger had added it."""
+
+    __tablename__ = "auto_tag_block"
+
+    media_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
 class User(Base):

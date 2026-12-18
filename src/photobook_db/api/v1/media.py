@@ -96,6 +96,11 @@ class MediaObject(BaseModel):
     tags: list[str] = Field(
         description="Sorted by namespace, then name", examples=[["category:photo", "general:summer"]]
     )
+    auto_tags: list[str] = Field(
+        description="Those of `tags` the server added automatically, in the same order. A copyright tag is listed when "
+        "every tag of its owner is; meta tags never are.",
+        examples=[["general:summer"]],
+    )
     links: MediaLinks
     media_kind: Literal["image", "video"]
     video: VideoDetails | None = Field(
@@ -522,6 +527,7 @@ def _media_object(record: MediaRecord) -> MediaObject:
         updated_at=as_utc(record.updated_at),
         revision=record.revision,
         tags=[str(tag) for tag in record.tags],
+        auto_tags=[str(tag) for tag in record.auto_tags],
         links=MediaLinks(
             self=base,
             file=f"{base}/file{rev}",

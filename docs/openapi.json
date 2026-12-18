@@ -2528,6 +2528,19 @@
               ]
             ]
           },
+          "auto_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Auto Tags",
+            "description": "Those of `tags` the server added automatically, in the same order. A copyright tag is listed when every tag of its owner is; meta tags never are.",
+            "examples": [
+              [
+                "general:summer"
+              ]
+            ]
+          },
           "links": {
             "$ref": "#/components/schemas/MediaLinks"
           },
@@ -2567,6 +2580,7 @@
           "updated_at",
           "revision",
           "tags",
+          "auto_tags",
           "links",
           "media_kind"
         ],
