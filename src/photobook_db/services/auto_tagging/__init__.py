@@ -4,6 +4,13 @@
 """Tags added by the server itself, learned from the users' tags. The tagger runs only in the auto-tagging edition of
 the image; its settings exist in both, so that a switch of the edition keeps them."""
 
+from photobook_db.services.auto_tagging._availability import (
+    HardwareCheck,
+    Machine,
+    Suitability,
+    check_hardware,
+    this_machine,
+)
 from photobook_db.services.auto_tagging._fingerprints import Fingerprints, Picture
 from photobook_db.services.auto_tagging._settings import (
     CATEGORY_NAMESPACE,
@@ -32,9 +39,14 @@ __all__ = [
     "AutoTaggingSettings",
     "CategorySettings",
     "Fingerprints",
+    "HardwareCheck",
+    "Machine",
     "ModelNumbers",
     "Picture",
+    "Suitability",
     "TaggerFailed",
     "TaggerProcess",
+    "check_hardware",
     "tagger_command",
+    "this_machine",
 ]

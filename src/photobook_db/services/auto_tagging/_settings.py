@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import AUTO_TAG_MODES, PICTURE_MODELS, AutoTagCategory, AutoTagTerm, Namespace, Tag
 from photobook_db.services.access import AccessService
+from photobook_db.services.auto_tagging._availability import HardwareCheck, Suitability
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.utils.problems import Problem, validation_error
 
@@ -43,16 +44,29 @@ class CategorySettings:
 
 
 class AutoTaggingSettings:
-    def __init__(self, database: Database, settings: SettingsStore, tags: TagsService, access: AccessService) -> None:
+    def __init__(
+        self,
+        database: Database,
+        settings: SettingsStore,
+        tags: TagsService,
+        access: AccessService,
+        hardware: Callable[[], HardwareCheck | None] = lambda: None,
+    ) -> None:
+        """hardware: this start's check of the computer, None while it runs."""
         self._database = database
         self._settings = settings
         self._tags = tags
         self._access = access
+        self._hardware = hardware
 
     def is_on(self) -> bool:
         return self._settings.get(SWITCH_SETTING) is not False
 
     def turn(self, on: bool) -> None:
+        """Raises 409 auto_tagging_not_possible for on, if this computer cannot run the tagger."""
+        if on:
+            self._check_possible()
+
         self._settings.set(SWITCH_SETTING, on)
 
     def numbers(self, model: str) -> ModelNumbers:
@@ -86,11 +100,13 @@ class AutoTaggingSettings:
     def change_category(
         self, category: TagName, mode: str, model: str | None, skip: list[str], never: list[str]
     ) -> CategorySettings:
-        """Raises 404 not_found for a tag that is no category, or 422 validation_error naming the field (and the line of
-        a term, which is checked as a restricted tag is)."""
+        """Raises 404 not_found for a tag that is no category, 422 validation_error naming the field (and the line of a
+        term, which is checked as a restricted tag is), or 409 auto_tagging_not_possible for a mode other than off."""
         self._check_category(category)
         if mode not in AUTO_TAG_MODES:
             raise validation_error("mode", f"One of {', '.join(AUTO_TAG_MODES)}")
+        if mode != "off":
+            self._check_possible()
         if model is not None and model not in PICTURE_MODELS:
             raise validation_error("model", f"One of {', '.join(PICTURE_MODELS)}, or none for automatic")
 
@@ -163,6 +179,14 @@ class AutoTaggingSettings:
                 row.model,
                 [term for kind, term in terms if kind == "skip"],
                 [term for kind, term in terms if kind == "never"],
+            )
+
+    def _check_possible(self) -> None:
+        """Not recommended is still allowed, and so is anything while the check runs: the tagger waits for it."""
+        hardware = self._hardware()
+        if hardware is not None and hardware.suitability == Suitability.NOT_POSSIBLE:
+            raise Problem(
+                409, "auto_tagging_not_possible", "Auto tagging is not possible", "; ".join(hardware.shortfalls)
             )
 
     def _category_names(self) -> list[str]:
