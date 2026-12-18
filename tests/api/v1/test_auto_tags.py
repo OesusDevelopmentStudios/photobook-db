@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from photobook_db.services.tags import TagName
 
-from ...helpers import upload_jpeg
+from ...helpers import change_tags, upload_jpeg
 
 TAG_ROW = (
     "SELECT tag.id FROM tag JOIN namespace ON namespace.id = tag.namespace_id "
@@ -110,3 +110,21 @@ def test_a_meta_tag_is_never_listed(client: TestClient, user_headers: dict[str, 
 
     assert "meta:jpeg" in found["tags"]
     assert found["auto_tags"] == ["general:summer"]
+
+
+def test_the_app_keeps_a_tag_by_adding_it_and_blocks_one_by_taking_it_off(
+    client: TestClient, user_headers: dict[str, str]
+) -> None:
+    media_id = upload_jpeg(client, user_headers, "red", tags=["general:summer", "general:house"])
+    set_origin(client, media_id, "auto", "general:summer", "general:house")
+
+    kept = change_tags(client, user_headers, media_id, add_tags=["general:summer"], remove_tags=["general:house"])
+
+    assert kept.status_code == 200, kept.text
+    assert item(client, user_headers, media_id)["auto_tags"] == []
+    with client.app.state.database.engine.connect() as connection:
+        blocked = connection.exec_driver_sql(
+            "SELECT tag.name FROM auto_tag_block JOIN tag ON tag.id = auto_tag_block.tag_id WHERE media_id = ?",
+            (media_id,),
+        ).all()
+    assert blocked == [("house",)]
