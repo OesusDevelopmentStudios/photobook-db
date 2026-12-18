@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-from photobook_db.services.media._automatic_tags import AutomaticChange, CategoryRules
+from photobook_db.services.media._automatic_tags import AutomaticChange, CategoryRules, TaggingItem, matches
 from photobook_db.services.media._rotation import RotationService
 from photobook_db.services.media._service import (
     DELETIONS_KEPT_FOR,
     DeletedItem,
     DeletionInfo,
+    MediaEvent,
     MediaRecord,
     MediaService,
     NewMedia,
@@ -19,9 +20,12 @@ __all__ = [
     "DELETIONS_KEPT_FOR",
     "DeletedItem",
     "DeletionInfo",
+    "MediaEvent",
     "MediaRecord",
     "MediaService",
     "NewMedia",
     "RotationService",
+    "TaggingItem",
     "duplicate_media",
+    "matches",
 ]

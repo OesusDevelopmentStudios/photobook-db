@@ -20,6 +20,7 @@ from photobook_db.services.auto_tagging._learning_requests import (
     TagItems,
     TagResult,
 )
+from photobook_db.services.auto_tagging._service import AutoTagging, CategoryState
 from photobook_db.services.auto_tagging._settings import (
     CATEGORY_NAMESPACE,
     DEFAULT_NEVER,
@@ -46,8 +47,10 @@ __all__ = [
     "MIN_EXAMPLES_LIMITS",
     "ApplyRequest",
     "ApplyResult",
+    "AutoTagging",
     "AutoTaggingSettings",
     "CategorySettings",
+    "CategoryState",
     "Fingerprints",
     "HardwareCheck",
     "LearnRequest",

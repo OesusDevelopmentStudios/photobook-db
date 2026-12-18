@@ -60,6 +60,7 @@ class TagCount:
 
 
 META_NAMESPACE = "meta"
+CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
 ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
 # Besides these, namespaces with fixed values (ratings) have no owners
 _WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)

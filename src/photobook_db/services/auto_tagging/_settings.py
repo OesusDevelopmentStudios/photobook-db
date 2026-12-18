@@ -15,10 +15,9 @@ from photobook_db.db.models import AUTO_TAG_MODES, PICTURE_MODELS, AutoTagCatego
 from photobook_db.services.access import AccessService
 from photobook_db.services.auto_tagging._availability import HardwareCheck, Suitability
 from photobook_db.services.media import CategoryRules
-from photobook_db.services.tags import TagName, TagsService
+from photobook_db.services.tags import CATEGORY_NAMESPACE, TagName, TagsService
 from photobook_db.utils.problems import Problem, validation_error
 
-CATEGORY_NAMESPACE = "category"
 SWITCH_SETTING = "auto_tagging"  # on unless an admin turns it off; the categories are off at first
 NUMBERS_SETTING = "auto_tagging_numbers"
 MIN_EXAMPLES_LIMITS = (20, 10_000)  # below 20 the test has too few items in each part to mean anything
@@ -59,6 +58,15 @@ class AutoTaggingSettings:
         self._tags = tags
         self._access = access
         self._hardware = hardware
+        self._listeners: list[Callable[[], None]] = []
+
+    def add_listener(self, listener: Callable[[], None]) -> None:
+        """Called after any change; it must return at once."""
+        self._listeners.append(listener)
+
+    def _changed(self) -> None:
+        for listener in self._listeners:
+            listener()
 
     def is_on(self) -> bool:
         return self._settings.get(SWITCH_SETTING) is not False
@@ -69,6 +77,7 @@ class AutoTaggingSettings:
             self._check_possible()
 
         self._settings.set(SWITCH_SETTING, on)
+        self._changed()
 
     def numbers(self, model: str) -> ModelNumbers:
         stored = (self._settings.get(NUMBERS_SETTING) or {}).get(model)
@@ -88,6 +97,7 @@ class AutoTaggingSettings:
         stored = dict(self._settings.get(NUMBERS_SETTING) or {})
         stored[model] = [min_examples, min_accuracy]
         self._settings.set(NUMBERS_SETTING, stored)
+        self._changed()
 
     def categories(self) -> list[CategorySettings]:
         """One for every value of the category namespace, in their order."""
@@ -121,6 +131,7 @@ class AutoTaggingSettings:
             _replace_terms(session, category_id, terms)
             session.commit()
 
+        self._changed()
         return self._category_settings(category)
 
     def tagger_rules(self, category: TagName) -> CategoryRules:
@@ -138,6 +149,8 @@ class AutoTaggingSettings:
                 _replace_terms(session, category_id, {"skip": [], "never": DEFAULT_NEVER})
 
             session.commit()
+
+        self._changed()
 
     def rewrite_terms(self, rewrite: Callable[[str], str | None]) -> None:
         """After a tag rename or delete, as restricted tags are rewritten, so that a term never names less."""

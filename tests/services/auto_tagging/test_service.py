@@ -1,0 +1,487 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""The auto tagging thread, one step at a time, with a clock of the test's own and a stand-in for the tagger process.
+The media, tags and settings are real."""
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from photobook_db.db import Database
+from photobook_db.services.auto_tagging import (
+    ApplyRequest,
+    ApplyResult,
+    AutoTagging,
+    Fingerprints,
+    HardwareCheck,
+    LearnRequest,
+    LearnResult,
+    Machine,
+    ModelChoice,
+    Picture,
+    Suitability,
+    TaggerFailed,
+    TagResult,
+)
+from photobook_db.services.auto_tagging._availability import GIB
+from photobook_db.services.auto_tagging._models import MODELS
+from photobook_db.services.auto_tagging._service import (
+    LEARN_AFTER_CHANGES_SECONDS,
+    LEARN_AT_MOST_EVERY_SECONDS,
+    READ_AT_ONCE,
+    READ_IN_ONE_STEP,
+    RETRY_AFTER_FAILURE_SECONDS,
+)
+from photobook_db.services.tags import TagName
+
+from ..media.origins_library import TAGGED, Library
+
+SUITABLE = HardwareCheck(Suitability.SUITABLE, Machine("x86_64", True, 4, 4 * GIB, GIB), {}, [])
+READY = TagResult(80, 0.95, 0.5, True)
+
+
+class FakeTagger:
+    """Keeps what it reads in the fingerprints file, as the process does; learns and applies as the test says; may
+    fail."""
+
+    def __init__(self, store: Fingerprints) -> None:
+        self.store = store
+        self.read_requests: list[tuple[str, int]] = []
+        self.learn_requests: list[LearnRequest] = []
+        self.unreadable: set[str] = set()  # sha256
+        self.learned: Callable[[LearnRequest], LearnResult] = lambda request: LearnResult(request.model)
+        self.applied: Callable[[ApplyRequest], ApplyResult] = lambda request: ApplyResult(
+            [[] for _ in request.pictures], [[] for _ in request.pictures], []
+        )
+        self.fails = False
+        self.stopped = False
+        self.automatic = "drawings"  # the model it would choose under Automatic
+
+    def fingerprint(self, model: str, pictures: list[tuple[Picture, Path]]) -> set[str]:
+        if self.fails:
+            raise TaggerFailed("the test broke it")
+
+        assert all(path.is_file() for _picture, path in pictures)
+        self.read_requests.append((model, len(pictures)))
+        failed = {picture.sha256 for picture, _path in pictures if picture.sha256 in self.unreadable}
+        save(self.store, model, [picture for picture, _path in pictures if picture.sha256 not in failed])
+        return failed
+
+    def learn(self, request: LearnRequest) -> LearnResult:
+        self.learn_requests.append(request)
+        model = request.model or self.automatic
+        missing = self.store.missing(MODELS[model].key, request.pictures)
+        return LearnResult(request.model, missing={model: missing}) if missing else self.learned(request)
+
+    def apply(self, request: ApplyRequest) -> ApplyResult:
+        missing = self.store.missing(MODELS[request.model].key, request.pictures)
+        return ApplyResult([], [], missing) if missing else self.applied(request)
+
+    def end_if_idle(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+def save(store: Fingerprints, model: str, pictures: list[Picture]) -> None:
+    store.save(MODELS[model].key, [(picture, b"fingerprint") for picture in pictures])
+
+
+def read(store: Fingerprints, model: str, pictures: list[Picture]) -> set[Picture]:
+    """Those of them with a fingerprint by the model."""
+    return set(pictures) - set(store.missing(MODELS[model].key, pictures))
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class Setup:
+    def __init__(self, library: Library, tmp_path: Path) -> None:
+        self.library = library
+        self.clock = Clock()
+        self.hardware: HardwareCheck | None = SUITABLE
+        tmp_path.mkdir()
+        self.fingerprints = Fingerprints(tmp_path / "autotag.sqlite3")
+        self.fingerprints.prepare()
+        self.tagger = FakeTagger(self.fingerprints)
+        self.auto_tagging = AutoTagging(
+            library.auto_tagging,
+            library.media,
+            library.access,
+            library.previews,
+            library.storage,
+            library.tags,
+            self.fingerprints,
+            self.tagger,
+            lambda: self.hardware,
+            self.clock,
+        )
+
+    def turn_on(self, mode: str = "tagging", model: str | None = "drawings", skip: tuple[str, ...] = ()) -> None:
+        self.library.auto_tagging.change_category(TAGGED, mode, model, list(skip), ["rating:*"])
+
+    def run(self) -> int:
+        """Until there is nothing more to do; gives the steps."""
+        steps = 0
+        while self.auto_tagging.step():
+            steps += 1
+            assert steps < 100
+
+        return steps
+
+
+@pytest.fixture
+def library(database: Database, tmp_path: Path) -> Library:
+    return Library(database, tmp_path)
+
+
+@pytest.fixture
+def setup(library: Library, tmp_path: Path) -> Setup:
+    return Setup(library, tmp_path / "tagger")
+
+
+def adding(tag: str, *places: int) -> Callable[[LearnRequest], LearnResult]:
+    """Learns the tag, to be added to those items of the request."""
+    return lambda request: LearnResult(
+        request.model, tags={tag: READY}, add={tag: list(places)}, take_back={tag: []}
+    )
+
+
+def applying(tag: str) -> Callable[[ApplyRequest], ApplyResult]:
+    """Adds the tag to every picture."""
+    return lambda request: ApplyResult([[tag] for _ in request.pictures], [[] for _ in request.pictures], [])
+
+
+# When it works
+
+
+@pytest.mark.parametrize(
+    "stopping",
+    [
+        lambda setup: setup.library.auto_tagging.turn(False),
+        lambda setup: setattr(setup, "hardware", None),  # still checking
+        lambda setup: setattr(setup, "hardware", HardwareCheck(Suitability.NOT_POSSIBLE, SUITABLE.machine, {}, [])),
+    ],
+)
+def test_nothing_is_done_while_it_is_off_or_cannot_run(setup: Setup, stopping: Callable[[Setup], None]) -> None:
+    setup.library.add_media("red", ("general:house",))
+    setup.turn_on()
+    stopping(setup)
+
+    assert setup.run() == 0
+    assert setup.tagger.learn_requests == []
+
+
+def test_a_category_that_is_off_is_left_alone(setup: Setup) -> None:
+    setup.library.add_media("red", ("general:house",))
+
+    assert setup.run() == 0
+
+
+def test_a_failure_pauses_everything_for_a_while(setup: Setup) -> None:
+    setup.library.add_media("red", ("general:house",))
+    setup.turn_on()
+    setup.tagger.fails = True
+
+    assert not setup.auto_tagging.step()
+    setup.tagger.fails = False
+    setup.clock.now += RETRY_AFTER_FAILURE_SECONDS - 1
+    assert setup.run() == 0
+
+    setup.clock.now += 1
+    assert setup.run() > 0
+
+
+# Learning
+
+
+def test_reads_what_it_lacks_in_small_parts_then_learns(setup: Setup) -> None:
+    items = [setup.library.add_media(f"#{index * 3:02x}4080", ("general:house",)).id for index in range(70)]
+    setup.turn_on()
+
+    assert setup.auto_tagging.step()  # reads the first part
+    assert setup.tagger.read_requests == [("drawings", READ_AT_ONCE)] * (READ_IN_ONE_STEP // READ_AT_ONCE)
+    assert setup.auto_tagging.state(TAGGED).unread == len(items)
+
+    setup.run()
+
+    pictures = [Picture(item.sha256, 0) for item in setup.library.media.tagging_items(TAGGED)]
+    assert len(read(setup.fingerprints, "drawings", pictures)) == len(items)
+    state = setup.auto_tagging.state(TAGGED)
+    assert (state.pictures, state.unread, state.learned_at) == (len(items), 0, setup.clock.now)
+
+
+def test_tagging_adds_what_it_learned_and_takes_back_its_own(setup: Setup) -> None:
+    lacks = setup.library.add_media("red", ("general:summer",)).id
+    has = setup.library.add_media("blue", ("general:summer", "general:house")).id
+    setup.library.give(has, "auto", "general:house")
+    setup.turn_on()
+    setup.tagger.learned = lambda request: LearnResult(
+        "drawings", tags={"general:house": READY}, add={"general:house": [0]}, take_back={"general:house": [1]}
+    )
+
+    setup.run()
+
+    assert setup.library.origins(lacks) == {"general:house": "auto", "general:summer": "user"}
+    assert setup.library.origins(has) == {"general:summer": "user"}
+    assert setup.auto_tagging.state(TAGGED).additions == {"general:house": 1}
+
+
+def test_learning_only_shows_what_it_would_add(setup: Setup) -> None:
+    item = setup.library.add_media("red", ("general:summer",)).id
+    setup.turn_on("learning")
+    setup.tagger.learned = adding("general:house", 0)
+
+    setup.run()
+
+    assert setup.library.origins(item) == {"general:summer": "user"}
+    state = setup.auto_tagging.state(TAGGED)
+    assert (state.tags, state.additions) == ({"general:house": READY}, {"general:house": 1})
+
+
+def test_asks_to_learn_the_tags_of_the_learned_kinds_from_its_items(setup: Setup) -> None:
+    library = setup.library
+    library.auto_tagging.change_numbers("drawings", 20, 90)
+    skipped = library.add_media("white", ("general:sketch",)).id
+    items = [
+        library.add_media(f"#{index * 9:02x}6060", (
+            "general:house", "album:trip", "author:sample_artist", "character:hero@sample_studio", "rating:public"
+        )).id
+        for index in range(20)
+    ]
+    library.give(items[0], "auto", "general:house")
+    library.add_media("black", ("general:house",))
+    library.add_media("grey", ("general:house",))
+    library.change(items[-1], remove=("general:house",))  # blocks nothing: a human's tag
+    few = library.add_media("green", ("general:kid",)).id
+    never = ["character:*", "rating:*"]
+    library.auto_tagging.change_category(TAGGED, "learning", "drawings", ["general:sketch"], never)
+    save(setup.fingerprints, "drawings", [Picture(item.sha256, 0) for item in library.media.tagging_items(TAGGED)])
+
+    setup.run()
+
+    [request] = setup.tagger.learn_requests
+    looked_at = [item for item in library.media.tagging_items(TAGGED) if item.id != skipped]
+    places = {item.id: place for place, item in enumerate(looked_at)}
+    assert skipped not in places and few in places
+    assert request.numbers == {"drawings": (20, 90), "photos": (100, 90)}
+    assert list(request.tags) == ["general:house"]  # album, author (the path's), never added, rating, too few
+    house = request.tags["general:house"]
+    assert (house.automatic, house.removed) == ([places[items[0]]], [])
+    assert len(house.yes) == 20  # 18 of the items, the black and the grey one
+    assert request.human_tag_counts[places[items[1]]] == 1 and request.human_tag_counts[places[items[0]]] == 0
+    assert request.human_tag_counts[places[few]] == 1
+
+
+def test_blocked_tags_are_its_clear_noes(setup: Setup) -> None:
+    library = setup.library
+    library.auto_tagging.change_numbers("drawings", 20, 90)
+    items = [library.add_media(f"#{index * 9:02x}6060", ("general:house",)).id for index in range(21)]
+    library.give(items[0], "auto", "general:house")
+    library.change(items[0], remove=("general:house",))
+    setup.turn_on("learning")
+    save(setup.fingerprints, "drawings", [Picture(item.sha256, 0) for item in library.media.tagging_items(TAGGED)])
+
+    setup.run()
+
+    assert setup.tagger.learn_requests[0].tags["general:house"].removed == [0]
+
+
+def test_a_picture_it_cannot_read_is_left_out(setup: Setup) -> None:
+    unreadable = setup.library.add_media("red", ("general:house",))
+    readable = setup.library.add_media("blue", ("general:house",))
+    setup.tagger.unreadable = {unreadable.sha256}
+    setup.turn_on()
+
+    setup.run()
+
+    assert setup.tagger.learn_requests[-1].pictures == [Picture(readable.sha256, 0)]
+
+
+# When it learns again
+
+
+def learned_once(setup: Setup) -> int:
+    """With house ready; it adds the tag to nothing yet."""
+    item = setup.library.add_media("red", ("general:house",)).id
+    setup.turn_on()
+    setup.tagger.learned = adding("general:house")
+    setup.run()
+    setup.tagger.learn_requests.clear()
+    return item
+
+
+def test_a_human_tag_change_is_learned_10_minutes_after_the_last_but_once_an_hour(setup: Setup) -> None:
+    item = learned_once(setup)
+    setup.clock.now += LEARN_AT_MOST_EVERY_SECONDS - LEARN_AFTER_CHANGES_SECONDS - 60
+    setup.library.change(item, add=("general:kid",))
+    setup.run()  # notes the change
+    setup.clock.now += LEARN_AFTER_CHANGES_SECONDS - 1
+    assert setup.run() == 0  # not 10 minutes yet
+
+    setup.clock.now += 1
+    assert setup.run() == 0  # 10 minutes, but not an hour since it learned
+
+    setup.clock.now += 60
+    assert setup.run() > 0
+    assert len(setup.tagger.learn_requests) == 1
+
+
+def test_after_an_hour_it_still_waits_10_minutes_after_the_last_change(setup: Setup) -> None:
+    item = learned_once(setup)
+    setup.clock.now += 2 * LEARN_AT_MOST_EVERY_SECONDS
+    setup.library.change(item, add=("general:kid",))
+    setup.run()  # notes the change
+
+    setup.clock.now += LEARN_AFTER_CHANGES_SECONDS - 1
+    assert setup.run() == 0
+
+    setup.clock.now += 1
+    assert setup.run() > 0
+
+
+def test_the_taggers_own_changes_do_not_make_it_learn_again(setup: Setup) -> None:
+    learned_once(setup)
+    lacks = setup.library.add_media("blue", ("general:summer",)).id
+    setup.tagger.learned = adding("general:house", 1)
+    setup.library.auto_tagging.change_numbers("drawings", 60, 90)  # learns again at once, adding house
+    setup.run()
+    assert setup.library.origins(lacks)["general:house"] == "auto"
+    setup.tagger.learn_requests.clear()
+
+    setup.clock.now += 2 * LEARN_AT_MOST_EVERY_SECONDS
+
+    assert setup.run() == 0
+
+
+def test_a_settings_change_is_learned_at_once(setup: Setup) -> None:
+    learned_once(setup)
+
+    setup.library.auto_tagging.change_numbers("drawings", 80, 90)
+
+    assert setup.run() > 0
+    assert setup.tagger.learn_requests[0].numbers["drawings"] == (80, 90)
+
+
+def test_a_categorys_changed_terms_are_learned_at_once(setup: Setup) -> None:
+    learned_once(setup)
+
+    setup.turn_on(skip=("general:house",))
+
+    assert setup.run() > 0
+    assert setup.tagger.learn_requests[0].pictures == []
+
+
+# New items
+
+
+def test_a_new_item_gets_the_learned_tags_at_once(setup: Setup) -> None:
+    learned_once(setup)
+    setup.tagger.applied = applying("general:kid")
+    setup.library.tags.create_tag(TagName("general", "kid"))
+
+    new = setup.library.add_media("blue", ("general:summer",)).id
+    setup.auto_tagging.step()
+
+    assert setup.library.origins(new) == {"general:kid": "auto", "general:summer": "user"}
+
+
+def test_an_item_with_a_new_file_is_read_again_and_tagged(setup: Setup) -> None:
+    item = learned_once(setup)
+    setup.tagger.applied = applying("general:kid")
+    setup.library.tags.create_tag(TagName("general", "kid"))
+    turned = setup.library.media.record_file_change(item, 8, 8, 100)  # as a saved rotation does
+    setup.library.previews.create_thumbnails(setup.library.library_dir / turned.storage_path, turned.sha256, 1)
+
+    setup.auto_tagging.step()
+
+    assert read(setup.fingerprints, "drawings", [Picture(turned.sha256, 1)])
+    assert setup.library.origins(item)["general:kid"] == "auto"
+
+
+def test_a_new_item_read_before_is_not_read_again(setup: Setup) -> None:
+    item = learned_once(setup)
+    with setup.library.database.engine.begin() as connection:
+        connection.exec_driver_sql("INSERT INTO deletion (id, user_id, created_at) VALUES (1, NULL, datetime('now'))")
+        connection.exec_driver_sql(f"UPDATE media SET deletion_id = 1 WHERE id = {item}")
+    setup.tagger.read_requests.clear()
+
+    setup.library.media.undo_deletion(1)  # new to the tagger
+    setup.auto_tagging.step()
+
+    assert setup.tagger.read_requests == []
+
+
+def test_a_tag_deleted_since_the_learning_is_not_made_again(setup: Setup) -> None:
+    learned_once(setup)
+    setup.tagger.applied = applying("general:gone")
+
+    new = setup.library.add_media("blue", ("general:summer",)).id
+    setup.auto_tagging.step()
+
+    assert setup.library.origins(new) == {"general:summer": "user"}
+    assert not setup.library.tags.tag_exists(TagName("general", "gone"))
+
+
+@pytest.mark.parametrize("mode", ["learning", "off"])
+def test_a_new_item_gets_no_tags_unless_its_category_is_tagging(setup: Setup, mode: str) -> None:
+    learned_once(setup)
+    setup.turn_on(mode)
+    setup.run()
+    setup.tagger.applied = applying("general:house")
+
+    new = setup.library.add_media("blue", ("general:summer",)).id
+    setup.run()
+
+    assert setup.library.origins(new) == {"general:summer": "user"}
+
+
+def test_under_automatic_new_items_get_tags_with_the_model_chosen(setup: Setup) -> None:
+    setup.turn_on(model=None)
+    setup.library.tags.create_tag(TagName("general", "house"))
+    setup.tagger.automatic = "photos"
+    setup.tagger.learned = lambda request: LearnResult("photos", tags={"general:house": READY})
+    setup.tagger.applied = applying("general:house")
+    first = setup.library.add_media("blue", ("general:summer",)).id
+    setup.run()  # what the process does: it compares, chooses, keeps the choice
+    setup.fingerprints.save_model_choice(str(TAGGED), ModelChoice("photos", 1, {}))
+
+    second = setup.library.add_media("red", ("general:summer",)).id
+    setup.auto_tagging.step()
+
+    assert setup.library.origins(first) == {"general:summer": "user"}  # learned with nothing to add to it
+    assert setup.library.origins(second) == {"general:house": "auto", "general:summer": "user"}
+    assert setup.tagger.read_requests[-1] == ("photos", 1)
+
+
+def test_new_items_wait_for_the_tagger_after_a_failure(setup: Setup) -> None:
+    learned_once(setup)
+    setup.tagger.applied = applying("general:kid")
+    setup.library.tags.create_tag(TagName("general", "kid"))
+    setup.tagger.fails = True
+    new = setup.library.add_media("blue", ("general:summer",)).id
+    setup.auto_tagging.step()
+
+    setup.tagger.fails = False
+    setup.clock.now += RETRY_AFTER_FAILURE_SECONDS
+    setup.run()
+
+    assert setup.library.origins(new)["general:kid"] == "auto"
+
+
+# The thread
+
+
+def test_the_thread_starts_and_stops_with_the_tagger(setup: Setup) -> None:
+    setup.auto_tagging.start()
+    setup.auto_tagging.stop()
+
+    assert setup.tagger.stopped

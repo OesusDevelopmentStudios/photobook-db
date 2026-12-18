@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Literal
 from datetime import datetime, timedelta
@@ -19,10 +19,17 @@ from photobook_db.db.models import (
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
-from photobook_db.services.media._automatic_tags import AutomaticChange, CategoryRules, may_add, may_take_back
+from photobook_db.services.media._automatic_tags import (
+    AutomaticChange,
+    CategoryRules,
+    TaggingItem,
+    may_add,
+    may_take_back,
+)
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
+    CATEGORY_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     META_NAMESPACE,
     Owner,
@@ -139,11 +146,25 @@ TagChangeCheck = Callable[[list[TagName]], None]
 _logger = logging.getLogger(__name__)
 
 
+MediaEvent = Literal["new", "file", "tags"]  # an item came (or came back), its file changed, a human changed its tags
+
+
 class MediaService:
     def __init__(self, database: Database, tags: TagsService, storage: StorageService) -> None:
         self._database = database
+        self._listeners: list[Callable[[MediaEvent, list[int]], None]] = []
         self._tags = tags
         self._storage = storage
+
+    def add_listener(self, listener: Callable[[MediaEvent, list[int]], None]) -> None:
+        """Called with the ids of the media concerned, from the thread that changed them, maybe just before the commit;
+        not for the tagger's own changes. It must return at once."""
+        self._listeners.append(listener)
+
+    def _tell(self, event: MediaEvent, media_ids: list[int]) -> None:
+        if media_ids:
+            for listener in self._listeners:
+                listener(event, media_ids)
 
     def get_media(self, media_id: int) -> MediaRecord:
         with self._database.session() as session:
@@ -375,12 +396,13 @@ class MediaService:
             if deletion is None or _expired(deletion):
                 raise Problem(404, "not_found", "Not found", "This deletion was undone or is deleted for good.")
 
-            restored = session.execute(
-                update(Media).where(Media.deletion_id == deletion_id).values(deletion_id=None)
-            ).rowcount
+            restored_ids = list(session.scalars(select(Media.id).where(Media.deletion_id == deletion_id)))
+            session.execute(update(Media).where(Media.deletion_id == deletion_id).values(deletion_id=None))
             session.delete(deletion)
             session.commit()
-            return restored
+
+        self._tell("new", restored_ids)
+        return len(restored_ids)
 
     def undo_media_deletion(
         self, media_id: int, add_tags: Sequence[TagName] = (), check: TagChangeCheck | None = None
@@ -407,6 +429,7 @@ class MediaService:
             )
             session.commit()
 
+        self._tell("new", [media_id])
         self._move_files_to_layout(changed_ids)
 
     def move_in_album(
@@ -546,6 +569,7 @@ class MediaService:
             )
             session.commit()
 
+        self._tell("file", [media_id])
         return self.get_media(media_id)
 
     def find_id_by_sha256(self, sha256: str) -> int | None:
@@ -573,7 +597,10 @@ class MediaService:
                 session.execute(insert(media_tag), _new_links(session, [(media.id, tag_id) for tag_id in tag_ids]))
 
             session.commit()
-            return _record(session, media)
+            record = _record(session, media)
+
+        self._tell("new", [record.id])
+        return record
 
     def _change_tags(
         self,
@@ -596,7 +623,47 @@ class MediaService:
             if (change := _tag_change(media.id, dict(current_tags.get(media.id, [])), additions, removals, rules))
         ]
         _save_tag_changes(session, changes)
-        return [change.media_id for change in changes]
+        changed_ids = [change.media_id for change in changes]
+        self._tell("tags", changed_ids)  # a user's or an admin's: the tagger's own go another way
+        return changed_ids
+
+    def tagging_items(self, category: TagName, media_ids: Collection[int] | None = None) -> list[TaggingItem]:
+        """The category's items that are not deleted, all or those of `media_ids`, in the order they were imported."""
+        category_id = tag_id_query(is_tag(category)).scalar_subquery()
+        of_category = select(media_tag.c.media_id).where(media_tag.c.tag_id == category_id)
+        query = select(Media).where(Media.id.in_(of_category), NOT_DELETED).order_by(Media.imported_at, Media.id)
+        if media_ids is not None:
+            query = query.where(Media.id.in_(list(media_ids)))
+
+        with self._database.session() as session:
+            rows = session.scalars(query).all()
+            tags = _tags_with_origins_of(session, [media.id for media in rows])
+            blocks = _blocks_of(session, [media.id for media in rows])
+
+        return [
+            TaggingItem(
+                media.id,
+                media.sha256,
+                media.revision,
+                media.storage_path,
+                media.duration_ms if media.media_kind == "video" else None,
+                dict(tags.get(media.id, [])),
+                blocks.get(media.id, set()),
+            )
+            for media in rows
+        ]
+
+    def categories_of(self, media_ids: Collection[int]) -> dict[int, TagName]:
+        """Of those of the media that have a category and are not deleted."""
+        query = (
+            select(media_tag.c.media_id, Tag.name)
+            .join(Tag, Tag.id == media_tag.c.tag_id)
+            .join(Namespace, Namespace.id == Tag.namespace_id)
+            .join(Media, Media.id == media_tag.c.media_id)
+            .where(Namespace.name == CATEGORY_NAMESPACE, media_tag.c.media_id.in_(list(media_ids)), NOT_DELETED)
+        )
+        with self._database.session() as session:
+            return {media_id: TagName(CATEGORY_NAMESPACE, name) for media_id, name in session.execute(query)}
 
     def _rules(
         self, session: Session, check: TagChangeCheck, by: Changer, merged: tuple[TagName, TagName] | None = None
@@ -820,10 +887,14 @@ def _tag_change(
     if by_user:
         changed, blocked = _without_automatic_implying(changed, old_tags, removals, rules.implications)
 
+    outdated = _of_the_old_category(old_tags, changed) if rules.merged is None else set()
+    changed = [tag for tag in changed if tag not in outdated]
     new_tags = _completed(changed, rules.implications, rules.single_value, rules.check)
     origins = _origins(new_tags, _merged_origins(old_tags, rules.merged), additions, rules.implications, rules.by)
     if by_user:
-        blocked += [tag for tag, origin in old_tags.items() if tag not in new_tags and origin != "user"]
+        blocked += [
+            tag for tag, origin in old_tags.items() if tag not in new_tags and origin != "user" and tag not in outdated
+        ]
 
     change = _TagChange(
         media_id,
@@ -834,6 +905,17 @@ def _tag_change(
         unblocked=[tag for tag in new_tags if origins[tag] != "auto" and old_tags.get(tag, "auto") == "auto"],
     )
     return change if change.removed or change.added or change.marked else None
+
+
+def _of_the_old_category(old_tags: dict[TagName, str], changed: list[TagName]) -> set[TagName]:
+    """The tagger's tags, when the item's category changes: they were learned in the old one. Not when the category
+    itself is renamed or merged."""
+    old_category = {tag for tag in old_tags if tag.namespace == CATEGORY_NAMESPACE}
+    new_category = {tag for tag in changed if tag.namespace == CATEGORY_NAMESPACE}
+    if old_category == new_category:
+        return set()
+
+    return {tag for tag, origin in old_tags.items() if origin == "auto"}
 
 
 def _change_unless_conflicting(

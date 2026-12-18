@@ -98,17 +98,20 @@ def test_forgotten_tags_make_it_careful_not_wrong() -> None:
     assert learned.accuracy == pytest.approx(0.6, abs=0.15)
 
 
-def test_its_own_tags_are_neither_right_nor_wrong() -> None:
-    """Humans tagged 60 of 100 houses, the tagger the rest, rightly."""
+def test_its_own_tags_change_nothing() -> None:
+    """Humans tagged 60 of 100 houses, the tagger the rest. Learning again gives what learning without them gave: else
+    it would feed on its own tags."""
     library = Library(3000, clearness=1.5)
     house = library.of_kind(0)
     by_humans = library.of_kind(0, share=0.6)
     by_the_tagger = numpy.setdiff1d(house, by_humans)
 
-    learned = library.learn({HOUSE: examples(by_humans, automatic=by_the_tagger)})[HOUSE]
+    without = library.learn({HOUSE: examples(by_humans)}, 0.6)[HOUSE]
+    again = library.learn({HOUSE: examples(by_humans, automatic=by_the_tagger)}, 0.6)[HOUSE]
 
-    assert learned.rule is not None
-    assert learned.found > 0.95
+    assert without.rule is not None and again.rule is not None
+    assert (again.accuracy, again.found, again.ranking) == (without.accuracy, without.found, without.ranking)
+    assert (again.rule.add_from, again.rule.take_back_below) == (without.rule.add_from, without.rule.take_back_below)
 
 
 def test_how_much_each_item_teaches() -> None:
@@ -119,8 +122,8 @@ def test_how_much_each_item_teaches() -> None:
     answers, weights = _learner._answers([tag], chosen, tag_counts)
 
     assert answers[:, 0].tolist() == [1, 0, 0, 0, 0]
-    # A human's yes, a removal, the tagger's own, one with few tags, one with more
-    assert weights[:, 0].tolist() == pytest.approx([1, _learner.SURE_NO_WEIGHT, 0, _learner.WEAK_NO_WEIGHT, 1])
+    # A human's yes, a removal, the tagger's own (as without it: two human tags), one with few tags, one with more
+    assert weights[:, 0].tolist() == pytest.approx([1, _learner.SURE_NO_WEIGHT, 1, _learner.WEAK_NO_WEIGHT, 1])
 
 
 def test_a_removed_tag_counts_more_than_a_missing_one() -> None:

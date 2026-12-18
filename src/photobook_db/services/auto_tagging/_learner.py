@@ -34,7 +34,10 @@ _STRICTNESS = 3.0  # against learning single pictures by heart; less of it the m
 class TagExamples:
     yes: Indices  # items a human gave the tag
     removed: Indices  # items a human took it off, for good
-    automatic: Indices  # items that have it from the tagger: it does not teach itself
+    # Items that have it from the tagger. They count as without it: the tagger does not teach itself. Leaving them out
+    # instead let it feed on itself: it adds a tag to the "no" items it confuses most, so the test without them was
+    # easier the next time, the limit lower, and more was added each time.
+    automatic: Indices
 
 
 @dataclass(frozen=True)
@@ -91,9 +94,8 @@ def learn(
 
         slopes, offsets = fits[0]
         for column, key in enumerate(batch):
-            counted = ~numpy.isin(known, tags[key].automatic)
             right = numpy.isin(known, tags[key].yes)
-            test = _test(predicted[counted, column], right[counted], min_accuracy)
+            test = _test(predicted[:, column], right, min_accuracy)
             rule = None
             if test.add_from is not None and test.take_back_below is not None:
                 rule = Rule(slopes[:, column], float(offsets[column]), test.add_from, test.take_back_below)
@@ -145,9 +147,7 @@ def _answers(examples: list[TagExamples], chosen: Indices, human_tag_counts: Ind
     sure = human_tag_counts[chosen] >= FULLY_TAGGED
     weights = numpy.where(sure, 1.0, WEAK_NO_WEIGHT).astype(numpy.float32)[:, None].repeat(len(examples), axis=1)
     for column, tag in enumerate(examples):
-        for items, answer, weight in (
-            (tag.automatic, 0.0, 0.0), (tag.removed, 0.0, SURE_NO_WEIGHT), (tag.yes, 1.0, 1.0)
-        ):
+        for items, answer, weight in ((tag.removed, 0.0, SURE_NO_WEIGHT), (tag.yes, 1.0, 1.0)):
             rows = place[items]
             rows = rows[rows >= 0]
             answers[rows, column] = answer

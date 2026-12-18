@@ -23,6 +23,7 @@ from photobook_db.services.tags._queries import (
 )
 from photobook_db.services.tags._service import (
     ALBUM_NAMESPACE,
+    CATEGORY_NAMESPACE,
     META_NAMESPACE,
     Implication,
     MergedImplications,
@@ -37,6 +38,7 @@ from photobook_db.services.tags._service import (
 
 __all__ = [
     "ALBUM_NAMESPACE",
+    "CATEGORY_NAMESPACE",
     "COPYRIGHT_NAMESPACE",
     "GENERAL_NAMESPACE",
     "META_NAMESPACE",

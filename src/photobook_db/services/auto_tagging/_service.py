@@ -1,0 +1,405 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""The tagger in the server: a thread that keeps every category's automatic tags up to date, one small piece of work
+at a time, new items first."""
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Protocol
+
+from photobook_db.services.access import AccessService
+from photobook_db.services.auto_tagging._availability import HardwareCheck, Suitability
+from photobook_db.services.auto_tagging._fingerprints import Fingerprints, Picture
+from photobook_db.services.auto_tagging._learning_requests import (
+    ApplyRequest,
+    ApplyResult,
+    LearnRequest,
+    LearnResult,
+    TagItems,
+    TagResult,
+)
+from photobook_db.services.auto_tagging._models import MODELS
+from photobook_db.services.auto_tagging._settings import AutoTaggingSettings, CategorySettings
+from photobook_db.services.auto_tagging._tagger_process import TaggerFailed
+from photobook_db.services.media import AutomaticChange, CategoryRules, MediaEvent, MediaService, TaggingItem, matches
+from photobook_db.services.previews import PreviewsService
+from photobook_db.services.storage import StorageService
+from photobook_db.services.tags import (
+    ALBUM_NAMESPACE,
+    CATEGORY_NAMESPACE,
+    COPYRIGHT_NAMESPACE,
+    META_NAMESPACE,
+    TagName,
+    TagsService,
+)
+from photobook_db.utils.problems import Problem
+
+LEARN_AFTER_CHANGES_SECONDS = 600.0  # after the last change of a category's human tags
+LEARN_AT_MOST_EVERY_SECONDS = 3600.0
+RETRY_AFTER_FAILURE_SECONDS = 300.0
+IDLE_WAIT_SECONDS = 30.0  # between looks, when nothing told the thread of work
+READ_AT_ONCE = 8  # pictures in one request to the tagger process
+READ_IN_ONE_STEP = 64  # by each model; then new items have their turn
+THUMBNAIL_SIZE = 1024  # what the tagger reads, not the original file
+# Never learned: the category itself, albums, meta tags (they describe the file), copyright tags (they follow their
+# owners' tags); nor the namespaces of the path template, which would move files
+_NOT_LEARNED = {CATEGORY_NAMESPACE, ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE}
+
+_logger = logging.getLogger(__name__)
+
+
+class Tagger(Protocol):
+    """The tagger process, or a stand-in in tests."""
+
+    def fingerprint(self, model: str, pictures: list[tuple[Picture, Path]]) -> set[str]: ...
+
+    def learn(self, request: LearnRequest) -> LearnResult: ...
+
+    def apply(self, request: ApplyRequest) -> ApplyResult: ...
+
+    def end_if_idle(self) -> None: ...
+
+    def stop(self) -> None: ...
+
+
+@dataclass
+class CategoryState:
+    """What the thread knows of a category since the server started; also what the web admin shows."""
+
+    learned_at: float | None = None  # None: to learn as soon as it can
+    changed_at: float | None = None  # the last change of its human tags since it learned
+    model: str | None = None  # the one its last learning used
+    pictures: int = 0  # its items the tagger looks at
+    unread: int = 0  # of them, without a fingerprint of the model needed
+    tags: dict[str, TagResult] = field(default_factory=dict)  # each learned tag's own test
+    additions: dict[str, int] = field(default_factory=dict)  # by tag: items it would add the tag to, or added it to
+
+
+class AutoTagging:
+    def __init__(
+        self,
+        settings: AutoTaggingSettings,
+        media: MediaService,
+        access: AccessService,
+        previews: PreviewsService,
+        storage: StorageService,
+        tags: TagsService,
+        fingerprints: Fingerprints,
+        tagger: Tagger,
+        hardware: Callable[[], HardwareCheck | None],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """hardware: this start's check; nothing is done while it runs, or if it says not possible."""
+        self._settings = settings
+        self._media = media
+        self._access = access
+        self._previews = previews
+        self._storage = storage
+        self._tags = tags
+        self._fingerprints = fingerprints
+        self._tagger = tagger
+        self._hardware = hardware
+        self._clock = clock
+        self._lock = threading.Lock()  # for what the listeners and the web admin's requests touch
+        self._states: dict[TagName, CategoryState] = {}
+        self._new: set[int] = set()  # media to tag at once: new, back, or with a new file
+        self._changed: set[int] = set()  # media whose human tags changed
+        self._unreadable: set[Picture] = set()  # tried again after a restart
+        self._failed_at: float | None = None
+        self._wake = threading.Event()
+        self._stopping = threading.Event()
+        self._thread: threading.Thread | None = None
+        media.add_listener(self._notice)
+        settings.add_listener(self._settings_changed)
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="auto tagging", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Also ends the tagger process, without waiting for its answer."""
+        self._stopping.set()
+        self._wake.set()
+        self._tagger.stop()
+        if self._thread is not None:
+            self._thread.join()
+
+    def state(self, category: TagName) -> CategoryState:
+        """A copy, for the web admin."""
+        with self._lock:
+            return replace(self._states.get(category, CategoryState()))
+
+    def step(self) -> bool:
+        """One piece of work, for the thread; gives whether there was any."""
+        if not self._may_run():
+            self._tagger.end_if_idle()
+            return False
+
+        categories = [one for one in self._settings.categories() if one.mode != "off"]
+        self._note_changes()
+        try:
+            if self._tag_new_items(categories):
+                return True
+
+            due = next((one for one in categories if self._is_due(one.category)), None)
+            if due is not None:
+                self._learn(due)
+                return True
+        except TaggerFailed as failure:
+            minutes = RETRY_AFTER_FAILURE_SECONDS / 60
+            _logger.error("The tagger failed; it tries again in %.0f minutes: %s", minutes, failure)
+            self._failed_at = self._clock()
+            return False
+
+        self._tagger.end_if_idle()
+        return False
+
+    def _run(self) -> None:
+        while not self._stopping.is_set():
+            try:
+                worked = self.step()
+            except Exception:  # the thread must go on: the server works without it
+                _logger.exception("Auto tagging failed")
+                self._failed_at = self._clock()
+                worked = False
+
+            if not worked:
+                self._wake.wait(IDLE_WAIT_SECONDS)
+                self._wake.clear()
+
+    def _may_run(self) -> bool:
+        if self._failed_at is not None and self._clock() - self._failed_at < RETRY_AFTER_FAILURE_SECONDS:
+            return False
+
+        hardware = self._hardware()
+        return self._settings.is_on() and hardware is not None and hardware.suitability != Suitability.NOT_POSSIBLE
+
+    def _notice(self, event: MediaEvent, media_ids: list[int]) -> None:
+        with self._lock:
+            if event in ("new", "file"):
+                self._new.update(media_ids)
+            if event in ("new", "tags"):  # a new item may come with tags
+                self._changed.update(media_ids)
+
+        self._wake.set()
+
+    def _settings_changed(self) -> None:
+        with self._lock:
+            for state in self._states.values():
+                state.learned_at = None
+
+        self._wake.set()
+
+    def _note_changes(self) -> None:
+        with self._lock:
+            changed, self._changed = self._changed, set()
+
+        now = self._clock()
+        for category in set(self._media.categories_of(changed).values()) if changed else ():
+            self._state(category).changed_at = now
+
+    def _is_due(self, category: TagName) -> bool:
+        state, now = self._state(category), self._clock()
+        if state.learned_at is None:
+            return True
+        if state.changed_at is None:
+            return False
+
+        return (
+            now - state.changed_at >= LEARN_AFTER_CHANGES_SECONDS
+            and now - state.learned_at >= LEARN_AT_MOST_EVERY_SECONDS
+        )
+
+    def _tag_new_items(self, categories: list[CategorySettings]) -> bool:
+        """With the rules learned before. Not in a category without a ready tag: nothing of it is read then, and the
+        learning to come takes in its new items too. Gives whether there was any work."""
+        with self._lock:
+            new, self._new = self._new, set()
+        if not new:
+            return False
+
+        worked = False
+        by_category = self._media.categories_of(new)
+        for settings in categories:
+            model = self._model_of(settings)
+            media_ids = [media_id for media_id, category in by_category.items() if category == settings.category]
+            if model is None or not media_ids or not self._has_ready_tags(settings.category):
+                continue
+
+            worked = True
+
+            rules = self._settings.tagger_rules(settings.category)
+            items = self._readable(self._media.tagging_items(settings.category, media_ids), rules)
+            unread = self._fingerprints.missing(MODELS[model].key, [_picture(item) for item in items])
+            try:
+                self._read({model: unread}, items)
+            except TaggerFailed:
+                with self._lock:
+                    self._new.update(new)  # all of them again, after the pause
+                raise
+
+            items = [item for item in items if _picture(item) not in self._unreadable]
+            result = self._tagger.apply(
+                ApplyRequest(
+                    str(settings.category),
+                    model,
+                    [_picture(item) for item in items],
+                    [[str(tag) for tag in item.tags] for item in items],
+                    [[str(tag) for tag, origin in item.tags.items() if origin == "auto"] for item in items],
+                )
+            )
+            if settings.mode == "tagging":
+                names = self._existing({text for texts in (*result.add, *result.take_back) for text in texts})
+                changes = [
+                    AutomaticChange(item.id, _tags(added, names), _tags(taken_back, names))
+                    for item, added, taken_back in zip(items, result.add, result.take_back)
+                    if added or taken_back
+                ]
+                self._media.apply_automatic_tags(changes, self._access.restrictions_of_everyone(), rules)
+
+        return worked
+
+    def _has_ready_tags(self, category: TagName) -> bool:
+        return any(result.ready for result in self._state(category).tags.values())
+
+    def _learn(self, settings: CategorySettings) -> None:
+        """Or read a part of what it lacks for that, and learn in a later step."""
+        category = settings.category
+        state = self._state(category)
+        rules = self._settings.tagger_rules(category)
+        items = self._readable(self._media.tagging_items(category), rules)
+        names, request = self._learn_request(settings, items, rules)
+        result = self._tagger.learn(request)
+        state.pictures, state.model = len(items), result.model
+        if result.missing:
+            state.unread = len(set().union(*result.missing.values()))
+            self._read(result.missing, items)
+            return
+
+        state.unread, state.tags = 0, result.tags
+        state.additions = {tag: len(places) for tag, places in result.add.items()}
+        state.learned_at, state.changed_at = self._clock(), None
+        if settings.mode != "tagging":
+            return
+
+        added: dict[int, list[TagName]] = {}
+        taken_back: dict[int, list[TagName]] = {}
+        for found, wanted in ((result.add, added), (result.take_back, taken_back)):
+            for tag, places in found.items():
+                for place in places:
+                    wanted.setdefault(items[place].id, []).append(names[tag])
+
+        changes = [
+            AutomaticChange(item.id, added.get(item.id, []), taken_back.get(item.id, []))
+            for item in items
+            if item.id in added or item.id in taken_back
+        ]
+        self._media.apply_automatic_tags(changes, self._access.restrictions_of_everyone(), rules)
+
+    def _learn_request(
+        self, settings: CategorySettings, items: list[TaggingItem], rules: CategoryRules
+    ) -> tuple[dict[str, TagName], LearnRequest]:
+        """Only the tags of the learned kinds, with at least the lowest number of examples."""
+        not_learned = _NOT_LEARNED | self._storage.path_template_namespaces()
+
+        def learned(tag: TagName) -> bool:
+            return tag.namespace not in not_learned and not matches(tag, rules.never)
+
+        found: dict[TagName, TagItems] = {}
+        counts: list[int] = []
+        for place, item in enumerate(items):
+            for tag, origin in item.tags.items():
+                if learned(tag):
+                    examples = found.setdefault(tag, TagItems([], [], []))
+                    (examples.automatic if origin == "auto" else examples.yes).append(place)
+            for tag in item.blocked:
+                if learned(tag):
+                    found.setdefault(tag, TagItems([], [], [])).removed.append(place)
+            counts.append(sum(1 for tag, origin in item.tags.items() if origin != "auto" and learned(tag)))
+
+        lowest = self._settings.lowest_min_examples()
+        numbers = {model: self._settings.numbers(model) for model in MODELS}
+        request = LearnRequest(
+            str(settings.category),
+            settings.model,
+            {model: (one.min_examples, one.min_accuracy) for model, one in numbers.items()},
+            [_picture(item) for item in items],
+            counts,
+            {str(tag): examples for tag, examples in found.items() if len(examples.yes) >= lowest},
+        )
+        return {str(tag): tag for tag in found}, request
+
+    def _read(self, missing: dict[str, list[Picture]], items: list[TaggingItem]) -> None:
+        """A part of it: so many with each model, in small requests. A picture that cannot be read is left out until
+        the server starts again."""
+        by_picture = {_picture(item): item for item in items}
+        for model, pictures in missing.items():
+            wanted = [picture for picture in pictures if picture not in self._unreadable][:READ_IN_ONE_STEP]
+            for start in range(0, len(wanted), READ_AT_ONCE):
+                batch = []
+                for picture in wanted[start:start + READ_AT_ONCE]:
+                    path = self._thumbnail(by_picture[picture])
+                    if path is None:
+                        self._unreadable.add(picture)
+                    else:
+                        batch.append((picture, path))
+
+                if batch:
+                    failed = self._tagger.fingerprint(model, batch)
+                    self._unreadable.update(picture for picture, _path in batch if picture.sha256 in failed)
+
+    def _thumbnail(self, item: TaggingItem) -> Path | None:
+        """Made again if missing."""
+        try:
+            return self._previews.thumbnail_file(
+                self._storage.absolute_path(item.storage_path),
+                item.sha256,
+                THUMBNAIL_SIZE,
+                item.revision,
+                item.video_duration_ms,
+            )
+        except (OSError, Problem) as error:
+            _logger.warning("No picture of %s for the tagger: %s", item.storage_path, error)
+            return None
+
+    def _readable(self, items: list[TaggingItem], rules: CategoryRules) -> list[TaggingItem]:
+        """Without those the category skips and those that could not be read."""
+        return [item for item in items if rules.skip.is_visible(item.tags) and _picture(item) not in self._unreadable]
+
+    def _existing(self, texts: set[str]) -> dict[str, TagName]:
+        """The tags rules learned before name, if they still exist: an admin may have deleted one since."""
+        names = {}
+        for text in texts:
+            try:
+                tag = self._tags.parse_tag(text)
+            except Problem:
+                continue
+
+            if self._tags.tag_exists(tag):
+                names[text] = tag
+
+        return names
+
+    def _model_of(self, settings: CategorySettings) -> str | None:
+        if settings.model is not None:
+            return settings.model
+
+        choice = self._fingerprints.model_choice(str(settings.category))
+        return None if choice is None else choice.model
+
+    def _state(self, category: TagName) -> CategoryState:
+        with self._lock:
+            return self._states.setdefault(category, CategoryState())
+
+
+def _picture(item: TaggingItem) -> Picture:
+    return Picture(item.sha256, item.revision)
+
+
+def _tags(texts: list[str], names: dict[str, TagName]) -> list[TagName]:
+    return [names[text] for text in texts if text in names]

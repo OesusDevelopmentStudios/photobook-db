@@ -19,6 +19,19 @@ class CategoryRules:
 
 
 @dataclass(frozen=True)
+class TaggingItem:
+    """An item as the tagger sees it."""
+
+    id: int
+    sha256: str
+    revision: int
+    storage_path: str
+    video_duration_ms: int | None  # None for an image: a video is seen through its poster frame
+    tags: dict[TagName, str]  # with their origins
+    blocked: set[TagName]
+
+
+@dataclass(frozen=True)
 class AutomaticChange:
     """The tagger's change of one item."""
 
@@ -48,15 +61,15 @@ def may_add(
         old for old in old_tags
         if old.namespace in single_value and any(one.namespace == old.namespace and one != old for one in brought)
     ]
-    return all(old_tags[old] == "auto" and not is_restricted(old, restrictions) for old in replaced)
+    return all(old_tags[old] == "auto" and not matches(old, restrictions) for old in replaced)
 
 
 def may_take_back(tag: TagName, old_tags: dict[TagName, str], restrictions: Restrictions) -> bool:
     """Only its own tags, and none that a restriction names: only a human takes such a tag off."""
-    return old_tags.get(tag) == "auto" and not is_restricted(tag, restrictions)
+    return old_tags.get(tag) == "auto" and not matches(tag, restrictions)
 
 
-def is_restricted(tag: TagName, restrictions: Restrictions) -> bool:
-    """The tag itself, or the copyright tag that goes with the owner's last tag."""
+def matches(tag: TagName, terms: Restrictions) -> bool:
+    """By the tag itself, or by the copyright tag of its owner (which goes with the owner's last tag)."""
     owner = None if tag.owner is None else TagName(COPYRIGHT_NAMESPACE, tag.owner)
-    return restrictions.is_tag_hidden(tag) or (owner is not None and restrictions.is_tag_hidden(owner))
+    return terms.is_tag_hidden(tag) or (owner is not None and terms.is_tag_hidden(owner))
