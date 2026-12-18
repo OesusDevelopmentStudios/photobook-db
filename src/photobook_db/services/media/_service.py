@@ -89,6 +89,8 @@ class MediaRecord:
     frame_rate: float | None = None
 
 
+_ORIGIN_STRENGTH = ("user", "kept", "auto")  # in a merge, an item that had both tags keeps the first of their origins
+
 # The gap between neighbours in an album: most moves change one row, and the album is renumbered when a gap runs out.
 POSITION_STEP = 1024
 
@@ -255,7 +257,13 @@ class MediaService:
                 tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_([old_tag_id, *new_tag_ids]))
                 media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
                 self._move_implications(session, old_tag, new_tag, old_tag_id, new_tag_ids[0], tagged_ids)
-            changed_ids = self._change_tags(session, media_rows, tagged_ids, additions, {old_tag}, _no_check)
+                _move_blocks(session, old_tag_id, new_tag_ids[0])
+            merged = None if new_tag is None else (old_tag, new_tag)
+            changed_ids = self._change_tags(
+                session, media_rows, tagged_ids, additions, {old_tag}, _no_check, merged=merged
+            )
+            if new_tag is not None:
+                changed_ids += self._settle_blocks(session, new_tag, new_tag_ids[0])
             if new_tag_ids:
                 kept = [
                     {"link_media_id": media_id, "link_tag_id": new_tag_ids[0], "kept_added_at": added_at}
@@ -271,6 +279,19 @@ class MediaService:
             session.commit()
 
         return changed_ids
+
+    def _settle_blocks(self, session: Session, tag: TagName, tag_id: int) -> list[int]:
+        """After a merge brought blocks and tags of the tag together: a block goes where a human gave the tag, and the
+        tagger's tag goes where it is blocked. Returns the ids of the media whose tags changed."""
+        table = AutoTagBlock.__table__
+        links = media_tag.c
+        given = select(links.media_id).where(links.tag_id == tag_id, links.origin != "auto")
+        session.execute(delete(table).where(table.c.tag_id == tag_id, table.c.media_id.in_(given)))
+        blocked = select(table.c.media_id).where(table.c.tag_id == tag_id)
+        # The tagger's: blocks where a human gave the tag are gone
+        automatic = select(links.media_id).where(links.tag_id == tag_id, links.media_id.in_(blocked))
+        media_rows = session.scalars(select(Media).where(Media.id.in_(automatic))).all()
+        return self._change_tags(session, media_rows, automatic, [], {tag}, _no_check)
 
     def delete_namespace_tags(self, namespace: str) -> list[int]:
         """In one transaction. Returns the ids of the changed media."""
@@ -378,7 +399,9 @@ class MediaService:
             if not session.scalar(select(func.count()).where(Media.deletion_id == deletion.id)):
                 session.delete(deletion)
 
-            changed_ids = self._change_tags(session, [media], [media_id], list(add_tags), set(), check or _no_check)
+            changed_ids = self._change_tags(
+                session, [media], [media_id], list(add_tags), set(), check or _no_check, by_user=True
+            )
             session.commit()
 
         self._move_files_to_layout(changed_ids)
@@ -558,9 +581,11 @@ class MediaService:
         removals: set[TagName],
         check: TagChangeCheck,
         by_user: bool = False,
+        merged: tuple[TagName, TagName] | None = None,
     ) -> list[int]:
         """Does not commit. Returns the ids of the media whose tags changed. by_user: a user asked for it, so that
-        taking off a tag the tagger gave blocks it."""
+        adding a tag the tagger gave keeps it, and taking one off blocks it. merged: (old tag, new tag), the new one
+        replacing the old one, with the stronger origin of the two."""
         single_value = self._tags.single_value_namespace_names()
         implications = stored_implications(session)
         current_tags = _tags_with_origins_of(session, media_ids)
@@ -573,7 +598,7 @@ class MediaService:
                 changed, blocked = _without_automatic_implying(changed, old_tags, removals, implications)
 
             new_tags = _completed(changed, implications, single_value, check)
-            origins = _origins(new_tags, old_tags, additions, implications)
+            origins = _origins(new_tags, _merged_origins(old_tags, merged), additions, implications, by_user)
             if by_user:
                 blocked += [tag for tag, origin in old_tags.items() if tag not in new_tags and origin != "user"]
 
@@ -726,14 +751,15 @@ def _origins(
     old_tags: dict[TagName, str],
     additions: list[TagName],
     implications: dict[TagName, list[TagName]],
+    by_user: bool,
 ) -> dict[TagName, str]:
-    """A tag keeps its origin; a new one is added by a human ("user"); adding one the tagger gave keeps it. A tag
+    """A tag keeps its origin; a new one is added by a human ("user"); a user adding one the tagger gave keeps it. A tag
     that a human's tag implies is a human's too, another implied one the tagger's. Copyright tags are stored as a
     human's: whether they count as automatic follows from the tags of their owner."""
     origins: dict[TagName, str] = {}
     for tag in tags:
         if tag in additions:
-            origins[tag] = "kept" if old_tags.get(tag) == "auto" else old_tags.get(tag, "user")
+            origins[tag] = "kept" if by_user and old_tags.get(tag) == "auto" else old_tags.get(tag, "user")
         elif tag in old_tags:
             origins[tag] = old_tags[tag]
 
@@ -745,6 +771,16 @@ def _origins(
             origins[tag] = "user" if tag.namespace == COPYRIGHT_NAMESPACE else "auto"
 
     return origins
+
+
+def _merged_origins(old_tags: dict[TagName, str], merged: tuple[TagName, TagName] | None) -> dict[TagName, str]:
+    """As if the item had the new tag with the stronger origin of the two."""
+    if merged is None or merged[0] not in old_tags:
+        return old_tags
+
+    old_tag, new_tag = merged
+    origins = [old_tags[old_tag], old_tags.get(new_tag, "auto")]
+    return {**old_tags, new_tag: min(origins, key=_ORIGIN_STRENGTH.index)}
 
 
 def _with_owners(tags: list[TagName]) -> list[TagName]:
@@ -831,6 +867,14 @@ def _save_blocks(session: Session, changes: list[_TagChange], tag_ids: dict[TagN
     if unblocked:
         is_block = and_(table.c.media_id == bindparam("block_media_id"), table.c.tag_id == bindparam("block_tag_id"))
         session.execute(delete(table).where(is_block), unblocked)
+
+
+def _move_blocks(session: Session, old_tag_id: int, new_tag_id: int) -> None:
+    """Before the old tag goes, and its blocks with it; an item blocked from both keeps one block."""
+    table = AutoTagBlock.__table__
+    session.execute(
+        update(table).where(table.c.tag_id == old_tag_id).values(tag_id=new_tag_id).prefix_with("OR IGNORE")
+    )
 
 
 def _new_links(session: Session, links: list[tuple[int, int]]) -> list[dict[str, object]]:

@@ -10,7 +10,10 @@ import pytest
 from sqlalchemy import text
 
 from photobook_db.db import Database
-from photobook_db.services.access import Restrictions
+from photobook_db.services.access import AccessService, Restrictions
+from photobook_db.services.jobs import Relayout
+from photobook_db.services.preferences import PreferencesService
+from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagName
 
 from ..library_services import LibraryServices
@@ -27,6 +30,20 @@ TAG_TEXT = (
 
 
 class Library(LibraryServices):
+    def __init__(self, database: Database, tmp_path: Path) -> None:
+        super().__init__(database, tmp_path)
+        access = AccessService(database, self.tags.namespace_names)
+        preferences = PreferencesService(database, self.tags.namespace_names)
+        relayout = Relayout(self.jobs, self.media)
+        self.tag_admin = TagAdmin(self.tags, self.media, access, preferences, self.storage, relayout)
+
+    def rename(self, old_tag: str, new_tag: str) -> None:
+        """As the admin does: no file moves here, the worker does not run."""
+        self.tag_admin.rename_tag(self.tags.parse_tag(old_tag), new_tag, None)
+
+    def auto_tags(self, media_id: int) -> list[str]:
+        return [str(tag) for tag in self.media.get_media(media_id).auto_tags]
+
     def change(self, media_id: int, add: tuple[str, ...] = (), remove: tuple[str, ...] = ()) -> None:
         self.media.change_tags(media_id, list(add), list(remove), Restrictions([]))
 
@@ -317,3 +334,126 @@ def test_a_value_an_admins_implication_replaces_is_not_blocked(library: Library)
 
     assert library.origins(item) == {"general:house": "user", "rating:private": "user"}
     assert library.blocks(item) == set()
+
+
+# Rename, merge, delete: the tagger's tags and blocks follow the tag
+
+
+@pytest.mark.parametrize("origin", ["auto", "kept", "user"])
+def test_a_renamed_tag_keeps_its_origin_and_its_blocks(library: Library, origin: str) -> None:
+    item = library.add_media("red", ("general:house",)).id
+    blocked = library.add_media("blue", ("general:house",)).id
+    library.give(item, origin, "general:house")
+    library.change(blocked, remove=("general:house",))
+    library.block(blocked, "general:house")
+
+    library.rename("general:house", "general:home")
+
+    assert library.origins(item) == {"general:home": origin}
+    assert library.blocks(blocked) == {"general:home"}
+
+
+@pytest.mark.parametrize(
+    ("old_origin", "new_origin", "merged_origin"),
+    [
+        ("auto", "auto", "auto"),
+        ("auto", "kept", "kept"),
+        ("kept", "auto", "kept"),
+        ("auto", "user", "user"),
+        ("user", "kept", "user"),
+    ],
+)
+def test_an_item_with_both_merged_tags_keeps_the_stronger_origin(
+    library: Library, old_origin: str, new_origin: str, merged_origin: str
+) -> None:
+    item = library.add_media("red", ("general:house", "general:home")).id
+    library.give(item, old_origin, "general:house")
+    library.give(item, new_origin, "general:home")
+
+    library.rename("general:house", "general:home")
+
+    assert library.origins(item) == {"general:home": merged_origin}
+
+
+def test_a_merge_unites_the_blocks_of_both_tags(library: Library) -> None:
+    library.add_media("green", ("general:house", "general:home"))  # both tags exist
+    from_old, from_new, from_both = (library.add_media(colour).id for colour in ("red", "blue", "white"))
+    library.block(from_old, "general:house")
+    library.block(from_new, "general:home")
+    library.block(from_both, "general:house")
+    library.block(from_both, "general:home")
+
+    library.rename("general:house", "general:home")
+
+    assert [library.blocks(item) for item in (from_old, from_new, from_both)] == [{"general:home"}] * 3
+
+
+def test_after_a_merge_a_humans_tag_lifts_the_block(library: Library) -> None:
+    item = library.add_media("red", ("general:home",)).id
+    library.add_media("blue", ("general:house",))
+    library.block(item, "general:house")
+
+    library.rename("general:house", "general:home")
+
+    assert library.origins(item) == {"general:home": "user"}
+    assert library.blocks(item) == set()
+
+
+@pytest.mark.parametrize(("tag", "blocked"), [("general:home", "general:house"), ("general:house", "general:home")])
+def test_after_a_merge_a_block_takes_off_the_taggers_tag(library: Library, tag: str, blocked: str) -> None:
+    item = library.add_media("red", (tag, "general:summer")).id
+    library.add_media("blue", ("general:house", "general:home"))
+    library.give(item, "auto", tag)
+    library.block(item, blocked)
+
+    changed = library.media.replace_tag(TagName("general", "house"), TagName("general", "home"))
+
+    assert library.origins(item) == {"general:summer": "user"}
+    assert library.blocks(item) == {"general:home"}
+    assert item in changed  # its file may move
+
+
+def test_a_deleted_tag_takes_its_blocks_and_a_new_one_of_its_name_starts_fresh(library: Library) -> None:
+    item = library.add_media("red", ("general:summer",)).id
+    library.add_media("blue", ("general:house",))
+    library.block(item, "general:house")
+
+    library.tag_admin.delete_tag(TagName("general", "house"), None)
+    library.change(item, add=("general:house",))
+    library.change(item, remove=("general:house",))
+
+    assert library.blocks(item) == set()
+
+
+# Owners
+
+
+def test_the_taggers_tag_given_an_owner_brings_the_owner_as_automatic(library: Library) -> None:
+    item = library.add_media("red", ("character:hero",)).id
+    library.give(item, "auto", "character:hero")
+
+    library.tag_admin.set_owner(TagName("character", "hero"), "sample_studio", None)
+
+    assert library.origins(item) == {"character:hero@sample_studio": "auto", "copyright:sample_studio": "user"}
+    assert library.auto_tags(item) == ["character:hero@sample_studio", "copyright:sample_studio"]
+
+
+def test_a_renamed_owner_takes_its_tags_origins_and_blocks_along(library: Library) -> None:
+    item = library.add_media("red", ("character:hero@sample_studio",)).id
+    blocked = library.add_media("blue", ("character:villain@sample_studio",)).id
+    library.give(item, "auto", "character:hero@sample_studio")
+    library.block(blocked, "character:hero@sample_studio")
+
+    library.rename("copyright:sample_studio", "copyright:another_studio")
+
+    assert library.auto_tags(item) == ["character:hero@another_studio", "copyright:another_studio"]
+    assert library.blocks(blocked) == {"character:hero@another_studio"}
+
+
+def test_a_deleted_owner_leaves_the_taggers_tag_without_owner(library: Library) -> None:
+    item = library.add_media("red", ("character:hero@sample_studio",)).id
+    library.give(item, "auto", "character:hero@sample_studio")
+
+    library.tag_admin.delete_tag(TagName("copyright", "sample_studio"), None)
+
+    assert library.origins(item) == {"character:hero": "auto"}
