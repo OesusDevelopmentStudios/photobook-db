@@ -281,6 +281,23 @@ def test_asks_to_learn_the_tags_of_the_learned_kinds_from_its_items(setup: Setup
     assert request.human_tag_counts[places[few]] == 1
 
 
+def test_a_tag_a_human_kept_teaches_as_a_humans_tag(setup: Setup) -> None:
+    library = setup.library
+    library.auto_tagging.change_numbers("drawings", 20, 90)
+    items = [library.add_media(f"#{index * 9:02x}6060", ("general:house",)).id for index in range(21)]
+    library.give(items[0], "auto", "general:house")
+    library.give(items[1], "kept", "general:house")
+    setup.turn_on("learning")
+    save(setup.fingerprints, "drawings", [Picture(item.sha256, 0) for item in library.media.tagging_items(TAGGED)])
+
+    setup.run()
+
+    [request] = setup.tagger.learn_requests
+    house = request.tags["general:house"]
+    assert (1 in house.yes, house.automatic, len(house.yes)) == (True, [0], 20)  # the kept one makes the 20
+    assert request.human_tag_counts[:2] == [0, 1]
+
+
 def test_blocked_tags_are_its_clear_noes(setup: Setup) -> None:
     library = setup.library
     library.auto_tagging.change_numbers("drawings", 20, 90)
