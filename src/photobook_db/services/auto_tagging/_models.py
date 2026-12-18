@@ -27,11 +27,12 @@ class ModelInfo:
     key: str  # stored with each fingerprint: a new version of a model needs new ones
     file_name: str
     input_side: int  # pixels
+    effort: int  # time per picture, compared with the fastest
 
 
 MODELS = {
-    "drawings": ModelInfo("drawings-1", "drawings.onnx", 448),
-    "photos": ModelInfo("photos-1", "photos.onnx", 224),
+    "drawings": ModelInfo("drawings-1", "drawings.onnx", 448, effort=12),
+    "photos": ModelInfo("photos-1", "photos.onnx", 224, effort=1),
 }
 
 

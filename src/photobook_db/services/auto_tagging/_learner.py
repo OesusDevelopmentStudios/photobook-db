@@ -49,6 +49,7 @@ class Rule:
 class LearnedTag:
     accuracy: float  # in the test: the share of right ones among the items it would add the tag to
     found: float  # in the test: the share of the human examples among them
+    ranking: float  # in the test: 1 if every right item scores above every other; to compare models with
     rule: Rule | None  # None: not accurate enough
 
 
@@ -97,7 +98,7 @@ def learn(
             if test.add_from is not None and test.take_back_below is not None:
                 rule = Rule(slopes[:, column], float(offsets[column]), test.add_from, test.take_back_below)
 
-            learned[key] = LearnedTag(test.accuracy, test.found, rule)
+            learned[key] = LearnedTag(test.accuracy, test.found, test.ranking, rule)
 
     return learned
 
@@ -203,6 +204,7 @@ def _probability(score: Floats) -> Floats:
 class _Test:
     accuracy: float
     found: float
+    ranking: float
     add_from: float | None
     take_back_below: float | None
 
@@ -212,17 +214,20 @@ def _test(predicted: Floats, right_ones: NDArray[numpy.bool_], min_accuracy: flo
     half as often. One mistake more than counted is assumed, so that a few lucky hits are no proof."""
     order = numpy.argsort(-predicted, kind="stable")
     right = numpy.cumsum(right_ones[order])
-    accuracy = right / (numpy.arange(len(order)) + 2)
+    places = numpy.arange(len(order)) + 1
+    ranking = float((right / places)[right_ones[order]].mean())  # the average precision
+    accuracy = right / (places + 1)
     enough = numpy.flatnonzero(accuracy >= min_accuracy)
     if len(enough) == 0:
         best = int(accuracy.argmax())
-        return _Test(float(accuracy[best]), float(right[best] / right[-1]), None, None)
+        return _Test(float(accuracy[best]), float(right[best] / right[-1]), ranking, None, None)
 
     last = enough[-1]
     last_half = numpy.flatnonzero(accuracy >= min_accuracy / 2)[-1]
     return _Test(
         float(accuracy[last]),
         float(right[last] / right[-1]),
+        ranking,
         float(predicted[order[last]]),
         float(predicted[order[last_half]]),
     )
