@@ -4,7 +4,9 @@
 import io
 import logging
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,9 +18,10 @@ from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, open_database
 from photobook_db.db.models import FileMove, ImportFailure, Media, Namespace
 from photobook_db.services.auth import Role
+from photobook_db.services.auto_tagging import FINGERPRINTS_FILE_NAME
 from photobook_db.utils.time import utc_now
 
-from .helpers import PASSWORD
+from .helpers import PASSWORD, raised_problem
 
 
 def test_creating_the_app_touches_no_files(config: Config) -> None:
@@ -139,3 +142,27 @@ def test_failed_imports_older_than_30_days_are_forgotten(config: Config) -> None
             time.sleep(0.01)
 
         assert [failure.file_name for failure in client.app.state.import_failures.list_failures()] == ["new.jpg"]
+
+
+def test_the_standard_edition_has_no_tagger(client: TestClient) -> None:
+    assert client.app.state.auto_tagger is None
+    assert client.app.state.auto_tagging.max_cores() >= 1  # the settings are there: a switch of the edition keeps them
+
+
+def test_the_auto_tagging_edition_checks_the_computer_and_starts_the_tagger(
+    config: Config, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Without its models here, the check says not possible: auto tagging cannot be turned on."""
+    caplog.set_level(logging.INFO)
+    with TestClient(create_app(replace(config, auto_tagging_models=tmp_path / "no-models"))) as client:
+        state = client.app.state
+        deadline = time.monotonic() + 60
+        while state.auto_tagging.hardware() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+
+        assert state.auto_tagger is not None
+        assert state.auto_tagging.hardware().suitability == "not_possible"
+        assert raised_problem(lambda: state.auto_tagging.turn(True)).code == "auto_tagging_not_possible"
+
+    assert (config.data_dir / FINGERPRINTS_FILE_NAME).exists()  # prepared by the tagger's thread
+    assert any(record.message.startswith("Auto tagging: not possible") for record in caplog.records)

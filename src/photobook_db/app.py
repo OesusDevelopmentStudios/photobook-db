@@ -15,7 +15,16 @@ from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, SettingsStore, open_database
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService, StreamService
-from photobook_db.services.auto_tagging import AutoTaggingSettings
+from photobook_db.services.auto_tagging import (
+    FINGERPRINTS_FILE_NAME,
+    AutoTagging,
+    AutoTaggingSettings,
+    Fingerprints,
+    StartupCheck,
+    TaggerProcess,
+    tagger_command,
+    this_machine,
+)
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.same_machine import SameMachine
@@ -91,7 +100,13 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.jobs.add_housekeeping(purge.start_if_needed)  # also right after the start
         app.state.jobs.add_housekeeping(app.state.import_failures.remove_expired)
         app.state.server_settings = ServerSettings(app.state.storage, app.state.importer, relayout, settings)
-        app.state.auto_tagging = AutoTaggingSettings(database, settings, app.state.tags, app.state.access)
+        hardware = None
+        if config.auto_tagging_models is not None:
+            hardware = _hardware_check(config, lambda: app.state.auto_tagging.cores())
+
+        app.state.auto_tagging = AutoTaggingSettings(
+            database, settings, app.state.tags, app.state.access, hardware.result if hardware else lambda: None
+        )
         app.state.tag_admin = TagAdmin(
             app.state.tags,
             app.state.media,
@@ -114,13 +129,47 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         )
         app.state.updates = UpdateCheck(settings, photobook_db.__version__)
         app.state.updates.start()
+        app.state.auto_tagger = None
+        if hardware is not None:
+            app.state.auto_tagger = _auto_tagger(config, app, hardware)
+            hardware.start()
+            app.state.auto_tagger.start()
         _announce_setup_code(app.state.auth)
         yield
+        if hardware is not None:
+            app.state.auto_tagger.stop()
+            hardware.stop()
         app.state.updates.stop()
         app.state.jobs.stop()
         database.close()
 
     return lifespan
+
+
+def _hardware_check(config: Config, cores: Callable[[], int]) -> StartupCheck:
+    """With the cores the tagger will have."""
+    assert config.auto_tagging_models is not None
+    models = config.auto_tagging_models
+    return StartupCheck(
+        lambda: this_machine(config.data_dir), lambda file: TaggerProcess(tagger_command(models, file, cores()))
+    )
+
+
+def _auto_tagger(config: Config, app: FastAPI, hardware: StartupCheck) -> AutoTagging:
+    """Only in the auto-tagging edition."""
+    assert config.auto_tagging_models is not None
+    models, fingerprints_file = config.auto_tagging_models, config.data_dir / FINGERPRINTS_FILE_NAME
+    return AutoTagging(
+        app.state.auto_tagging,
+        app.state.media,
+        app.state.access,
+        app.state.previews,
+        app.state.storage,
+        app.state.tags,
+        Fingerprints(fingerprints_file),
+        lambda cores: TaggerProcess(tagger_command(models, fingerprints_file, cores)),
+        hardware.result,
+    )
 
 
 def _announce_setup_code(auth: AuthService) -> None:

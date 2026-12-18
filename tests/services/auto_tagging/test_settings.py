@@ -4,13 +4,22 @@
 """The admin's auto tagging settings: the main switch, the numbers of each picture model, and each category's mode,
 picture model and terms, which follow renames of their tags and of the category itself."""
 
+import os
 from pathlib import Path
 
 import pytest
 
 from photobook_db.db import Database
 from photobook_db.services.search import MAX_TERMS
-from photobook_db.services.auto_tagging import CategorySettings, ModelNumbers
+from photobook_db.services.auto_tagging import (
+    AutoTaggingSettings,
+    CategorySettings,
+    HardwareCheck,
+    Machine,
+    ModelNumbers,
+    Suitability,
+)
+from photobook_db.services.auto_tagging._availability import GIB
 from photobook_db.services.tags import TagName
 
 from ...helpers import raised_problem
@@ -193,3 +202,48 @@ def test_a_deleted_category_takes_its_settings_and_a_new_one_of_its_name_starts_
     library.tag_admin.create_tag(str(SCRAPS))
 
     assert category(library, "scraps").mode == "off"
+
+
+# Cores
+
+
+def settings_on(library: Library, cores: int) -> AutoTaggingSettings:
+    """As on a computer whose check found so many cores for the server."""
+    check = HardwareCheck(Suitability.SUITABLE, Machine("x86_64", True, cores, 8 * GIB, GIB), {}, [])
+    return AutoTaggingSettings(library.database, library.settings, library.tags, library.access, lambda: check)
+
+
+def test_the_tagger_has_one_core_unless_the_admin_gives_it_more(library: Library) -> None:
+    settings = settings_on(library, 8)
+    assert (settings.cores(), settings.max_cores()) == (1, 4)
+
+    settings.change_cores(4)
+
+    assert settings.cores() == 4
+
+
+@pytest.mark.parametrize("cores", [0, 5])
+def test_at_most_half_of_the_computers_cores(library: Library, cores: int) -> None:
+    problem = raised_problem(lambda: settings_on(library, 9).change_cores(cores))
+
+    assert problem.extra["errors"][0]["field"] == "cores"
+
+
+def test_a_computer_with_fewer_cores_now_gets_what_it_has(library: Library) -> None:
+    settings_on(library, 8).change_cores(4)
+
+    assert settings_on(library, 4).cores() == 2
+    assert settings_on(library, 1).max_cores() == 1
+
+
+def test_before_the_check_the_limit_is_half_of_this_processs_cores(library: Library) -> None:
+    assert library.auto_tagging.max_cores() == max(1, len(os.sched_getaffinity(0)) // 2)
+
+
+def test_restoring_the_defaults_gives_one_core_again(library: Library) -> None:
+    settings = settings_on(library, 8)
+    settings.change_cores(3)
+
+    settings.restore_defaults()
+
+    assert settings.cores() == 1

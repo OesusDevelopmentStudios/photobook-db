@@ -90,11 +90,12 @@ class AutoTagging:
         storage: StorageService,
         tags: TagsService,
         fingerprints: Fingerprints,
-        tagger: Tagger,
+        start_tagger: Callable[[int], Tagger],
         hardware: Callable[[], HardwareCheck | None],
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """hardware: this start's check; nothing is done while it runs, or if it says not possible."""
+        """start_tagger: a tagger process with so many cores; a new one when the setting changes. hardware: this start's
+        check; nothing is done while it runs, or if it says not possible."""
         self._settings = settings
         self._media = media
         self._access = access
@@ -102,7 +103,9 @@ class AutoTagging:
         self._storage = storage
         self._tags = tags
         self._fingerprints = fingerprints
-        self._tagger = tagger
+        self._start_tagger = start_tagger
+        self._tagger: Tagger | None = None
+        self._tagger_cores = 0
         self._hardware = hardware
         self._clock = clock
         self._lock = threading.Lock()  # for what the listeners and the web admin's requests touch
@@ -118,6 +121,7 @@ class AutoTagging:
         settings.add_listener(self._settings_changed)
 
     def start(self) -> None:
+        """The fingerprints file is prepared in the thread: checking a large one takes a moment."""
         self._thread = threading.Thread(target=self._run, name="auto tagging", daemon=True)
         self._thread.start()
 
@@ -125,7 +129,10 @@ class AutoTagging:
         """Also ends the tagger process, without waiting for its answer."""
         self._stopping.set()
         self._wake.set()
-        self._tagger.stop()
+        with self._lock:
+            tagger = self._tagger
+        if tagger is not None:
+            tagger.stop()
         if self._thread is not None:
             self._thread.join()
 
@@ -137,7 +144,7 @@ class AutoTagging:
     def step(self) -> bool:
         """One piece of work, for the thread; gives whether there was any."""
         if not self._may_run():
-            self._tagger.end_if_idle()
+            self._end_tagger_if_idle()
             return False
 
         categories = [one for one in self._settings.categories() if one.mode != "off"]
@@ -156,10 +163,16 @@ class AutoTagging:
             self._failed_at = self._clock()
             return False
 
-        self._tagger.end_if_idle()
+        self._end_tagger_if_idle()
         return False
 
     def _run(self) -> None:
+        try:
+            self._fingerprints.prepare()
+        except Exception:
+            _logger.exception("Auto tagging does not run: its fingerprints file cannot be used")
+            return
+
         while not self._stopping.is_set():
             try:
                 worked = self.step()
@@ -244,7 +257,7 @@ class AutoTagging:
                 raise
 
             items = [item for item in items if _picture(item) not in self._unreadable]
-            result = self._tagger.apply(
+            result = self._current_tagger().apply(
                 ApplyRequest(
                     str(settings.category),
                     model,
@@ -274,7 +287,7 @@ class AutoTagging:
         rules = self._settings.tagger_rules(category)
         items = self._readable(self._media.tagging_items(category), rules)
         names, request = self._learn_request(settings, items, rules)
-        result = self._tagger.learn(request)
+        result = self._current_tagger().learn(request)
         state.pictures, state.model = len(items), result.model
         if result.missing:
             state.unread = len(set().union(*result.missing.values()))
@@ -350,7 +363,7 @@ class AutoTagging:
                         batch.append((picture, path))
 
                 if batch:
-                    failed = self._tagger.fingerprint(model, batch)
+                    failed = self._current_tagger().fingerprint(model, batch)
                     self._unreadable.update(picture for picture, _path in batch if picture.sha256 in failed)
 
     def _thumbnail(self, item: TaggingItem) -> Path | None:
@@ -370,6 +383,24 @@ class AutoTagging:
     def _readable(self, items: list[TaggingItem], rules: CategoryRules) -> list[TaggingItem]:
         """Without those the category skips and those that could not be read."""
         return [item for item in items if rules.skip.is_visible(item.tags) and _picture(item) not in self._unreadable]
+
+    def _current_tagger(self) -> Tagger:
+        """With the cores of the setting: the process of other cores before is ended."""
+        cores = self._settings.cores()
+        with self._lock:
+            if self._tagger is not None and self._tagger_cores != cores:
+                self._tagger.stop()
+                self._tagger = None
+            if self._tagger is None and not self._stopping.is_set():
+                self._tagger, self._tagger_cores = self._start_tagger(cores), cores
+            if self._tagger is None:
+                raise TaggerFailed("The server stops")
+
+            return self._tagger
+
+    def _end_tagger_if_idle(self) -> None:
+        if self._tagger is not None:
+            self._tagger.end_if_idle()
 
     def _existing(self, texts: set[str]) -> dict[str, TagName]:
         """The tags rules learned before name, if they still exist: an admin may have deleted one since."""

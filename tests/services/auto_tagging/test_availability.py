@@ -3,9 +3,12 @@
 
 """The hardware check: what the computer has, a few timed pictures, and one of three results."""
 
+import logging
 import os
 import platform
 import sys
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,6 +19,7 @@ from photobook_db.services.auto_tagging import (
     AutoTaggingSettings,
     HardwareCheck,
     Machine,
+    StartupCheck,
     Suitability,
     TaggerFailed,
     TaggerProcess,
@@ -242,3 +246,58 @@ def test_it_can_be_turned_on_unless_it_is_not_possible(
 @pytest.fixture
 def library(database: Database, tmp_path: Path) -> Library:
     return Library(database, tmp_path)
+
+
+# Once, at the start
+
+
+def wait_for(check: StartupCheck) -> HardwareCheck:
+    deadline = time.monotonic() + 30
+    while check.result() is None:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+    return check.result()
+
+
+def test_the_check_at_the_start_runs_in_the_background_and_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    check = StartupCheck(lambda: replace(GOOD, cores=2), fake_tagger)
+    assert check.result() is None
+
+    check.start()
+    result = wait_for(check)
+    check.stop()
+
+    assert result.suitability == Suitability.NOT_RECOMMENDED
+    [message] = [record.message for record in caplog.records if record.message.startswith("Auto tagging")]
+    assert message.startswith("Auto tagging: not recommended; Cores: 2 of 4; per picture drawings ")
+
+
+class Hanging:
+    """A tagger process that answers only when it is stopped."""
+
+    def __init__(self) -> None:
+        self.stopped = threading.Event()
+
+    def fingerprint(self, model: str, pictures: list) -> set[str]:
+        self.stopped.wait()
+        raise TaggerFailed("stopped")
+
+    def stop(self) -> None:
+        self.stopped.set()
+
+
+def test_a_server_that_stops_ends_the_check_without_waiting() -> None:
+    hanging = Hanging()
+    check = StartupCheck(lambda: GOOD, lambda _file: hanging)
+    check.start()
+    time.sleep(0.2)
+
+    stopping = threading.Thread(target=check.stop, daemon=True)  # so that a stop that waits fails, not hangs
+    stopping.start()
+    stopping.join(5)
+
+    assert not stopping.is_alive()
+    assert hanging.stopped.is_set()
+    assert check.result() is None

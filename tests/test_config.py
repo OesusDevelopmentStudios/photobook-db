@@ -117,3 +117,10 @@ def test_reads_the_folder_shared_with_the_host_helper() -> None:
 def test_rejects_invalid_values(variable: str, text: str) -> None:
     with pytest.raises(ConfigError, match=variable):
         config_from_environment(HOME | {variable: text})
+
+
+def test_the_auto_tagging_edition_names_its_models() -> None:
+    models = config_from_environment(HOME | {"PHOTOBOOK_AUTO_TAGGING_MODELS": "/opt/photobook-models"})
+
+    assert models.auto_tagging_models == Path("/opt/photobook-models")
+    assert config_from_environment(HOME).auto_tagging_models is None  # the standard edition

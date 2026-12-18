@@ -35,6 +35,8 @@ class Config:
     host_data_dir: Path | None = None  # only shown to the admin; None: data_dir
     # The folder shared with the host helper for Server Management (/manage in the container); None: no helper
     manage_dir: Path | None = None
+    # The picture models of the auto-tagging edition of the image; None: the standard edition, without a tagger
+    auto_tagging_models: Path | None = None
     warnings: tuple[str, ...] = ()  # logged when the server starts
 
 
@@ -50,6 +52,7 @@ def config_from_environment(environment: Mapping[str, str] = os.environ) -> Conf
         host_library_dir=_absolute_path(environment, "PHOTOBOOK_HOST_LIBRARY_DIR"),
         host_data_dir=_absolute_path(environment, "PHOTOBOOK_HOST_DATA_DIR"),
         manage_dir=_absolute_path(environment, "PHOTOBOOK_MANAGE_DIR"),
+        auto_tagging_models=_absolute_path(environment, "PHOTOBOOK_AUTO_TAGGING_MODELS"),
         warnings=tuple(
             f"{variable} is ignored: {reason}" for variable, reason in RETIRED_VARIABLES.items()
             if variable in environment

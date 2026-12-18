@@ -7,11 +7,12 @@ the image; its settings exist in both, so that a switch of the edition keeps the
 from photobook_db.services.auto_tagging._availability import (
     HardwareCheck,
     Machine,
+    StartupCheck,
     Suitability,
     check_hardware,
     this_machine,
 )
-from photobook_db.services.auto_tagging._fingerprints import Fingerprints, ModelChoice, Picture
+from photobook_db.services.auto_tagging._fingerprints import FINGERPRINTS_FILE_NAME, Fingerprints, ModelChoice, Picture
 from photobook_db.services.auto_tagging._learning_requests import (
     ApplyRequest,
     ApplyResult,
@@ -42,6 +43,7 @@ __all__ = [
     "CATEGORY_NAMESPACE",
     "DEFAULT_NEVER",
     "DEFAULT_NUMBERS",
+    "FINGERPRINTS_FILE_NAME",
     "IDLE_LIFETIME_SECONDS",
     "MIN_ACCURACY_LIMITS",
     "MIN_EXAMPLES_LIMITS",
@@ -59,6 +61,7 @@ __all__ = [
     "ModelChoice",
     "ModelNumbers",
     "Picture",
+    "StartupCheck",
     "Suitability",
     "TagItems",
     "TagResult",

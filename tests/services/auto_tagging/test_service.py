@@ -112,6 +112,7 @@ class Setup:
         self.fingerprints = Fingerprints(tmp_path / "autotag.sqlite3")
         self.fingerprints.prepare()
         self.tagger = FakeTagger(self.fingerprints)
+        self.started_with: list[int] = []  # the cores of each tagger started
         self.auto_tagging = AutoTagging(
             library.auto_tagging,
             library.media,
@@ -120,10 +121,15 @@ class Setup:
             library.storage,
             library.tags,
             self.fingerprints,
-            self.tagger,
+            self.start_tagger,
             lambda: self.hardware,
             self.clock,
         )
+
+    def start_tagger(self, cores: int) -> FakeTagger:
+        self.started_with.append(cores)
+        self.tagger.stopped = False
+        return self.tagger
 
     def turn_on(self, mode: str = "tagging", model: str | None = "drawings", skip: tuple[str, ...] = ()) -> None:
         self.library.auto_tagging.change_category(TAGGED, mode, model, list(skip), ["rating:*"])
@@ -497,8 +503,34 @@ def test_new_items_wait_for_the_tagger_after_a_failure(setup: Setup) -> None:
 # The thread
 
 
-def test_the_thread_starts_and_stops_with_the_tagger(setup: Setup) -> None:
+def test_the_thread_prepares_the_fingerprints_file_and_stops_the_tagger(setup: Setup, tmp_path: Path) -> None:
+    learned_once(setup)
+    path = tmp_path / "tagger" / "autotag.sqlite3"
+    path.unlink()
+
     setup.auto_tagging.start()
     setup.auto_tagging.stop()
 
+    assert path.exists()
     assert setup.tagger.stopped
+
+
+# Cores
+
+
+def test_the_tagger_starts_with_one_core_when_there_is_work(setup: Setup) -> None:
+    assert setup.run() == 0
+    assert setup.started_with == []
+
+    learned_once(setup)
+
+    assert setup.started_with == [1]
+
+
+def test_a_new_number_of_cores_starts_a_new_tagger(setup: Setup) -> None:
+    learned_once(setup)
+
+    setup.library.auto_tagging.change_cores(2)
+    setup.run()
+
+    assert setup.started_with == [1, 2]

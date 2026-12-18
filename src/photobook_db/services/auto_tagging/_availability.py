@@ -4,11 +4,13 @@
 """Whether this computer can run the tagger, checked once per start: what it has, and how long a few pictures take."""
 
 import hashlib
+import logging
 import math
 import os
 import platform
 import shutil
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -32,6 +34,8 @@ _PICTURE_SIDE = 448  # the larger model's input
 # The vector instructions onnxruntime is fast with: AVX2 on Intel and AMD, the dot product on ARM (ARMv8.2)
 _INSTRUCTIONS = {"x86_64": "avx2", "aarch64": "asimddp"}
 
+_logger = logging.getLogger(__name__)
+
 
 class Suitability(StrEnum):
     SUITABLE = "suitable"
@@ -54,6 +58,66 @@ class HardwareCheck:
     machine: Machine
     seconds_per_picture: dict[str, float]  # by model, with all the tagger's cores; empty if not timed
     shortfalls: list[str]  # short facts: what is missed, or why it is not possible
+
+
+class StartupCheck:
+    """check_hardware(), once, in the background, when the server starts."""
+
+    def __init__(self, machine: Callable[[], Machine], start_tagger: Callable[[Path], TaggerProcess]) -> None:
+        self._machine = machine
+        self._start_tagger = start_tagger
+        self._result: HardwareCheck | None = None
+        self._taggers: list[TaggerProcess] = []
+        self._stopping = False
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="hardware check", daemon=True)
+        self._thread.start()
+
+    def result(self) -> HardwareCheck | None:
+        """None while it runs."""
+        return self._result
+
+    def stop(self) -> None:
+        """Ends its tagger process, if it still runs."""
+        with self._lock:
+            self._stopping = True
+            taggers = list(self._taggers)
+        for tagger in taggers:
+            tagger.stop()
+        if self._thread is not None:
+            self._thread.join()
+
+    def _run(self) -> None:
+        machine = self._machine()
+        try:
+            check = check_hardware(machine, self._started)
+        except TaggerFailed as failure:  # the server stopped
+            check = judged(machine, {}, str(failure))
+
+        if not self._stopping:
+            self._result = check
+            _logger.info("Auto tagging: %s", _described(check))
+
+    def _started(self, fingerprints_file: Path) -> TaggerProcess:
+        with self._lock:
+            if self._stopping:
+                raise TaggerFailed("The server stops")
+
+            tagger = self._start_tagger(fingerprints_file)
+            self._taggers.append(tagger)
+            return tagger
+
+
+def _described(check: HardwareCheck) -> str:
+    parts = [check.suitability.value.replace("_", " "), *check.shortfalls]
+    if check.seconds_per_picture:
+        speeds = (f"{model} {seconds:.2f} s" for model, seconds in check.seconds_per_picture.items())
+        parts.append(f"per picture {', '.join(speeds)}")
+
+    return "; ".join(parts)
 
 
 def check_hardware(machine: Machine, start_tagger: Callable[[Path], TaggerProcess]) -> HardwareCheck:

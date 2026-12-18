@@ -4,6 +4,7 @@
 """What the admin decides about auto tagging: a main switch, the two numbers of each picture model, and for each
 category its mode, its picture model, and the terms for the items it skips and the tags it never adds."""
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -20,6 +21,7 @@ from photobook_db.utils.problems import Problem, validation_error
 
 SWITCH_SETTING = "auto_tagging"  # on unless an admin turns it off; the categories are off at first
 NUMBERS_SETTING = "auto_tagging_numbers"
+CORES_SETTING = "auto_tagging_cores"  # for the tagger process: one unless the admin gives it more
 MIN_EXAMPLES_LIMITS = (20, 10_000)  # below 20 the test has too few items in each part to mean anything
 MIN_ACCURACY_LIMITS = (50, 99)  # percent
 DEFAULT_NEVER = ["rating:*"]
@@ -68,6 +70,10 @@ class AutoTaggingSettings:
         for listener in self._listeners:
             listener()
 
+    def hardware(self) -> HardwareCheck | None:
+        """This start's check of the computer; None while it runs, and in the standard edition."""
+        return self._hardware()
+
     def is_on(self) -> bool:
         return self._settings.get(SWITCH_SETTING) is not False
 
@@ -82,6 +88,22 @@ class AutoTaggingSettings:
     def numbers(self, model: str) -> ModelNumbers:
         stored = (self._settings.get(NUMBERS_SETTING) or {}).get(model)
         return DEFAULT_NUMBERS[model] if stored is None else ModelNumbers(*stored)
+
+    def cores(self) -> int:
+        """Never more than the computer has now: it may have fewer than when the admin chose."""
+        return min(self._settings.get(CORES_SETTING) or 1, self.max_cores())
+
+    def max_cores(self) -> int:
+        """Half of the cores the server may use: with all of them, searches were 58% slower (step B2)."""
+        hardware = self._hardware()
+        cores = hardware.machine.cores if hardware is not None else len(os.sched_getaffinity(0))
+        return max(1, cores // 2)
+
+    def change_cores(self, cores: int) -> None:
+        """Raises 422 validation_error for fewer than one or more than max_cores()."""
+        _check_within("cores", cores, (1, self.max_cores()))
+        self._settings.set(CORES_SETTING, cores)
+        self._changed()
 
     def lowest_min_examples(self) -> int:
         """For a category under Automatic before its first comparison: the examples that make the comparison due."""
@@ -140,9 +162,10 @@ class AutoTaggingSettings:
         return CategoryRules(category, self._access.matching(settings.skip), self._access.matching(settings.never))
 
     def restore_defaults(self) -> None:
-        """The numbers of both models, and in every category the picture model and the terms. The main switch and the
-        modes stay."""
+        """The numbers of both models, the cores, and in every category the picture model and the terms. The main
+        switch and the modes stay."""
         self._settings.set(NUMBERS_SETTING, None)
+        self._settings.set(CORES_SETTING, None)
         with self._database.session() as session:
             session.execute(update(AutoTagCategory).values(model=None))
             for category_id in session.scalars(select(AutoTagCategory.category_tag_id)):

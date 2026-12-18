@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+FINGERPRINTS_FILE_NAME = "autotag.sqlite3"  # in the data folder
 _FORMAT = 1  # grows when the table or what a fingerprint holds changes; a file of another format is replaced
 _BUSY_TIMEOUT_SECONDS = 5.0
 
