@@ -11,7 +11,15 @@ from photobook_db.services.auto_tagging._availability import (
     check_hardware,
     this_machine,
 )
-from photobook_db.services.auto_tagging._fingerprints import Fingerprints, Picture
+from photobook_db.services.auto_tagging._fingerprints import Fingerprints, ModelChoice, Picture
+from photobook_db.services.auto_tagging._learning_requests import (
+    ApplyRequest,
+    ApplyResult,
+    LearnRequest,
+    LearnResult,
+    TagItems,
+    TagResult,
+)
 from photobook_db.services.auto_tagging._settings import (
     CATEGORY_NAMESPACE,
     DEFAULT_NEVER,
@@ -36,14 +44,21 @@ __all__ = [
     "IDLE_LIFETIME_SECONDS",
     "MIN_ACCURACY_LIMITS",
     "MIN_EXAMPLES_LIMITS",
+    "ApplyRequest",
+    "ApplyResult",
     "AutoTaggingSettings",
     "CategorySettings",
     "Fingerprints",
     "HardwareCheck",
+    "LearnRequest",
+    "LearnResult",
     "Machine",
+    "ModelChoice",
     "ModelNumbers",
     "Picture",
     "Suitability",
+    "TagItems",
+    "TagResult",
     "TaggerFailed",
     "TaggerProcess",
     "check_hardware",

@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The fingerprints of the library's pictures, in a file of their own beside the database: they can be made again, so
-they are in no backup, and a damaged file is replaced."""
+"""The tagger's file beside the database: the fingerprints of the library's pictures, and what was learned from them
+(each category's picture model and its rules). All of it can be made again, so it is in no backup, and a damaged file is
+replaced."""
 
+import json
 import logging
 import sqlite3
 from collections.abc import Iterable, Iterator
@@ -25,6 +27,25 @@ class Picture:
     revision: int  # grows when the file changes, e.g. a saved rotation
 
 
+@dataclass(frozen=True)
+class ModelChoice:
+    """A category's picture model, chosen by comparing both."""
+
+    model: str
+    tagged_items: int  # items with human tags when it was chosen: compared again when they have doubled
+    rankings: dict[str, float]  # by model
+
+
+@dataclass(frozen=True)
+class StoredRule:
+    """A learned tag's rule, as the learner gives it."""
+
+    weights: bytes  # float32
+    bias: float
+    add_from: float
+    take_back_below: float
+
+
 class Fingerprints:
     """Used by the server and the tagger process at the same time; every call opens the file anew."""
 
@@ -35,6 +56,7 @@ class Fingerprints:
         """Makes the file, or replaces one that is damaged or of another format; once, when the server starts."""
         try:
             if self._is_usable():
+                self._prepare_learned()
                 return
         except sqlite3.DatabaseError as error:
             _logger.warning("The fingerprints in %s are damaged (%s); they are made again", self._path, error)
@@ -49,6 +71,21 @@ class Fingerprints:
                 "vector BLOB NOT NULL, PRIMARY KEY (sha256, model)) WITHOUT ROWID"
             )
             connection.execute(f"PRAGMA user_version = {_FORMAT}")
+
+        self._prepare_learned()
+
+    def _prepare_learned(self) -> None:
+        """Also in a file from before they were kept: its fingerprints took hours to make."""
+        with self._connection() as connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS model_choice (category TEXT PRIMARY KEY, model TEXT NOT NULL, "
+                "tagged_items INTEGER NOT NULL, rankings TEXT NOT NULL)"
+            )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS learned_rule (category TEXT NOT NULL, tag TEXT NOT NULL, "
+                "model TEXT NOT NULL, weights BLOB NOT NULL, bias REAL NOT NULL, add_from REAL NOT NULL, "
+                "take_back_below REAL NOT NULL, PRIMARY KEY (category, tag))"
+            )
 
     def save(self, model: str, vectors: Iterable[tuple[Picture, bytes]]) -> None:
         """All or nothing; a picture's older revision is replaced."""
@@ -71,6 +108,44 @@ class Fingerprints:
             rows = connection.execute("SELECT sha256, revision, vector FROM fingerprint WHERE model = ?", (model,))
             found = ((Picture(sha256.hex(), revision), vector) for sha256, revision, vector in rows)
             return {picture: vector for picture, vector in found if picture in wanted}
+
+    def model_choice(self, category: str) -> ModelChoice | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT model, tagged_items, rankings FROM model_choice WHERE category = ?", (category,)
+            ).fetchone()
+
+        return None if row is None else ModelChoice(row[0], row[1], json.loads(row[2]))
+
+    def save_model_choice(self, category: str, choice: ModelChoice) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO model_choice VALUES (?, ?, ?, ?)",
+                (category, choice.model, choice.tagged_items, json.dumps(choice.rankings)),
+            )
+
+    def rules(self, category: str, model: str) -> dict[str, StoredRule]:
+        """By tag; only those learned from this model's fingerprints."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT tag, weights, bias, add_from, take_back_below FROM learned_rule "
+                "WHERE category = ? AND model = ?",
+                (category, model),
+            ).fetchall()
+
+        return {tag: StoredRule(*rule) for tag, *rule in rows}
+
+    def save_rules(self, category: str, model: str, rules: dict[str, StoredRule]) -> None:
+        """In place of the category's rules before."""
+        with self._connection() as connection:
+            connection.execute("DELETE FROM learned_rule WHERE category = ?", (category,))
+            connection.executemany(
+                "INSERT INTO learned_rule VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (category, tag, model, rule.weights, rule.bias, rule.add_from, rule.take_back_below)
+                    for tag, rule in rules.items()
+                ],
+            )
 
     def remove_others(self, kept: Iterable[str]) -> int:
         """Drops the fingerprints of every file but these (by SHA-256), e.g. of media deleted for good. Gives how

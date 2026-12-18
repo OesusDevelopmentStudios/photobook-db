@@ -13,9 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from photobook_db.services.auto_tagging._fingerprints import Picture
+from photobook_db.services.auto_tagging._learning_requests import ApplyRequest, ApplyResult, LearnRequest, LearnResult
 
 START_TIMEOUT_SECONDS = 60.0
 PICTURE_TIMEOUT_SECONDS = 120.0  # also for loading the model, on a slow computer under load
+LEARN_TIMEOUT_SECONDS = 3600.0  # 20,000 items and 30 tags took 39 s with one core
 IDLE_LIFETIME_SECONDS = 60.0
 _READ_BYTES = 65536
 
@@ -51,6 +53,7 @@ class TaggerProcess:
         """Makes and saves the fingerprints of these pictures, each with its file. Gives the SHA-256 of those that could
         not be read. Raises TaggerFailed, and then none of them is saved."""
         request = {
+            "do": "fingerprint",
             "model": model,
             "pictures": [
                 {"sha256": picture.sha256, "revision": picture.revision, "path": str(path)}
@@ -58,6 +61,14 @@ class TaggerProcess:
             ],
         }
         return set(self._ask(request, PICTURE_TIMEOUT_SECONDS * (1 + len(pictures)))["failed"])
+
+    def learn(self, request: LearnRequest) -> LearnResult:
+        """Raises TaggerFailed."""
+        return LearnResult.from_json(self._ask(request.to_json(), LEARN_TIMEOUT_SECONDS))
+
+    def apply(self, request: ApplyRequest) -> ApplyResult:
+        """Raises TaggerFailed."""
+        return ApplyResult.from_json(self._ask(request.to_json(), PICTURE_TIMEOUT_SECONDS))
 
     def end_if_idle(self) -> None:
         """Gives its memory back after IDLE_LIFETIME_SECONDS without a request."""

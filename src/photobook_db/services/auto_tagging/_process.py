@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from photobook_db.services.auto_tagging._fingerprints import Fingerprints, Picture
+from photobook_db.services.auto_tagging._learning_requests import ApplyRequest, LearnRequest
 from photobook_db.services.auto_tagging._models import MODELS, PictureModel, load_picture_model
 from photobook_db.services.auto_tagging._network_lock import NetworkLockFailed, refuse_network
 
@@ -51,6 +52,17 @@ class _Worker:
         self._loaded: tuple[str, PictureModel] | None = None
 
     def answer(self, request: dict[str, Any]) -> dict[str, Any]:
+        if request["do"] == "fingerprint":
+            return self._fingerprint(request)
+
+        from photobook_db.services.auto_tagging import _learning  # NumPy: after the network lock, only when needed
+
+        if request["do"] == "learn":
+            return _learning.learn_category(LearnRequest.from_json(request), self._fingerprints).to_json()
+
+        return _learning.apply_rules(ApplyRequest.from_json(request), self._fingerprints).to_json()
+
+    def _fingerprint(self, request: dict[str, Any]) -> dict[str, Any]:
         """{"model": <name>, "pictures": [{"sha256", "revision", "path"}]} → {"failed": [<sha256>]}; the fingerprints of
         the others are saved then."""
         model = self._model(request["model"])

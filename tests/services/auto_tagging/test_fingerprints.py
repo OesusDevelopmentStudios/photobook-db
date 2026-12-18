@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from photobook_db.services.auto_tagging import Fingerprints, Picture
+from photobook_db.services.auto_tagging import Fingerprints, ModelChoice, Picture
+from photobook_db.services.auto_tagging._fingerprints import StoredRule
 
 HOUSE, TREE = Picture("a1" * 32, 0), Picture("b2" * 32, 0)
 TURNED_HOUSE = Picture(HOUSE.sha256, 1)
@@ -90,3 +91,47 @@ def test_a_damaged_or_foreign_file_is_replaced(fingerprints: Fingerprints, path:
     assert fingerprints.missing("drawings-1", pictures) == pictures
     fingerprints.save("drawings-1", [(HOUSE, b"house")])
     assert fingerprints.missing("drawings-1", [HOUSE]) == []
+
+
+# What was learned
+
+
+RULE = StoredRule(b"\x00" * 8, 0.5, 1.0, -1.0)
+
+
+def test_keeps_each_categorys_model_choice(fingerprints: Fingerprints) -> None:
+    choice = ModelChoice("photos", 120, {"drawings": 0.5, "photos": 0.7})
+    fingerprints.save_model_choice("category:scraps", choice)
+
+    assert fingerprints.model_choice("category:scraps") == choice
+    assert fingerprints.model_choice("category:notes") is None
+
+
+def test_a_categorys_rules_replace_those_before_and_belong_to_their_model(fingerprints: Fingerprints) -> None:
+    fingerprints.save_rules("category:scraps", "drawings-1", {"general:house": RULE, "general:tree": RULE})
+    fingerprints.save_rules("category:notes", "drawings-1", {"general:tree": RULE})
+
+    fingerprints.save_rules("category:scraps", "drawings-1", {"general:kid": RULE})
+
+    assert fingerprints.rules("category:scraps", "drawings-1") == {"general:kid": RULE}
+    assert fingerprints.rules("category:scraps", "drawings-2") == {}  # a newer model needs new rules
+    assert fingerprints.rules("category:notes", "drawings-1") == {"general:tree": RULE}
+
+
+def test_a_file_from_before_keeps_its_fingerprints_and_learns_to_keep_rules(path: Path) -> None:
+    with sqlite3.connect(path) as connection:  # as the file was made before rules were kept
+        connection.execute(
+            "CREATE TABLE fingerprint (sha256 BLOB NOT NULL, model TEXT NOT NULL, revision INTEGER NOT NULL, "
+            "vector BLOB NOT NULL, PRIMARY KEY (sha256, model)) WITHOUT ROWID"
+        )
+        house = (bytes.fromhex(HOUSE.sha256), b"x")
+        connection.execute("INSERT INTO fingerprint VALUES (?, 'drawings-1', 0, ?)", house)
+        connection.execute("PRAGMA user_version = 1")
+    connection.close()
+
+    fingerprints = Fingerprints(path)
+    fingerprints.prepare()
+    fingerprints.save_rules("category:scraps", "drawings-1", {"general:house": RULE})
+
+    assert fingerprints.vectors("drawings-1", [HOUSE]) == {HOUSE: b"x"}
+    assert fingerprints.rules("category:scraps", "drawings-1") == {"general:house": RULE}
