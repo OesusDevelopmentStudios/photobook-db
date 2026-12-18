@@ -4,6 +4,7 @@
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 
@@ -18,6 +19,7 @@ from photobook_db.db.models import (
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
+from photobook_db.services.media._automatic_tags import AutomaticChange, may_add, may_take_back
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
@@ -90,6 +92,7 @@ class MediaRecord:
 
 
 _ORIGIN_STRENGTH = ("user", "kept", "auto")  # in a merge, an item that had both tags keeps the first of their origins
+_TAGGER_BATCH = 50  # items per transaction: the tagger's changes never hold up the users' for long
 
 # The gap between neighbours in an album: most moves change one row, and the album is renumbered when a gap runs out.
 POSITION_STEP = 1024
@@ -200,7 +203,7 @@ class MediaService:
                 raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
 
             changed_ids = self._change_tags(
-                session, media_rows, unique_ids, additions, removals, restrictions.check_tags_allowed, by_user=True
+                session, media_rows, unique_ids, additions, removals, restrictions.check_tags_allowed, by="user"
             )
             session.commit()
 
@@ -400,7 +403,7 @@ class MediaService:
                 session.delete(deletion)
 
             changed_ids = self._change_tags(
-                session, [media], [media_id], list(add_tags), set(), check or _no_check, by_user=True
+                session, [media], [media_id], list(add_tags), set(), check or _no_check, by="user"
             )
             session.commit()
 
@@ -580,41 +583,98 @@ class MediaService:
         additions: list[TagName],
         removals: set[TagName],
         check: TagChangeCheck,
-        by_user: bool = False,
+        by: Changer = "admin",
         merged: tuple[TagName, TagName] | None = None,
     ) -> list[int]:
-        """Does not commit. Returns the ids of the media whose tags changed. by_user: a user asked for it, so that
-        adding a tag the tagger gave keeps it, and taking one off blocks it. merged: (old tag, new tag), the new one
+        """Does not commit. Returns the ids of the media whose tags changed. merged: (old tag, new tag), the new one
         replacing the old one, with the stronger origin of the two."""
-        single_value = self._tags.single_value_namespace_names()
-        implications = stored_implications(session)
+        rules = self._rules(session, check, by, merged)
         current_tags = _tags_with_origins_of(session, media_ids)
+        changes = [
+            change
+            for media in media_rows
+            if (change := _tag_change(media.id, dict(current_tags.get(media.id, [])), additions, removals, rules))
+        ]
+        _save_tag_changes(session, changes)
+        return [change.media_id for change in changes]
+
+    def _rules(
+        self, session: Session, check: TagChangeCheck, by: Changer, merged: tuple[TagName, TagName] | None = None
+    ) -> "_ChangeRules":
+        single_value = self._tags.single_value_namespace_names()
+        return _ChangeRules(single_value, stored_implications(session), check, by, merged)
+
+    def apply_automatic_tags(self, changes: Sequence[AutomaticChange], restrictions: Restrictions) -> list[int]:
+        """The tagger's changes, one per item, in short transactions. No user's restrictions are checked, as for an
+        admin, but it adds and takes back only what may_add() and may_take_back() allow; an item it would give two
+        values of a single-value namespace through implications gets none of the additions. Deleted items are left
+        alone. restrictions: every user's. Files are not moved: returns the ids of the changed media, for a relayout."""
+        changed_ids: list[int] = []
+        for start in range(0, len(changes), _TAGGER_BATCH):
+            with self._database.session() as session:
+                changed_ids += self._apply_automatic_batch(session, changes[start:start + _TAGGER_BATCH], restrictions)
+                session.commit()
+
+        return changed_ids
+
+    def _apply_automatic_batch(
+        self, session: Session, batch: Sequence[AutomaticChange], restrictions: Restrictions
+    ) -> list[int]:
+        rules = self._rules(session, _no_check, "tagger")
+        media_ids = [wanted.media_id for wanted in batch]
+        present = set(session.scalars(select(Media.id).where(Media.id.in_(media_ids), NOT_DELETED)))
+        current_tags = _tags_with_origins_of(session, media_ids)
+        blocks = _blocks_of(session, media_ids)
         changes: list[_TagChange] = []
-        for media in media_rows:
-            old_tags = dict(current_tags.get(media.id, []))
-            changed = _tags_after_change(list(old_tags), additions, removals, single_value)
-            blocked: list[TagName] = []
-            if by_user:
-                changed, blocked = _without_automatic_implying(changed, old_tags, removals, implications)
+        for wanted in batch:
+            if wanted.media_id not in present:
+                continue
 
-            new_tags = _completed(changed, implications, single_value, check)
-            origins = _origins(new_tags, _merged_origins(old_tags, merged), additions, implications, by_user)
-            if by_user:
-                blocked += [tag for tag, origin in old_tags.items() if tag not in new_tags and origin != "user"]
-
-            change = _TagChange(
-                media.id,
-                removed=[tag for tag in old_tags if tag not in new_tags],
-                added={tag: origins[tag] for tag in new_tags if tag not in old_tags},
-                marked={tag: origins[tag] for tag in new_tags if tag in old_tags and origins[tag] != old_tags[tag]},
-                blocked=list(dict.fromkeys(blocked)),
-                unblocked=[tag for tag in new_tags if origins[tag] != "auto" and old_tags.get(tag, "auto") == "auto"],
-            )
-            if change.removed or change.added or change.marked:
+            old_tags = dict(current_tags.get(wanted.media_id, []))
+            blocked = blocks.get(wanted.media_id, set())
+            added = [
+                tag for tag in wanted.added
+                if may_add(tag, old_tags, blocked, rules.implications, rules.single_value, restrictions)
+            ]
+            taken_back = {tag for tag in wanted.taken_back if may_take_back(tag, old_tags, restrictions)}
+            change = _change_unless_conflicting(wanted.media_id, old_tags, added, taken_back, rules)
+            if change is not None:
                 changes.append(change)
 
         _save_tag_changes(session, changes)
         return [change.media_id for change in changes]
+
+    def remove_automatic_tags(self, category: TagName | None = None) -> list[int]:
+        """Every tag the tagger gave to the items of a category, or to all items, also those that restrictions name:
+        auto tagging was turned off. Tags a human kept stay, and so do the blocks. In short transactions; files are not
+        moved: returns the ids of the changed media, for a relayout."""
+        links = media_tag.c
+        with self._database.session() as session:
+            query = select(links.media_id).where(links.origin == "auto").distinct().order_by(links.media_id)
+            if category is not None:
+                category_id = tag_id_query(is_tag(category)).scalar_subquery()
+                query = query.where(links.media_id.in_(select(links.media_id).where(links.tag_id == category_id)))
+            media_ids = list(session.scalars(query))
+
+        changed_ids: list[int] = []
+        for start in range(0, len(media_ids), _TAGGER_BATCH):
+            batch = media_ids[start:start + _TAGGER_BATCH]
+            with self._database.session() as session:
+                rules = self._rules(session, _no_check, "admin")
+                current_tags = _tags_with_origins_of(session, batch)
+                changes: list[_TagChange] = []
+                for media_id in batch:
+                    old_tags = dict(current_tags.get(media_id, []))
+                    automatic = {tag for tag, origin in old_tags.items() if origin == "auto"}
+                    change = _change_unless_conflicting(media_id, old_tags, [], automatic, rules)
+                    if change is not None:
+                        changes.append(change)
+
+                _save_tag_changes(session, changes)
+                session.commit()
+                changed_ids += [change.media_id for change in changes]
+
+        return changed_ids
 
     def completed_tags(self, tags: list[TagName], check: TagChangeCheck | None = None) -> list[TagName]:
         """The tags an item given these ends up with: also what they imply, and their owners. Raises what `check`
@@ -727,6 +787,62 @@ def _completed(
     return completed
 
 
+Changer = Literal["user", "admin", "tagger"]  # who changes an item's tags
+
+
+@dataclass(frozen=True)
+class _ChangeRules:
+    """What each item's change needs, read once for all of them."""
+
+    single_value: set[str]
+    implications: dict[TagName, list[TagName]]
+    check: TagChangeCheck
+    by: Changer
+    merged: tuple[TagName, TagName] | None = None
+
+
+def _tag_change(
+    media_id: int, old_tags: dict[TagName, str], additions: list[TagName], removals: set[TagName], rules: _ChangeRules
+) -> "_TagChange | None":
+    """None if nothing changes. A user adding a tag the tagger gave keeps it, and taking one off blocks it. Raises what
+    _completed() raises."""
+    by_user = rules.by == "user"
+    changed = _tags_after_change(list(old_tags), additions, removals, rules.single_value)
+    blocked: list[TagName] = []
+    if by_user:
+        changed, blocked = _without_automatic_implying(changed, old_tags, removals, rules.implications)
+
+    new_tags = _completed(changed, rules.implications, rules.single_value, rules.check)
+    origins = _origins(new_tags, _merged_origins(old_tags, rules.merged), additions, rules.implications, rules.by)
+    if by_user:
+        blocked += [tag for tag, origin in old_tags.items() if tag not in new_tags and origin != "user"]
+
+    change = _TagChange(
+        media_id,
+        removed=[tag for tag in old_tags if tag not in new_tags],
+        added={tag: origins[tag] for tag in new_tags if tag not in old_tags},
+        marked={tag: origins[tag] for tag in new_tags if tag in old_tags and origins[tag] != old_tags[tag]},
+        blocked=list(dict.fromkeys(blocked)),
+        unblocked=[tag for tag in new_tags if origins[tag] != "auto" and old_tags.get(tag, "auto") == "auto"],
+    )
+    return change if change.removed or change.added or change.marked else None
+
+
+def _change_unless_conflicting(
+    media_id: int, old_tags: dict[TagName, str], additions: list[TagName], removals: set[TagName], rules: _ChangeRules
+) -> "_TagChange | None":
+    """For changes nobody waits for an answer to: without the additions if their implications give two values of a
+    single-value namespace, and no change at all if the item's own tags do (until an admin settles it)."""
+    for tried in (additions, []):
+        try:
+            return _tag_change(media_id, old_tags, tried, removals, rules)
+        except Problem as problem:
+            if problem.code != "implication_conflict":
+                raise
+
+    return None
+
+
 def _without_automatic_implying(
     tags: list[TagName],
     old_tags: dict[TagName, str],
@@ -751,15 +867,17 @@ def _origins(
     old_tags: dict[TagName, str],
     additions: list[TagName],
     implications: dict[TagName, list[TagName]],
-    by_user: bool,
+    by: Changer,
 ) -> dict[TagName, str]:
-    """A tag keeps its origin; a new one is added by a human ("user"); a user adding one the tagger gave keeps it. A tag
+    """A tag keeps its origin; a new one is the tagger's if it added it, else a human's ("user"); a user adding one the
+    tagger gave keeps it. A tag
     that a human's tag implies is a human's too, another implied one the tagger's. Copyright tags are stored as a
     human's: whether they count as automatic follows from the tags of their owner."""
     origins: dict[TagName, str] = {}
     for tag in tags:
         if tag in additions:
-            origins[tag] = "kept" if by_user and old_tags.get(tag) == "auto" else old_tags.get(tag, "user")
+            new_origin = "auto" if by == "tagger" else "user"
+            origins[tag] = "kept" if by == "user" and old_tags.get(tag) == "auto" else old_tags.get(tag, new_origin)
         elif tag in old_tags:
             origins[tag] = old_tags[tag]
 
@@ -867,6 +985,22 @@ def _save_blocks(session: Session, changes: list[_TagChange], tag_ids: dict[TagN
     if unblocked:
         is_block = and_(table.c.media_id == bindparam("block_media_id"), table.c.tag_id == bindparam("block_tag_id"))
         session.execute(delete(table).where(is_block), unblocked)
+
+
+def _blocks_of(session: Session, media_ids: list[int]) -> dict[int, set[TagName]]:
+    table = AutoTagBlock.__table__
+    rows = session.execute(
+        with_owner(
+            select(table.c.media_id, Namespace.name, Tag.name, Owner.name)
+            .join(Tag, Tag.namespace_id == Namespace.id)
+            .join(table, table.c.tag_id == Tag.id)
+        ).where(table.c.media_id.in_(media_ids))
+    )
+    blocks: dict[int, set[TagName]] = {}
+    for media_id, namespace, name, owner in rows:
+        blocks.setdefault(media_id, set()).add(TagName(namespace, name, owner))
+
+    return blocks
 
 
 def _move_blocks(session: Session, old_tag_id: int, new_tag_id: int) -> None:

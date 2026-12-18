@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""What the tagger may add to an item and take back from it."""
+
+from dataclasses import dataclass, field
+
+from photobook_db.services.access import Restrictions
+from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, implied_tags
+
+
+@dataclass(frozen=True)
+class AutomaticChange:
+    """The tagger's change of one item."""
+
+    media_id: int
+    added: list[TagName] = field(default_factory=list)
+    taken_back: list[TagName] = field(default_factory=list)
+
+
+def may_add(
+    tag: TagName,
+    old_tags: dict[TagName, str],
+    blocked: set[TagName],
+    implications: dict[TagName, list[TagName]],
+    single_value: set[str],
+    restrictions: Restrictions,
+) -> bool:
+    """Not if the tag, one it implies, or the owner of either is blocked on the item; not if it would replace a value of
+    a single-value namespace that a human gave, or that a restriction names: taking one off could show the item to a
+    restricted user. old_tags: the item's, with their origins; restrictions: every user's."""
+    brought = [tag, *implied_tags([tag], implications)]
+    brought += [TagName(COPYRIGHT_NAMESPACE, one.owner) for one in brought if one.owner is not None]
+    if any(one in blocked for one in brought):
+        return False
+
+    replaced = [
+        old for old in old_tags
+        if old.namespace in single_value and any(one.namespace == old.namespace and one != old for one in brought)
+    ]
+    return all(old_tags[old] == "auto" and not is_restricted(old, restrictions) for old in replaced)
+
+
+def may_take_back(tag: TagName, old_tags: dict[TagName, str], restrictions: Restrictions) -> bool:
+    """Only its own tags, and none that a restriction names: only a human takes such a tag off."""
+    return old_tags.get(tag) == "auto" and not is_restricted(tag, restrictions)
+
+
+def is_restricted(tag: TagName, restrictions: Restrictions) -> bool:
+    """The tag itself, or the copyright tag that goes with the owner's last tag."""
+    owner = None if tag.owner is None else TagName(COPYRIGHT_NAMESPACE, tag.owner)
+    return restrictions.is_tag_hidden(tag) or (owner is not None and restrictions.is_tag_hidden(owner))

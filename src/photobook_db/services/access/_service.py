@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection
 from sqlalchemy import ColumnElement, and_, delete, not_, select
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, UserRestriction
+from photobook_db.db.models import NOT_DELETED, User, UserRestriction
 from photobook_db.services.auth import Role, UserInfo
 from photobook_db.services.search import (
     MAX_TERMS,
@@ -92,6 +92,15 @@ class AccessService:
                     session.add_all(UserRestriction(user_id=user_id, term=tag) for tag in new_tags)
 
             session.commit()
+
+    def restrictions_of_everyone(self) -> Restrictions:
+        """Every restricted user's tags together: what the tagger may never take off an item, as that could show the
+        item to one of them."""
+        namespace_names = self._namespace_names()
+        with self._database.session() as session:
+            terms = select(UserRestriction.term).join(User, User.id == UserRestriction.user_id)
+            rows = session.scalars(terms.where(User.role != Role.ADMIN).distinct())
+            return Restrictions([_parsed(term, namespace_names) for term in rows])
 
     def restrictions_for(self, user: UserInfo) -> Restrictions:
         """Read at each request, so a change applies at once. Admins are never restricted."""

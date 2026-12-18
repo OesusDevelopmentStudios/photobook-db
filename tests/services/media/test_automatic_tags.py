@@ -1,0 +1,324 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""The tagger's own changes: it adds tags as its own and takes back only its own, never against a block, a human's
+value or a restriction; and removing all its tags when auto tagging is turned off."""
+
+import random
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+
+from photobook_db.db import Database
+from photobook_db.services.auth import Role
+from photobook_db.services.media import AutomaticChange
+from photobook_db.services.tags import TagName
+
+from ...helpers import PASSWORD, restrict
+from .origins_library import Library
+
+
+@pytest.fixture
+def library(database: Database, tmp_path: Path) -> Library:
+    return Library(database, tmp_path)
+
+
+def restricted_user(library: Library, *tags: str) -> int:
+    user = library.auth.create_user(f"user_{len(library.auth.list_users())}", PASSWORD, Role.USER)
+    restrict(library, user.id, list(tags))
+    return user.id
+
+
+def delete(library: Library, media_id: int) -> None:
+    with library.database.engine.begin() as connection:
+        connection.execute(text("INSERT INTO deletion (user_id, created_at) VALUES (NULL, datetime('now'))"))
+        connection.execute(
+            text("UPDATE media SET deletion_id = (SELECT max(id) FROM deletion) WHERE id = :item"), {"item": media_id}
+        )
+
+
+# Adding
+
+
+def test_the_tagger_adds_its_own_tags_and_what_they_imply(library: Library) -> None:
+    library.imply("general:house", "general:building")
+    item = library.add_media("red", ("general:summer",)).id
+
+    changed = library.tagger(item, add=("general:house",))
+
+    assert changed == [item]
+    assert library.origins(item) == {"general:building": "auto", "general:house": "auto", "general:summer": "user"}
+    assert library.blocks(item) == set()
+
+
+def test_a_tag_the_item_has_already_keeps_its_origin(library: Library) -> None:
+    item = library.add_media("red", ("general:house",)).id
+
+    changed = library.tagger(item, add=("general:house",))
+
+    assert changed == []
+    assert library.origins(item) == {"general:house": "user"}
+
+
+def test_the_taggers_owned_tag_brings_its_owner_as_automatic(library: Library) -> None:
+    item = library.add_media("red", ("general:summer",)).id
+
+    library.tagger(item, add=("character:hero@sample_studio",))
+
+    assert library.auto_tags(item) == ["character:hero@sample_studio", "copyright:sample_studio"]
+
+
+@pytest.mark.parametrize(
+    "blocked",
+    ["general:house@sample_studio", "general:building", "copyright:sample_studio", "copyright:another_studio"],
+)
+def test_nothing_is_added_against_a_block_of_the_tag_what_it_implies_or_their_owners(
+    library: Library, blocked: str
+) -> None:
+    library.imply("general:house@sample_studio", "general:building@another_studio")
+    library.imply("general:house@sample_studio", "general:building")
+    library.add_media("blue", ("general:house", "general:barn@another_studio", "general:kid@sample_studio"))
+    item = library.add_media("red", ("general:summer",)).id
+    library.block(item, blocked)
+
+    library.tagger(item, add=("general:house@sample_studio", "general:kid"))
+
+    assert library.origins(item) == {"general:kid": "auto", "general:summer": "user"}
+
+
+@pytest.mark.parametrize(("origin", "replaced"), [("user", False), ("kept", False), ("auto", True)])
+def test_only_the_taggers_value_of_a_single_value_namespace_is_replaced(
+    library: Library, origin: str, replaced: bool
+) -> None:
+    item = library.add_media("red", ("rating:public",)).id
+    library.give(item, origin, "rating:public")
+
+    library.tagger(item, add=("rating:private",))
+
+    assert library.origins(item) == ({"rating:private": "auto"} if replaced else {"rating:public": origin})
+
+
+def test_a_value_implied_by_an_addition_replaces_no_humans_value(library: Library) -> None:
+    library.imply("general:house", "rating:private")
+    item = library.add_media("red", ("rating:public",)).id
+
+    library.tagger(item, add=("general:house", "general:kid"))
+
+    assert library.origins(item) == {"general:kid": "auto", "rating:public": "user"}
+
+
+def test_an_addition_implying_the_value_the_item_has_is_added(library: Library) -> None:
+    library.imply("general:house", "rating:public")
+    item = library.add_media("red", ("rating:public",)).id
+
+    library.tagger(item, add=("general:house",))
+
+    assert library.origins(item) == {"general:house": "auto", "rating:public": "user"}
+
+
+def test_the_taggers_value_a_restriction_names_is_not_replaced(library: Library) -> None:
+    restricted_user(library, "rating:public")
+    item = library.add_media("red", ("rating:public",)).id
+    library.give(item, "auto", "rating:public")
+
+    library.tagger(item, add=("rating:private",))
+
+    assert library.origins(item) == {"rating:public": "auto"}
+
+
+def test_additions_implying_two_values_are_left_out_but_the_rest_is_done(library: Library) -> None:
+    library.imply("general:house", "rating:public")
+    library.imply("general:barn", "rating:private")
+    item = library.add_media("red", ("general:summer",)).id
+    library.give(item, "auto", "general:summer")
+
+    library.tagger(item, add=("general:house", "general:barn"), take_back=("general:summer",))
+
+    assert library.origins(item) == {}
+
+
+def test_an_item_whose_own_tags_imply_two_values_is_left_alone(library: Library) -> None:
+    item = library.add_media("red", ("general:house", "general:barn")).id
+    library.give(item, "auto", "general:house")
+    library.imply("general:house", "rating:public")
+    library.imply("general:barn", "rating:private")  # the admin's change, before the items are settled
+
+    changed = library.tagger(item, add=("general:kid",))
+
+    assert changed == []
+    assert library.origins(item) == {"general:barn": "user", "general:house": "auto"}
+
+
+def test_deleted_and_unknown_items_are_left_alone(library: Library) -> None:
+    item = library.add_media("red", ("general:summer",)).id
+    delete(library, item)
+
+    changes = [AutomaticChange(item, [TagName("general", "house")]), AutomaticChange(9999, [TagName("general", "kid")])]
+    changed = library.media.apply_automatic_tags(changes, library.access.restrictions_of_everyone())
+
+    assert changed == []
+    assert library.origins(item) == {"general:summer": "user"}
+
+
+def test_many_items_go_in_several_transactions_both_ways(library: Library) -> None:
+    items = [library.add_media(f"#{index * 4:02x}80{255 - index * 4:02x}").id for index in range(60)]
+    changes = [AutomaticChange(item, [TagName("general", "house")]) for item in items]
+
+    added = library.media.apply_automatic_tags(changes, library.access.restrictions_of_everyone())
+    assert added == items
+    assert all(library.origins(item) == {"general:house": "auto"} for item in items)
+
+    removed = library.media.remove_automatic_tags()
+    assert removed == items
+    assert all(library.origins(item) == {} for item in items)
+
+
+# Taking back
+
+
+@pytest.mark.parametrize(("origin", "taken_back"), [("auto", True), ("kept", False), ("user", False)])
+def test_the_tagger_takes_back_only_its_own_tags(library: Library, origin: str, taken_back: bool) -> None:
+    item = library.add_media("red", ("general:house", "general:summer")).id
+    library.give(item, origin, "general:house")
+
+    library.tagger(item, take_back=("general:house",))
+
+    expected = {"general:summer": "user"} if taken_back else {"general:house": origin, "general:summer": "user"}
+    assert library.origins(item) == expected
+    assert library.blocks(item) == set()
+
+
+def test_the_owner_goes_with_the_last_tag_the_tagger_takes_back(library: Library) -> None:
+    item = library.add_media("red", ("general:summer",)).id
+    library.tagger(item, add=("character:hero@sample_studio",))
+
+    library.tagger(item, take_back=("character:hero@sample_studio",))
+
+    assert library.origins(item) == {"general:summer": "user"}
+
+
+@pytest.mark.parametrize(
+    ("restriction", "tag"),
+    [
+        ("general:house", "general:house"),
+        ("general:hou*", "general:house"),
+        ("copyright:sample_studio", "general:kid@sample_studio"),
+    ],
+)
+def test_a_tag_a_restriction_names_is_never_taken_back(library: Library, restriction: str, tag: str) -> None:
+    restricted_user(library, restriction)
+    item = library.add_media("red", ("general:summer",)).id
+    library.tagger(item, add=(tag,))
+
+    library.tagger(item, take_back=(tag,))
+
+    assert tag in library.origins(item)
+
+
+def test_every_users_restrictions_but_the_admins(library: Library) -> None:
+    restricted_user(library, "general:house")
+    restricted_user(library, "general:kid", "general:house")
+    admin = library.auth.create_user("admin_user", PASSWORD, Role.ADMIN)
+    with library.database.engine.begin() as connection:  # left from before the account became the admin's
+        connection.execute(
+            text("INSERT INTO user_restriction (user_id, term) VALUES (:id, 'general:barn')"), {"id": admin.id}
+        )
+
+    everyone = library.access.restrictions_of_everyone()
+
+    hidden = [everyone.is_tag_hidden(TagName("general", name)) for name in ("house", "kid", "barn")]
+    assert hidden == [True, True, False]
+
+
+# Removing all automatic tags
+
+
+def test_removing_all_takes_every_taggers_tag_also_restricted_ones_but_keeps_kept_ones_and_blocks(
+    library: Library,
+) -> None:
+    restricted_user(library, "rating:private")
+    item = library.add_media("red", ("general:house", "general:barn", "rating:private")).id
+    untouched = library.add_media("blue", ("general:house",)).id
+    library.give(item, "auto", "general:house", "rating:private")
+    library.give(item, "kept", "general:barn")
+    library.change(item, add=("general:summer",))
+    library.give(item, "auto", "general:summer")
+    library.change(item, remove=("general:summer",))  # blocked
+
+    changed = library.media.remove_automatic_tags()
+
+    assert changed == [item]
+    assert library.origins(item) == {"general:barn": "kept"}
+    assert library.blocks(item) == {"general:summer"}
+    assert library.origins(untouched) == {"general:house": "user"}
+
+
+def test_removing_a_categorys_automatic_tags_leaves_the_others(library: Library) -> None:
+    drawing = library.add_media("red", ("category:artwork", "general:house")).id
+    other = library.add_media("blue", ("category:photo", "general:house")).id
+    deleted = library.add_media("green", ("category:artwork", "general:house")).id
+    for item in (drawing, other, deleted):
+        library.give(item, "auto", "general:house")
+    delete(library, deleted)
+
+    changed = library.media.remove_automatic_tags(TagName("category", "artwork"))
+
+    assert sorted(changed) == sorted([drawing, deleted])  # a deleted item may come back
+    assert [library.origins(item).get("general:house") for item in (drawing, other, deleted)] == [None, "auto", None]
+
+
+# Random sequences of everyone's changes
+
+TAGS = [
+    "general:a", "general:b", "general:c", "general:d", "general:e", "general:f",
+    "general:hero@sample_studio", "rating:public", "rating:private",
+]
+
+
+class State:
+    def __init__(self, library: Library, items: list[int], user: int) -> None:
+        restrictions = library.access.restrictions_for(next(one for one in library.auth.list_users() if one.id == user))
+        self.origins = {item: library.origins(item) for item in items}
+        self.blocks = {item: library.blocks(item) for item in items}
+        self.visible = {item for item in items if library.media.is_visible(item, restrictions)}
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_random_changes_keep_every_rule(library: Library, seed: int) -> None:
+    rng = random.Random(seed)
+    library.imply("general:a", "general:b")
+    library.imply("general:c", "rating:private")
+    library.imply("general:hero@sample_studio", "general:d")
+    user = restricted_user(library, "rating:private", "copyright:sample_studio")
+    items = [library.add_media(colour, ("rating:public",)).id for colour in ("red", "green", "blue", "white", "black")]
+    for _step in range(30):
+        item = rng.choice(items)
+        before = State(library, items, user)
+        action = rng.choice(["tagger", "tagger", "user", "admin"])
+        if action == "tagger":
+            own = [tag for tag, origin in before.origins[item].items() if origin == "auto"]
+            added = rng.sample(TAGS, rng.randint(0, 2))
+            library.tagger(item, add=tuple(added), take_back=tuple(rng.sample(own, min(1, len(own)))))
+        elif action == "user":
+            removable = [tag for tag in before.origins[item] if not tag.startswith("copyright:")]
+            if removable and rng.random() < 0.5:
+                library.change(item, remove=(rng.choice(removable),))
+            else:
+                library.change(item, add=(rng.choice(TAGS),))
+        else:
+            old, new = rng.sample(["general:e", "general:f"], 2)
+            if library.tags.tag_exists(library.tags.parse_tag(old)):
+                library.rename(old, new)
+
+        after = State(library, items, user)
+        for one in items:
+            humans = {tag for tag, origin in after.origins[one].items() if origin != "auto"}
+            assert not humans & after.blocks[one], (seed, action)
+            if action == "tagger":
+                kept = {tag: origin for tag, origin in before.origins[one].items() if origin != "auto"}
+                assert {tag: after.origins[one].get(tag) for tag in kept} == kept, seed
+                assert not (set(after.origins[one]) - set(before.origins[one])) & before.blocks[one], seed
+
+        if action == "tagger":
+            assert after.visible <= before.visible, seed
