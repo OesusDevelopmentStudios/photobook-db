@@ -64,29 +64,33 @@ class AccessService:
             tags = select(UserRestriction.term).where(UserRestriction.user_id == user_id)
             return list(session.scalars(tags.order_by(UserRestriction.term)))
 
-    def checked_restricted_tags(self, tags: list[str]) -> list[str]:
+    def checked_restricted_tags(self, tags: list[str], field: str = "body.restricted_tags") -> list[str]:
         """As namespace:name, sorted, without repeats, for AuthService to save; the tags need not exist yet. Raises 422
-        validation_error; call it before changing anything."""
+        validation_error naming `field` and the place in it; call it before changing anything. Also for other lists
+        written as restricted tags are."""
         if len(tags) > MAX_TERMS:
-            raise validation_error("body.restricted_tags", f"At most {MAX_TERMS} tags.")
+            raise validation_error(field, f"At most {MAX_TERMS} tags.")
 
         namespace_names = self._namespace_names()
-        return sorted({
-            _checked_tag(tag, f"body.restricted_tags.{index}", namespace_names) for index, tag in enumerate(tags)
-        })
+        return sorted({_checked_tag(tag, f"{field}.{index}", namespace_names) for index, tag in enumerate(tags)})
+
+    def rewritten_terms(self, terms: list[str], rewrite: Callable[[str], str | None]) -> list[str]:
+        """After a tag rename or delete, as restricted tags are rewritten: None removes a term, and either of two
+        (hero|villain, when namesakes of a renamed tag remain) becomes both. Sorted, without repeats."""
+        namespace_names = self._namespace_names()
+        rewritten = (new_term for new_term in map(rewrite, terms) if new_term is not None)
+        return sorted({tag for term in rewritten for tag in _each_tag(term, namespace_names)})
 
     def rewrite_restricted_tags(self, rewrite: Callable[[str], str | None]) -> None:
         """After a tag rename or delete: every user's tags go through `rewrite`; None removes a tag, and either of two
         (hero|villain, when namesakes of a renamed tag remain) becomes both."""
-        namespace_names = self._namespace_names()
         tags_by_user: dict[int, list[str]] = {}
         with self._database.session() as session:
             for restriction in session.scalars(select(UserRestriction)):
                 tags_by_user.setdefault(restriction.user_id, []).append(restriction.term)
 
             for user_id, tags in tags_by_user.items():
-                rewritten = (new_tag for new_tag in map(rewrite, tags) if new_tag is not None)
-                new_tags = sorted({tag for term in rewritten for tag in _each_tag(term, namespace_names)})
+                new_tags = self.rewritten_terms(tags, rewrite)
                 if new_tags != sorted(tags):
                     session.execute(delete(UserRestriction).where(UserRestriction.user_id == user_id))
                     session.add_all(UserRestriction(user_id=user_id, term=tag) for tag in new_tags)

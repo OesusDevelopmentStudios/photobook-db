@@ -11,6 +11,7 @@ from sqlalchemy import text
 from photobook_db.db import Database
 from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.auth import AuthService
+from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.jobs import Relayout
 from photobook_db.services.media import AutomaticChange
 from photobook_db.services.preferences import PreferencesService
@@ -37,7 +38,10 @@ class Library(LibraryServices):
         self.auth = AuthService(database)
         preferences = PreferencesService(database, self.tags.namespace_names)
         relayout = Relayout(self.jobs, self.media)
-        self.tag_admin = TagAdmin(self.tags, self.media, self.access, preferences, self.storage, relayout)
+        self.auto_tagging = AutoTaggingSettings(database, self.settings, self.tags, self.access)
+        self.tag_admin = TagAdmin(
+            self.tags, self.media, self.access, preferences, self.storage, relayout, self.auto_tagging
+        )
 
     def rename(self, old_tag: str, new_tag: str) -> None:
         """As the admin does: no file moves here, the worker does not run."""

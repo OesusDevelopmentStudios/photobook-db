@@ -15,6 +15,7 @@ from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, SettingsStore, open_database
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService, StreamService
+from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.same_machine import SameMachine
@@ -90,8 +91,15 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.jobs.add_housekeeping(purge.start_if_needed)  # also right after the start
         app.state.jobs.add_housekeeping(app.state.import_failures.remove_expired)
         app.state.server_settings = ServerSettings(app.state.storage, app.state.importer, relayout, settings)
+        app.state.auto_tagging = AutoTaggingSettings(database, settings, app.state.tags, app.state.access)
         app.state.tag_admin = TagAdmin(
-            app.state.tags, app.state.media, app.state.access, app.state.preferences, app.state.storage, relayout
+            app.state.tags,
+            app.state.media,
+            app.state.access,
+            app.state.preferences,
+            app.state.storage,
+            relayout,
+            app.state.auto_tagging,
         )
         app.state.same_machine = SameMachine(
             config.host_machine_id_file, config.host_library_dir or config.library_dir

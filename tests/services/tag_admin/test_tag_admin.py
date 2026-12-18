@@ -11,6 +11,7 @@ import pytest
 from photobook_db.db import Database
 from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.auth import AuthService, Role
+from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.media import MediaRecord
 from photobook_db.services.jobs import JobInfo, JobKind, Relayout
 from photobook_db.services.preferences import PreferencesService
@@ -28,7 +29,10 @@ class Library(LibraryServices):
         self.preferences = PreferencesService(database, self.tags.namespace_names)
         relayout = Relayout(self.jobs, self.media)
         self.jobs.register(JobKind.RELAYOUT, relayout.run)
-        self.tag_admin = TagAdmin(self.tags, self.media, self.access, self.preferences, self.storage, relayout)
+        self.auto_tagging = AutoTaggingSettings(database, self.settings, self.tags, self.access)
+        self.tag_admin = TagAdmin(
+            self.tags, self.media, self.access, self.preferences, self.storage, relayout, self.auto_tagging
+        )
         self.auth = AuthService(database)
         self.admin = self.auth.create_user("admin_user", PASSWORD, Role.ADMIN)
         self.restricted_user = self.auth.create_user("restricted_user", PASSWORD, Role.USER)

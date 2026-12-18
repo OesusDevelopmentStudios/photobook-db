@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from photobook_db.services.access import AccessService, Restrictions
+from photobook_db.services.auto_tagging import CATEGORY_NAMESPACE, AutoTaggingSettings
 from photobook_db.services.media import MediaService
 from photobook_db.services.jobs import JobInfo, Relayout
 from photobook_db.services.preferences import PreferencesService
@@ -60,6 +61,7 @@ class TagAdmin:
         preferences: PreferencesService,
         storage: StorageService,
         relayout: Relayout,
+        auto_tagging: AutoTaggingSettings,
     ) -> None:
         self._tags = tags
         self._media = media
@@ -67,6 +69,7 @@ class TagAdmin:
         self._preferences = preferences
         self._storage = storage
         self._relayout = relayout
+        self._auto_tagging = auto_tagging
 
     def rename_tag(self, old_tag: TagName, new_tag_text: str, user_id: int | None) -> tuple[TagName, JobInfo | None]:
         """An existing new tag is merged; a rating may become a new value. An owner gives its new name to every tag it
@@ -237,6 +240,12 @@ class TagAdmin:
         namespace_names = self._tags.namespace_names()
         namesakes = self._tags.has_namesakes(old_tag)
         self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names, namesakes))
+        if old_tag.namespace == CATEGORY_NAMESPACE:
+            if not self._tags.tag_exists(new_tag):
+                self._tags.create_tag(new_tag)
+
+            self._auto_tagging.follow_category_rename(old_tag, new_tag)
+
         changed_ids = self._media.replace_tag(old_tag, new_tag)
         implied = implied_tags([new_tag], self._tags.implications())
         namespaces |= {old_tag.namespace, new_tag.namespace, *(tag.namespace for tag in implied)}
@@ -283,6 +292,7 @@ class TagAdmin:
         """Before the media change: after a crash in between, the tag still exists and the change can be repeated."""
         self._access.rewrite_restricted_tags(rewrite)
         self._preferences.rewrite_hidden_filters(rewrite)
+        self._auto_tagging.rewrite_terms(rewrite)
 
     def _relayout_if_needed(self, changed_ids: list[int], namespaces: set[str], user_id: int | None) -> JobInfo | None:
         if not changed_ids or not namespaces & self._storage.path_template_namespaces():

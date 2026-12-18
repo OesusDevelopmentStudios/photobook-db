@@ -51,6 +51,14 @@ _JOB_STATUSES_SQL = ", ".join(f"'{status}'" for status in JOB_STATUSES)
 # Who gave an item a tag: a human, the tagger, or the tagger and then a human confirmed it
 TAG_ORIGINS = ("user", "auto", "kept")
 _TAG_ORIGINS_SQL = ", ".join(f"'{origin}'" for origin in TAG_ORIGINS)
+# Off: nothing is read; learning: the tagger shows what it would add; tagging: it adds
+AUTO_TAG_MODES = ("off", "learning", "tagging")
+_AUTO_TAG_MODES_SQL = ", ".join(f"'{mode}'" for mode in AUTO_TAG_MODES)
+PICTURE_MODELS = ("drawings", "photos")
+_PICTURE_MODELS_SQL = ", ".join(f"'{model}'" for model in PICTURE_MODELS)
+# skip: items with a matching tag are not tagged; never: matching tags are never added
+AUTO_TAG_TERM_KINDS = ("skip", "never")
+_AUTO_TAG_TERM_KINDS_SQL = ", ".join(f"'{kind}'" for kind in AUTO_TAG_TERM_KINDS)
 
 
 class Base(DeclarativeBase):
@@ -159,6 +167,33 @@ class AutoTagBlock(Base):
     media_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
     tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True, index=True)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
+class AutoTagCategory(Base):
+    """How the tagger treats the items of a category; a category without a row is off, with the default terms."""
+
+    __tablename__ = "auto_tag_category"
+    __table_args__ = (
+        CheckConstraint(f"mode IN ({_AUTO_TAG_MODES_SQL})", name="mode"),
+        CheckConstraint(f"model IN ({_PICTURE_MODELS_SQL})", name="model"),
+    )
+
+    category_tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True)
+    mode: Mapped[str]
+    model: Mapped[str | None]  # None: the server compares both
+
+
+class AutoTagTerm(Base):
+    """A tag or pattern, as a restricted tag is written."""
+
+    __tablename__ = "auto_tag_term"
+    __table_args__ = (CheckConstraint(f"kind IN ({_AUTO_TAG_TERM_KINDS_SQL})", name="kind"),)
+
+    category_tag_id: Mapped[int] = mapped_column(
+        ForeignKey("auto_tag_category.category_tag_id", ondelete="CASCADE", onupdate="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    term: Mapped[str] = mapped_column(primary_key=True)
 
 
 class User(Base):

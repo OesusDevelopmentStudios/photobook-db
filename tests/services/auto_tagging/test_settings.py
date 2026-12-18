@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""The admin's auto tagging settings: the main switch, the numbers of each picture model, and each category's mode,
+picture model and terms, which follow renames of their tags and of the category itself."""
+
+from pathlib import Path
+
+import pytest
+
+from photobook_db.db import Database
+from photobook_db.services.search import MAX_TERMS
+from photobook_db.services.auto_tagging import CategorySettings, ModelNumbers
+from photobook_db.services.tags import TagName
+
+from ...helpers import raised_problem
+from ..media.origins_library import Library
+
+SCRAPS = TagName("category", "scraps")  # a category of the admin's, with a name no code knows
+
+
+@pytest.fixture
+def library(database: Database, tmp_path: Path) -> Library:
+    started = Library(database, tmp_path)
+    started.tag_admin.create_tag(str(SCRAPS))
+    return started
+
+
+def category(library: Library, name: str) -> CategorySettings:
+    return library.auto_tagging.category(TagName("category", name))
+
+
+# The main switch and the numbers
+
+
+def test_auto_tagging_is_on_until_turned_off(library: Library) -> None:
+    settings = library.auto_tagging
+    assert settings.is_on()
+
+    settings.turn(False)
+    assert not settings.is_on()
+
+    settings.turn(True)
+    assert settings.is_on()
+
+
+def test_each_model_has_its_own_numbers(library: Library) -> None:
+    settings = library.auto_tagging
+    assert (settings.numbers("drawings"), settings.numbers("photos")) == (ModelNumbers(60, 90), ModelNumbers(100, 90))
+
+    settings.change_numbers("drawings", 40, 85)
+    settings.change_numbers("photos", 150, 95)
+
+    assert (settings.numbers("drawings"), settings.numbers("photos")) == (ModelNumbers(40, 85), ModelNumbers(150, 95))
+
+
+@pytest.mark.parametrize(
+    ("min_examples", "min_accuracy", "field"),
+    [(19, 90, "min_examples"), (10_001, 90, "min_examples"), (60, 49, "min_accuracy"), (60, 100, "min_accuracy")],
+)
+def test_numbers_out_of_their_limits_are_refused(
+    library: Library, min_examples: int, min_accuracy: int, field: str
+) -> None:
+    problem = raised_problem(lambda: library.auto_tagging.change_numbers("drawings", min_examples, min_accuracy))
+
+    assert (problem.code, problem.extra["errors"][0]["field"]) == ("validation_error", field)
+    assert library.auto_tagging.numbers("drawings") == ModelNumbers(60, 90)
+
+
+@pytest.mark.parametrize(("min_examples", "min_accuracy"), [(20, 50), (10_000, 99)])
+def test_the_limits_themselves_are_allowed(library: Library, min_examples: int, min_accuracy: int) -> None:
+    library.auto_tagging.change_numbers("drawings", min_examples, min_accuracy)
+
+    assert library.auto_tagging.numbers("drawings") == ModelNumbers(min_examples, min_accuracy)
+
+
+def test_an_unknown_model_has_no_numbers(library: Library) -> None:
+    problem = raised_problem(lambda: library.auto_tagging.change_numbers("paintings", 60, 90))
+
+    assert problem.extra["errors"][0]["field"] == "model"
+
+
+def test_a_category_under_automatic_is_compared_first_at_the_lowest_minimum(library: Library) -> None:
+    settings = library.auto_tagging
+    assert settings.lowest_min_examples() == 60
+
+    settings.change_numbers("drawings", 150, 90)
+
+    assert settings.lowest_min_examples() == 100
+
+
+# Categories
+
+
+def test_every_category_is_off_at_first_with_ratings_never_added(library: Library) -> None:
+    categories = library.auto_tagging.categories()
+
+    assert [one.category.name for one in categories] == ["photo", "artwork", "scraps"]
+    assert all(
+        (one.mode, one.model, one.skip, one.never) == ("off", None, [], ["rating:*"]) for one in categories
+    )
+
+
+def test_a_categorys_settings_are_saved_as_restricted_tags_are_written(library: Library) -> None:
+    saved = library.auto_tagging.change_category(SCRAPS, "learning", "photos", ["Sketch", "meta:low_res"], [])
+
+    assert saved == CategorySettings(SCRAPS, "learning", "photos", ["general:sketch", "meta:low_res"], [])
+    assert category(library, "scraps") == saved
+    assert category(library, "artwork").mode == "off"
+
+
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        ({"mode": "sometimes"}, "mode"),
+        ({"model": "paintings"}, "model"),
+        ({"skip": ["general:sketch", "a b (c"]}, "skip.1"),
+        ({"never": ["hero|villain"]}, "never.0"),
+        ({"skip": [f"general:tag_{index}" for index in range(MAX_TERMS + 1)]}, "skip"),
+    ],
+)
+def test_a_wrong_setting_names_its_field_and_changes_nothing(library: Library, change: dict, field: str) -> None:
+    settings = {"mode": "tagging", "model": None, "skip": [], "never": ["rating:*"], **change}
+
+    problem = raised_problem(lambda: library.auto_tagging.change_category(SCRAPS, **settings))
+
+    assert problem.extra["errors"][0]["field"] == field
+    assert category(library, "scraps").mode == "off"
+
+
+@pytest.mark.parametrize("tag", [TagName("category", "unknown"), TagName("general", "photo")])
+def test_a_tag_that_is_no_category_is_not_found(library: Library, tag: TagName) -> None:
+    assert raised_problem(lambda: library.auto_tagging.category(tag)).status == 404
+    assert raised_problem(lambda: library.auto_tagging.change_category(tag, "off", None, [], [])).status == 404
+
+
+def test_restoring_the_defaults_keeps_the_switch_and_the_modes(library: Library) -> None:
+    settings = library.auto_tagging
+    settings.turn(False)
+    settings.change_numbers("photos", 150, 95)
+    settings.change_category(SCRAPS, "tagging", "drawings", ["general:sketch"], [])
+
+    settings.restore_defaults()
+
+    assert not settings.is_on()
+    assert settings.numbers("photos") == ModelNumbers(100, 90)
+    assert category(library, "scraps") == CategorySettings(SCRAPS, "tagging", None, [], ["rating:*"])
+    artwork = TagName("category", "artwork")
+    assert category(library, "artwork") == CategorySettings(artwork, "off", None, [], ["rating:*"])
+
+
+# Renames
+
+
+def test_terms_follow_a_renamed_tag_and_lose_a_deleted_one(library: Library) -> None:
+    library.add_media("red", ("general:sketch", "general:draft"))
+    library.auto_tagging.change_category(SCRAPS, "learning", None, ["general:sketch", "general:draft"], ["rating:*"])
+
+    library.rename("general:sketch", "general:doodle")
+    library.tag_admin.delete_tag(TagName("general", "draft"), None)
+
+    assert category(library, "scraps").skip == ["general:doodle"]
+
+
+def test_a_renamed_category_keeps_its_settings(library: Library) -> None:
+    library.auto_tagging.change_category(SCRAPS, "tagging", "photos", ["general:sketch"], [])
+
+    library.rename("category:scraps", "category:notes")
+
+    renamed = category(library, "notes")
+    assert (renamed.mode, renamed.model, renamed.skip, renamed.never) == ("tagging", "photos", ["general:sketch"], [])
+
+
+@pytest.mark.parametrize("target_set_up", [True, False])
+def test_a_category_merged_into_another_keeps_the_others_settings_if_it_has_any(
+    library: Library, target_set_up: bool
+) -> None:
+    library.auto_tagging.change_category(SCRAPS, "tagging", "photos", ["general:sketch"], [])
+    if target_set_up:
+        library.auto_tagging.change_category(TagName("category", "artwork"), "learning", None, [], ["rating:*"])
+
+    library.rename("category:scraps", "category:artwork")
+
+    merged = category(library, "artwork")
+    expected = ("learning", None) if target_set_up else ("tagging", "photos")
+    assert (merged.mode, merged.model) == expected
+
+
+def test_a_deleted_category_takes_its_settings_and_a_new_one_of_its_name_starts_off(library: Library) -> None:
+    library.auto_tagging.change_category(SCRAPS, "tagging", "photos", [], [])
+
+    library.tag_admin.delete_tag(SCRAPS, None)
+    library.tag_admin.create_tag(str(SCRAPS))
+
+    assert category(library, "scraps").mode == "off"

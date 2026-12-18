@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""What the admin decides about auto tagging: a main switch, the two numbers of each picture model, and for each
+category its mode, its picture model, and the terms for the items it skips and the tags it never adds."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
+from photobook_db.db import Database, SettingsStore
+from photobook_db.db.models import AUTO_TAG_MODES, PICTURE_MODELS, AutoTagCategory, AutoTagTerm, Namespace, Tag
+from photobook_db.services.access import AccessService
+from photobook_db.services.tags import TagName, TagsService
+from photobook_db.utils.problems import Problem, validation_error
+
+CATEGORY_NAMESPACE = "category"
+SWITCH_SETTING = "auto_tagging"  # on unless an admin turns it off; the categories are off at first
+NUMBERS_SETTING = "auto_tagging_numbers"
+MIN_EXAMPLES_LIMITS = (20, 10_000)  # below 20 the test has too few items in each part to mean anything
+MIN_ACCURACY_LIMITS = (50, 99)  # percent
+DEFAULT_NEVER = ["rating:*"]
+
+
+@dataclass(frozen=True)
+class ModelNumbers:
+    min_examples: int  # human examples a tag needs in a category
+    min_accuracy: int  # percent of the tags its own test adds that must be right
+
+
+DEFAULT_NUMBERS = {"drawings": ModelNumbers(60, 90), "photos": ModelNumbers(100, 90)}
+
+
+@dataclass(frozen=True)
+class CategorySettings:
+    category: TagName
+    mode: str  # one of AUTO_TAG_MODES
+    model: str | None  # one of PICTURE_MODELS; None: the server compares both
+    skip: list[str]  # items with a matching tag are not tagged
+    never: list[str]  # matching tags are never added
+
+
+class AutoTaggingSettings:
+    def __init__(self, database: Database, settings: SettingsStore, tags: TagsService, access: AccessService) -> None:
+        self._database = database
+        self._settings = settings
+        self._tags = tags
+        self._access = access
+
+    def is_on(self) -> bool:
+        return self._settings.get(SWITCH_SETTING) is not False
+
+    def turn(self, on: bool) -> None:
+        self._settings.set(SWITCH_SETTING, on)
+
+    def numbers(self, model: str) -> ModelNumbers:
+        stored = (self._settings.get(NUMBERS_SETTING) or {}).get(model)
+        return DEFAULT_NUMBERS[model] if stored is None else ModelNumbers(*stored)
+
+    def lowest_min_examples(self) -> int:
+        """For a category under Automatic before its first comparison: the examples that make the comparison due."""
+        return min(self.numbers(model).min_examples for model in PICTURE_MODELS)
+
+    def change_numbers(self, model: str, min_examples: int, min_accuracy: int) -> None:
+        """Raises 422 validation_error for an unknown model or a number out of its limits."""
+        if model not in PICTURE_MODELS:
+            raise validation_error("model", f"One of {', '.join(PICTURE_MODELS)}")
+
+        _check_within("min_examples", min_examples, MIN_EXAMPLES_LIMITS)
+        _check_within("min_accuracy", min_accuracy, MIN_ACCURACY_LIMITS)
+        stored = dict(self._settings.get(NUMBERS_SETTING) or {})
+        stored[model] = [min_examples, min_accuracy]
+        self._settings.set(NUMBERS_SETTING, stored)
+
+    def categories(self) -> list[CategorySettings]:
+        """One for every value of the category namespace, in their order."""
+        return [self._category_settings(TagName(CATEGORY_NAMESPACE, name)) for name in self._category_names()]
+
+    def category(self, category: TagName) -> CategorySettings:
+        """Raises 404 not_found for a tag that is no category."""
+        self._check_category(category)
+        return self._category_settings(category)
+
+    def change_category(
+        self, category: TagName, mode: str, model: str | None, skip: list[str], never: list[str]
+    ) -> CategorySettings:
+        """Raises 404 not_found for a tag that is no category, or 422 validation_error naming the field (and the line of
+        a term, which is checked as a restricted tag is)."""
+        self._check_category(category)
+        if mode not in AUTO_TAG_MODES:
+            raise validation_error("mode", f"One of {', '.join(AUTO_TAG_MODES)}")
+        if model is not None and model not in PICTURE_MODELS:
+            raise validation_error("model", f"One of {', '.join(PICTURE_MODELS)}, or none for automatic")
+
+        terms = {
+            "skip": self._access.checked_restricted_tags(skip, "skip"),
+            "never": self._access.checked_restricted_tags(never, "never"),
+        }
+        with self._database.session() as session:
+            category_id = _tag_id(session, category)
+            session.merge(AutoTagCategory(category_tag_id=category_id, mode=mode, model=model))
+            _replace_terms(session, category_id, terms)
+            session.commit()
+
+        return self._category_settings(category)
+
+    def restore_defaults(self) -> None:
+        """The numbers of both models, and in every category the picture model and the terms. The main switch and the
+        modes stay."""
+        self._settings.set(NUMBERS_SETTING, None)
+        with self._database.session() as session:
+            session.execute(update(AutoTagCategory).values(model=None))
+            for category_id in session.scalars(select(AutoTagCategory.category_tag_id)):
+                _replace_terms(session, category_id, {"skip": [], "never": DEFAULT_NEVER})
+
+            session.commit()
+
+    def rewrite_terms(self, rewrite: Callable[[str], str | None]) -> None:
+        """After a tag rename or delete, as restricted tags are rewritten, so that a term never names less."""
+        with self._database.session() as session:
+            terms: dict[tuple[int, str], list[str]] = {}
+            for row in session.scalars(select(AutoTagTerm)):
+                terms.setdefault((row.category_tag_id, row.kind), []).append(row.term)
+
+            for (category_id, kind), old_terms in terms.items():
+                new_terms = self._access.rewritten_terms(old_terms, rewrite)
+                if new_terms != sorted(old_terms):
+                    _replace_terms(session, category_id, {kind: new_terms})
+
+            session.commit()
+
+    def follow_category_rename(self, old_category: TagName, new_category: TagName) -> None:
+        """Before the old category tag goes: its settings go to the new one, unless that has settings of its own (a
+        merge into a category set up already)."""
+        with self._database.session() as session:
+            old_id = _tag_id(session, old_category)
+            new_id = _tag_id(session, new_category)
+            if old_id is None or new_id is None or session.get(AutoTagCategory, new_id) is not None:
+                return
+
+            session.execute(
+                update(AutoTagCategory).where(AutoTagCategory.category_tag_id == old_id).values(category_tag_id=new_id)
+            )
+            session.commit()
+
+    def _category_settings(self, category: TagName) -> CategorySettings:
+        with self._database.session() as session:
+            category_id = _tag_id(session, category)
+            row = None if category_id is None else session.get(AutoTagCategory, category_id)
+            if row is None:
+                return CategorySettings(category, "off", None, [], list(DEFAULT_NEVER))
+
+            terms = session.execute(
+                select(AutoTagTerm.kind, AutoTagTerm.term)
+                .where(AutoTagTerm.category_tag_id == category_id)
+                .order_by(AutoTagTerm.term)
+            ).all()
+            return CategorySettings(
+                category,
+                row.mode,
+                row.model,
+                [term for kind, term in terms if kind == "skip"],
+                [term for kind, term in terms if kind == "never"],
+            )
+
+    def _category_names(self) -> list[str]:
+        return self._tags.fixed_values().get(CATEGORY_NAMESPACE, [])
+
+    def _check_category(self, category: TagName) -> None:
+        if category.namespace != CATEGORY_NAMESPACE or category.name not in self._category_names():
+            raise Problem(404, "not_found", "Not found", f"There is no category {category}.")
+
+
+def _tag_id(session: Session, tag: TagName) -> int | None:
+    return session.scalar(
+        select(Tag.id)
+        .join(Namespace)
+        .where(Namespace.name == tag.namespace, Tag.name == tag.name, Tag.owner_id.is_(None))
+    )
+
+
+def _replace_terms(session: Session, category_id: int, terms: dict[str, list[str]]) -> None:
+    for kind, kind_terms in terms.items():
+        session.execute(
+            delete(AutoTagTerm).where(AutoTagTerm.category_tag_id == category_id, AutoTagTerm.kind == kind)
+        )
+        session.add_all(AutoTagTerm(category_tag_id=category_id, kind=kind, term=term) for term in kind_terms)
+
+
+def _check_within(field: str, value: int, limits: tuple[int, int]) -> None:
+    low, high = limits
+    if not low <= value <= high:
+        raise validation_error(field, f"From {low} to {high}")

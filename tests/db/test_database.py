@@ -755,3 +755,40 @@ def test_undoing_tag_origins_keeps_the_automatic_tags_as_ordinary_ones(database_
     fresh_0_3_2 = tmp_path / "fresh.sqlite3"
     migrate(fresh_0_3_2, RELEASE_0_3_2)
     assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_2))
+
+
+AUTO_TAG_CATEGORIES = "0006_auto_tag_categories"
+
+
+def test_undoing_auto_tag_categories_forgets_them(database_path: Path, tmp_path: Path) -> None:
+    migrate(database_path, AUTO_TAG_CATEGORIES)
+    execute(
+        database_path,
+        "INSERT INTO auto_tag_category (category_tag_id, mode, model) "
+        "SELECT tag.id, 'tagging', 'photos' FROM tag JOIN namespace ON namespace.id = tag.namespace_id "
+        "WHERE namespace.name = 'category' AND tag.name = 'photo'",
+        "INSERT INTO auto_tag_term (category_tag_id, kind, term) SELECT category_tag_id, 'never', 'rating:*' "
+        "FROM auto_tag_category",
+    )
+
+    migrate(database_path, TAG_ORIGINS, downgrade=True)
+
+    fresh = tmp_path / "fresh.sqlite3"
+    migrate(fresh, TAG_ORIGINS)
+    assert comparable(schema(database_path)) == comparable(schema(fresh))
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "INSERT INTO auto_tag_category (category_tag_id, mode) SELECT id, 'sometimes' FROM tag LIMIT 1",
+        "INSERT INTO auto_tag_category (category_tag_id, mode, model) SELECT id, 'off', 'paintings' FROM tag LIMIT 1",
+        "INSERT INTO auto_tag_category (category_tag_id, mode) SELECT id, 'off' FROM tag LIMIT 1; "
+        "INSERT INTO auto_tag_term (category_tag_id, kind, term) "
+        "SELECT category_tag_id, 'maybe', 'x' FROM auto_tag_category",
+    ],
+)
+def test_refuses_unknown_modes_models_and_kinds(database: Database, statement: str) -> None:
+    with pytest.raises(IntegrityError), database.engine.begin() as connection:
+        for one in statement.split("; "):
+            connection.execute(text(one))

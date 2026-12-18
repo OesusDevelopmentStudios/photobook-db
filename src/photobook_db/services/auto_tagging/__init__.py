@@ -1,9 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Tags added by the server itself, learned from the users' tags. Only in the auto-tagging edition of the image."""
+"""Tags added by the server itself, learned from the users' tags. The tagger runs only in the auto-tagging edition of
+the image; its settings exist in both, so that a switch of the edition keeps them."""
 
 from photobook_db.services.auto_tagging._fingerprints import Fingerprints, Picture
+from photobook_db.services.auto_tagging._settings import (
+    CATEGORY_NAMESPACE,
+    DEFAULT_NEVER,
+    DEFAULT_NUMBERS,
+    MIN_ACCURACY_LIMITS,
+    MIN_EXAMPLES_LIMITS,
+    AutoTaggingSettings,
+    CategorySettings,
+    ModelNumbers,
+)
 from photobook_db.services.auto_tagging._tagger_process import (
     IDLE_LIFETIME_SECONDS,
     TaggerFailed,
@@ -12,8 +23,16 @@ from photobook_db.services.auto_tagging._tagger_process import (
 )
 
 __all__ = [
+    "CATEGORY_NAMESPACE",
+    "DEFAULT_NEVER",
+    "DEFAULT_NUMBERS",
     "IDLE_LIFETIME_SECONDS",
+    "MIN_ACCURACY_LIMITS",
+    "MIN_EXAMPLES_LIMITS",
+    "AutoTaggingSettings",
+    "CategorySettings",
     "Fingerprints",
+    "ModelNumbers",
     "Picture",
     "TaggerFailed",
     "TaggerProcess",
