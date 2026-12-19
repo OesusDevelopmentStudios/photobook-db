@@ -77,6 +77,7 @@ These environment variables are read when the server starts.
 | `PHOTOBOOK_HOST_DATA_DIR` | `PHOTOBOOK_DATA_DIR` | The same for the folder mounted at `/data`. Only shown in the web admin, and only needed without the host helper |
 | `PHOTOBOOK_MANAGE_DIR` | not set | The folder shared with the host helper that `deploy/install.sh` adds, for the web admin's Server Management; the container image sets `/manage`. Not set: Server Management is unavailable |
 | `PHOTOBOOK_AUTO_TAGGING_MODELS` | not set | The folder with the picture models; the auto-tagging image sets `/opt/photobook-models`. Not set: the standard edition, without auto tagging |
+| `PHOTOBOOK_AUTO_TAGGING_FORCE` | not set | `1`: auto tagging may be turned on also with less than 2 GB of memory, where it is otherwise not possible; `install.sh --force-auto-tagging` sets it |
 
 ## API documentation
 

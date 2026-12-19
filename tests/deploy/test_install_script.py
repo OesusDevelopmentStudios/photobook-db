@@ -48,7 +48,15 @@ esac
 """,
     "curl": "",  # the server answers at once
     "id": 'echo "${FAKE_UID:-1000}"',
+    # A computer suitable for auto tagging, unless a test says otherwise; memory and processor in FAKE_PROC
+    "uname": 'echo "${FAKE_ARCHITECTURE:-x86_64}"',
+    "nproc": 'echo "${FAKE_CORES:-8}"',
+    "df": """
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/fake 100000000 1000 ${FAKE_FREE_KB:-50000000} 1% /"
+""",
 }
+GIB_KB = 1024 * 1024
 
 
 @dataclass
@@ -84,6 +92,16 @@ class Machine:
     def calls(self) -> list[str]:
         return self.calls_file.read_text().splitlines() if self.calls_file.exists() else []
 
+    def set_hardware(
+        self, flags: str = "fpu sse avx avx2", memory_kb: int = 16 * GIB_KB, cores: int = 8, free_kb: int = 50 * GIB_KB
+    ) -> None:
+        """What the auto-tagging check finds: /proc/cpuinfo's flags, the memory, the cores, free space."""
+        proc = Path(self.environment["PHOTOBOOK_PROC_DIR"])
+        (proc / "cpuinfo").write_text(f"processor\t: 0\nflags\t\t: {flags}\nFeatures\t: {flags}\n")
+        (proc / "meminfo").write_text(f"MemTotal:       {memory_kb} kB\nMemFree:  1024 kB\n")
+        self.environment["FAKE_CORES"] = str(cores)
+        self.environment["FAKE_FREE_KB"] = str(free_kb)
+
 
 @pytest.fixture
 def machine(tmp_path: Path) -> Machine:
@@ -97,13 +115,18 @@ def machine(tmp_path: Path) -> Machine:
         fake.write_text(f'#!/bin/sh\necho "{name} $*" >> "$FAKE_CALLS"\n{body}\n')
         fake.chmod(0o755)
 
+    proc = tmp_path / "proc"
+    proc.mkdir()
     environment = {
         "PATH": f"{fakes}:/usr/bin:/bin",
         "HOME": str(home),
         "FAKE_CALLS": str(calls_file),
         "LANG": "C.UTF-8",
+        "PHOTOBOOK_PROC_DIR": str(proc),
     }
-    return Machine(home, environment, calls_file)
+    computer = Machine(home, environment, calls_file)
+    computer.set_hardware()
+    return computer
 
 
 def install(machine: Machine, *options: str) -> subprocess.CompletedProcess[str]:
@@ -266,7 +289,7 @@ def test_takes_every_answer_as_an_option(machine: Machine, tmp_path: Path) -> No
 
 def test_asks_in_the_terminal(machine: Machine, tmp_path: Path) -> None:
     # Library typed with ~; Enter for the database (in the library), the port and the LAN (no); no start at boot.
-    code, shown = install_answering(machine, ["~/Photos", "", "", "", "n"])
+    code, shown = install_answering(machine, ["~/Photos", "", "", "", "n", ""])
 
     assert code == 0, shown
     assert f"Library folder, for the photos and videos (Default: {machine.home}/Pictures/photobook-library): " in shown
@@ -290,7 +313,7 @@ def test_leaves_lingering_that_is_on_already(machine: Machine) -> None:
 
 def test_starts_at_login_without_turning_lingering_on(machine: Machine) -> None:
     # Enter for the library, database, port and LAN; start at boot, but no lingering
-    code, shown = install_answering(machine, ["", "", "", "", "y", "n"])
+    code, shown = install_answering(machine, ["", "", "", "", "y", "n", ""])
 
     assert code == 0, shown
     assert "every service of yours" in shown
@@ -315,7 +338,8 @@ def test_offers_to_turn_off_the_lingering_it_turned_on(machine: Machine, answer:
     machine.environment["FAKE_LINGER"] = "yes"
     machine.calls_file.unlink()
 
-    code, shown = install_answering(machine, ["y", "", "", "", "", "n", answer])  # replace; ...; no start at boot
+    # replace; ...; no start at boot; the lingering answer; no auto tagging
+    code, shown = install_answering(machine, ["y", "", "", "", "", "n", answer, ""])
 
     assert code == 0, shown
     assert "turned it on" in shown and "Other services of yours may rely on it" in shown
@@ -343,7 +367,7 @@ def test_offers_the_existing_units_answers(machine: Machine, tmp_path: Path) -> 
     )
     assert first.returncode == 0, first.stderr
 
-    code, shown = install_answering(machine, ["y", "", "", "", "", "", ""])  # replace, then Enter for each question
+    code, shown = install_answering(machine, ["y", "", "", "", "", "", "", ""])  # replace, then Enter for each question
 
     assert code == 0, shown
     assert f"Library folder, for the photos and videos (Default: {library}): " in shown
@@ -418,3 +442,203 @@ def test_keeps_an_existing_unit_unless_asked_to_replace_it(machine: Machine) -> 
 
     assert replaced.returncode == 0, replaced.stderr
     assert "Image=ghcr.io/oesusdevelopmentstudios/photobook-db:latest" in machine.unit_lines()
+
+
+# The edition: standard, or the auto-tagging one (its image tags end in -autotag)
+
+IMAGE = "ghcr.io/oesusdevelopmentstudios/photobook-db"
+FORCE_LINE = "Environment=PHOTOBOOK_AUTO_TAGGING_FORCE=1"
+
+
+def image_lines(machine: Machine) -> list[str]:
+    return [line for line in machine.unit_lines() if line.startswith(("Image=", "AutoUpdate=", FORCE_LINE))]
+
+
+def test_installs_the_standard_edition_by_default(machine: Machine) -> None:
+    result = install(machine, "--yes")
+
+    assert result.returncode == 0, result.stderr
+    assert image_lines(machine) == [f"Image={IMAGE}:latest", "AutoUpdate=registry"]
+    assert "Tagging page" not in result.stdout
+
+
+def test_installs_the_auto_tagging_edition(machine: Machine) -> None:
+    result = install(machine, "--yes", "--auto-tagging")
+
+    assert result.returncode == 0, result.stderr
+    assert image_lines(machine) == [f"Image={IMAGE}:latest-autotag", "AutoUpdate=registry"]
+    assert "not recommended" not in result.stdout
+    assert "Auto tagging starts per category, on the web admin's Tagging page." in result.stdout
+    assert f"podman run --rm --entrypoint cat {IMAGE}:latest-autotag /usr/share/photobook-db/host/manage.sh" \
+        in machine.calls()  # its own helper
+
+
+@pytest.mark.parametrize(("version", "tag"), [("0.3.3", "0.3.3-autotag"), ("v0.4.1", "0.4.1-autotag"),
+                                              ("0.3", "0.3-autotag"), ("1.0.0", "1.0.0-autotag")])
+def test_a_fixed_release_of_the_auto_tagging_edition(machine: Machine, version: str, tag: str) -> None:
+    result = install(machine, "--yes", "--auto-tagging", "--version", version)
+
+    assert result.returncode == 0, result.stderr
+    assert image_lines(machine) == [f"Image={IMAGE}:{tag}"]
+
+
+@pytest.mark.parametrize("version", ["0.3.2", "0.2.5", "0.2"])
+def test_refuses_auto_tagging_before_it_existed(machine: Machine, version: str) -> None:
+    result = install(machine, "--yes", "--auto-tagging", "--version", version)
+
+    assert result.returncode != 0
+    assert f"error: auto tagging comes with photobook-db 0.3.3; {version} has none" in result.stderr
+    assert not machine.unit_file.exists()
+
+
+@pytest.mark.parametrize(("answer", "tag"), [("y", "latest-autotag"), ("", "latest")])
+def test_asks_whether_to_tag_automatically(machine: Machine, answer: str, tag: str) -> None:
+    code, shown = install_answering(machine, ["", "", "", "", "n", answer])
+
+    assert code == 0, shown
+    assert "Tag photos and videos automatically? (Default: no)" in shown
+    assert image_lines(machine)[0] == f"Image={IMAGE}:{tag}"
+
+
+WEAK = {"flags": "fpu sse avx", "memory_kb": 3 * GIB_KB, "cores": 2, "free_kb": GIB_KB // 2}
+WEAK_LINES = [
+    "  Processor: no AVX2", "  Cores: 2 of 4", "  Memory: 3.0 GB of 4.0 GB", "  Free disk space: 0.5 GB of 1.0 GB"
+]
+
+
+def test_on_a_weak_computer_it_warns_and_asks_with_default_no(machine: Machine) -> None:
+    machine.set_hardware(**WEAK)
+
+    code, shown = install_answering(machine, ["", "", "", "", "n", ""])
+
+    assert code == 0, shown
+    warning = "Auto tagging is not recommended on this computer; it may work, but slowly:\n" + "\n".join(WEAK_LINES)
+    assert warning in shown.replace("\r", "")
+    assert "Tag photos and videos automatically? (Default: no)" in shown
+    assert image_lines(machine)[0] == f"Image={IMAGE}:latest"
+
+
+def test_on_a_weak_computer_the_option_warns_and_goes_on(machine: Machine) -> None:
+    machine.set_hardware(**WEAK)
+
+    result = install(machine, "--yes", "--auto-tagging")
+
+    assert result.returncode == 0, result.stderr
+    assert "\n".join(WEAK_LINES) in result.stdout
+    assert image_lines(machine)[0] == f"Image={IMAGE}:latest-autotag"
+
+
+def test_no_warning_without_auto_tagging(machine: Machine) -> None:
+    machine.set_hardware(**WEAK)
+
+    result = install(machine, "--yes", "--no-auto-tagging")
+
+    assert result.returncode == 0, result.stderr
+    assert "auto tagging" not in result.stdout.lower()
+
+
+@pytest.mark.parametrize(("architecture", "flags", "lacks"), [
+    ("aarch64", "fp asimd asimddp", None),
+    ("aarch64", "fp asimd", "Processor: no ASIMDDP"),
+    ("riscv64", "", "Processor: riscv64"),
+])
+def test_checks_the_processor_of_each_architecture(
+    machine: Machine, architecture: str, flags: str, lacks: str | None
+) -> None:
+    machine.environment["FAKE_ARCHITECTURE"] = architecture
+    machine.set_hardware(flags=flags)
+
+    result = install(machine, "--yes", "--auto-tagging")
+
+    assert result.returncode == 0, result.stderr
+    assert ("not recommended" in result.stdout) == (lacks is not None)
+    assert lacks is None or f"  {lacks}\n" in result.stdout
+
+
+# Under 2 GB of memory it is not possible, unless forced; the server is told so too.
+
+def test_under_2_gb_the_option_is_refused(machine: Machine) -> None:
+    machine.set_hardware(memory_kb=GIB_KB)
+
+    result = install(machine, "--yes", "--auto-tagging")
+
+    assert result.returncode != 0
+    assert "error: auto tagging is not possible on this computer: Memory: 1.0 GB, at least 2.0 GB" in result.stderr
+    assert "--force-auto-tagging installs it anyway" in result.stderr
+    assert not machine.unit_file.exists()
+
+
+def test_under_2_gb_it_does_not_ask(machine: Machine) -> None:
+    machine.set_hardware(memory_kb=GIB_KB)
+
+    code, shown = install_answering(machine, ["", "", "", "", "n"])  # no answer for auto tagging
+
+    assert code == 0, shown
+    assert "Auto tagging is not possible on this computer (--force-auto-tagging installs it anyway):" in shown
+    assert "Tag photos and videos automatically?" not in shown
+    assert image_lines(machine)[0] == f"Image={IMAGE}:latest"
+
+
+def test_forced_under_2_gb_it_installs_and_tells_the_server(machine: Machine) -> None:
+    machine.set_hardware(memory_kb=GIB_KB)
+
+    result = install(machine, "--yes", "--force-auto-tagging")
+
+    assert result.returncode == 0, result.stderr
+    assert image_lines(machine) == [f"Image={IMAGE}:latest-autotag", "AutoUpdate=registry", FORCE_LINE]
+    assert "Memory: 1.0 GB, at least 2.0 GB" in result.stdout  # still says what it lacks
+
+
+# Running it again: the edition the unit has stays the default, and it switches both ways.
+
+def test_the_units_edition_stays_whatever_the_computer_lacks(machine: Machine) -> None:
+    assert install(machine, "--yes", "--auto-tagging").returncode == 0
+    machine.set_hardware(**WEAK)
+
+    code, shown = install_answering(machine, ["y", "", "", "", "", "n", ""])  # replace; …; Enter for auto tagging
+
+    assert code == 0, shown
+    assert "Tag photos and videos automatically? (Default: yes)" in shown
+    assert image_lines(machine)[0] == f"Image={IMAGE}:latest-autotag"
+
+
+def test_a_forced_unit_stays_forced_and_is_not_refused(machine: Machine) -> None:
+    machine.set_hardware(memory_kb=GIB_KB)
+    assert install(machine, "--yes", "--force-auto-tagging").returncode == 0
+
+    result = install(machine, "--yes", "--replace")
+
+    assert result.returncode == 0, result.stderr
+    assert image_lines(machine) == [f"Image={IMAGE}:latest-autotag", "AutoUpdate=registry", FORCE_LINE]
+
+
+def test_switches_to_the_standard_edition_and_back(machine: Machine) -> None:
+    machine.set_hardware(memory_kb=GIB_KB)
+    assert install(machine, "--yes", "--force-auto-tagging", "--version", "0.3.3").returncode == 0
+
+    standard = install(machine, "--yes", "--replace", "--no-auto-tagging", "--version", "0.3.3")
+    assert standard.returncode == 0, standard.stderr
+    assert image_lines(machine) == [f"Image={IMAGE}:0.3.3"]  # the force goes with the edition
+
+    machine.set_hardware()
+    assert install(machine, "--yes", "--replace", "--auto-tagging", "--version", "0.3.3").returncode == 0
+    assert image_lines(machine) == [f"Image={IMAGE}:0.3.3-autotag"]
+
+
+def test_the_minimum_exactly_is_enough(machine: Machine) -> None:
+    machine.set_hardware(memory_kb=4 * GIB_KB, cores=4, free_kb=GIB_KB)
+
+    result = install(machine, "--yes", "--auto-tagging")
+
+    assert result.returncode == 0, result.stderr
+    assert "not recommended" not in result.stdout
+
+
+def test_2_gb_exactly_is_possible_but_not_recommended(machine: Machine) -> None:
+    machine.set_hardware(memory_kb=2 * GIB_KB)
+
+    result = install(machine, "--yes", "--auto-tagging")
+
+    assert result.returncode == 0, result.stderr
+    assert "  Memory: 2.0 GB of 4.0 GB\n" in result.stdout
+    assert FORCE_LINE not in image_lines(machine)

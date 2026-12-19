@@ -37,6 +37,8 @@ class Config:
     manage_dir: Path | None = None
     # The picture models of the auto-tagging edition of the image; None: the standard edition, without a tagger
     auto_tagging_models: Path | None = None
+    # install.sh --force-auto-tagging: too little memory does not keep the admin from turning it on
+    auto_tagging_forced: bool = False
     warnings: tuple[str, ...] = ()  # logged when the server starts
 
 
@@ -53,11 +55,21 @@ def config_from_environment(environment: Mapping[str, str] = os.environ) -> Conf
         host_data_dir=_absolute_path(environment, "PHOTOBOOK_HOST_DATA_DIR"),
         manage_dir=_absolute_path(environment, "PHOTOBOOK_MANAGE_DIR"),
         auto_tagging_models=_absolute_path(environment, "PHOTOBOOK_AUTO_TAGGING_MODELS"),
+        auto_tagging_forced=_switch(environment, "PHOTOBOOK_AUTO_TAGGING_FORCE"),
         warnings=tuple(
             f"{variable} is ignored: {reason}" for variable, reason in RETIRED_VARIABLES.items()
             if variable in environment
         ),
     )
+
+
+def _switch(environment: Mapping[str, str], variable: str) -> bool:
+    """1 is on; unset, empty or 0 is off."""
+    text = environment.get(variable, "")
+    if text not in ("", "0", "1"):
+        raise ConfigError(f"{variable} must be 1 or 0, not {text!r}")
+
+    return text == "1"
 
 
 def _trusted_proxies(text: str | None) -> tuple[str, ...]:

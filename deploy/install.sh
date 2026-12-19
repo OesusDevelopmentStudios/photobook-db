@@ -8,6 +8,7 @@
 #
 #   curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh
 #   curl -fsSL …/install.sh | sh -s -- --version 0.3.2     # a fixed release instead of the latest
+#   curl -fsSL …/install.sh | sh -s -- --auto-tagging      # the edition that tags photos and videos by itself
 #   sh install.sh --help                                   # every question as an option
 
 set -eu
@@ -25,6 +26,16 @@ SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 HELPER_IN_IMAGE=/usr/share/photobook-db/host
 # Written when this script turns lingering on, so that a later run knows it may offer to turn it off again
 LINGER_NOTE="$HOME/.local/share/photobook-db/linger"
+# The auto-tagging edition: its image tags end in this, and it needs a faster computer. The limits are the server's
+# own check's: below the minimum it is not recommended, below LEAST_MEMORY_KB not possible.
+AUTO_TAGGING_SUFFIX=-autotag
+AUTO_TAGGING_SINCE=0.3.3
+MIN_CORES=4
+MIN_MEMORY_KB=4194304
+LEAST_MEMORY_KB=2097152
+MIN_FREE_KB=1048576  # in the database folder
+FORCE_LINE=Environment=PHOTOBOOK_AUTO_TAGGING_FORCE=1  # tells the server, too, that too little memory is allowed
+PROC_DIR=${PHOTOBOOK_PROC_DIR:-/proc}  # the tests give files of their own
 
 usage() {
     cat <<'EOF'
@@ -42,6 +53,12 @@ Usage: install.sh [options]
   --no-boot        start it when you log in (to the desktop, if lingering stays on)
   --version X      a fixed release, e.g. 0.3.2, not updated by itself (default: the latest, updated daily
                    if podman-auto-update.timer is on)
+  --auto-tagging   the edition that tags photos and videos by itself, from 0.3.3 on; it needs a faster computer
+                   (default: no, or the existing unit's edition)
+  --no-auto-tagging
+  --force-auto-tagging
+                   the auto-tagging edition also with less than 2 GB of memory, where it is not possible
+                   otherwise; the server then lets it be turned on too
   --replace        replace an existing photobook-db unit; its answers are the defaults
   --yes            ask nothing: use the options given and the defaults
   -h, --help       this text
@@ -98,6 +115,8 @@ database=""
 port=""
 lan=""
 boot=""
+auto_tagging=""
+force_auto_tagging=no
 assume_defaults=no
 replace=no
 
@@ -117,6 +136,9 @@ while [ $# -gt 0 ]; do
         --no-lan) lan=no ;;
         --boot) boot=yes ;;
         --no-boot) boot=no ;;
+        --auto-tagging) auto_tagging=yes ;;
+        --no-auto-tagging) auto_tagging=no ;;
+        --force-auto-tagging) auto_tagging=yes; force_auto_tagging=yes ;;
         --replace) replace=yes ;;
         --yes) assume_defaults=yes ;;
         -h | --help) usage; exit 0 ;;
@@ -168,12 +190,67 @@ unit_volume() {
     printf '%s' "$source"
 }
 
+# In GB, as the server's check writes sizes
+gigabytes() {  # kB
+    awk -v kb="$1" 'BEGIN { printf "%.1f GB", kb / 1048576 }'
+}
+
+# What this computer lacks for the auto-tagging edition, a line each, as the server's check says it. The server also
+# times the picture models, which needs the image: only it knows if they are fast enough.
+auto_tagging_shortfalls() {  # the database folder
+    architecture=$(uname -m)
+    case $architecture in
+        x86_64) instruction=avx2 ;;
+        aarch64) instruction=asimddp ;;
+        *) instruction="" ;;
+    esac
+    if [ -z "$instruction" ]; then
+        echo "Processor: $architecture"
+    elif ! grep -qw "$instruction" "$PROC_DIR/cpuinfo"; then
+        echo "Processor: no $(printf '%s' "$instruction" | tr '[:lower:]' '[:upper:]')"
+    fi
+    cores=$(nproc)
+    [ "$cores" -ge "$MIN_CORES" ] || echo "Cores: $cores of $MIN_CORES"
+    memory=$(memory_kb)
+    if [ "$memory" -lt "$LEAST_MEMORY_KB" ]; then
+        echo "Memory: $(gigabytes "$memory"), at least $(gigabytes "$LEAST_MEMORY_KB")"
+    elif [ "$memory" -lt "$MIN_MEMORY_KB" ]; then
+        echo "Memory: $(gigabytes "$memory") of $(gigabytes "$MIN_MEMORY_KB")"
+    fi
+    existing=$1
+    until [ -d "$existing" ]; do existing=$(dirname "$existing"); done  # not made yet
+    free=$(df -Pk "$existing" | awk 'NR == 2 { print $4 }')
+    [ "$free" -ge "$MIN_FREE_KB" ] || echo "Free disk space: $(gigabytes "$free") of $(gigabytes "$MIN_FREE_KB")"
+}
+
+memory_kb() {
+    awk '/^MemTotal:/ { print $2 }' "$PROC_DIR/meminfo"
+}
+
+# The auto-tagging edition exists from 0.3.3 on; a minor release, e.g. 0.3, follows its newest patch release.
+has_auto_tagging() {  # version
+    major=${1%%.*}
+    rest=${1#*.}
+    minor=${rest%%.*}
+    patch=$(printf '%s' "$rest" | sed -n 's/^[0-9]*\.\([0-9]*\).*/\1/p')
+    since_minor=$(printf '%s' "$AUTO_TAGGING_SINCE" | cut -d . -f 2)
+    since_patch=${AUTO_TAGGING_SINCE##*.}
+    [ "$major" -gt 0 ] || [ "$minor" -gt "$since_minor" ] \
+        || { [ "$minor" -eq "$since_minor" ] && { [ -z "$patch" ] || [ "$patch" -ge "$since_patch" ]; }; }
+}
+
 # An existing unit's answers are the defaults: Server Management may have changed them since the last run.
 default_library="$HOME/Pictures/photobook-library"
 default_database=""
 default_port=8737
 default_lan=no
+default_auto_tagging=no
+existing_forced=no
 if [ -e "$UNIT_FILE" ]; then
+    case $(sed -n 's/^Image=//p' "$UNIT_FILE" | tail -n 1) in
+        *"$AUTO_TAGGING_SUFFIX") default_auto_tagging=yes ;;
+    esac
+    ! grep -qx "$FORCE_LINE" "$UNIT_FILE" || existing_forced=yes
     default_library=$(unit_volume /library)
     default_library=${default_library:-$HOME/Pictures/photobook-library}
     default_database=$(unit_volume /data)
@@ -226,17 +303,46 @@ elif [ "$boot" = no ] && [ "$linger" = yes ]; then
     [ "$change_linger" = disable-linger ] || wanted_by=graphical-session.target
 fi
 
+# The edition. One the unit has already stays the default, whatever this computer lacks: the admin chose it.
+shortfalls=$(auto_tagging_shortfalls "$database")
+possible=yes
+[ "$(memory_kb)" -ge "$LEAST_MEMORY_KB" ] || possible=no
+if [ "$possible" = no ] && [ "$force_auto_tagging" = no ] && [ "$default_auto_tagging" = no ]; then
+    [ "$auto_tagging" != yes ] || fail "auto tagging is not possible on this computer: $shortfalls
+--force-auto-tagging installs it anyway"
+    if [ -z "$auto_tagging" ]; then
+        echo "Auto tagging is not possible on this computer (--force-auto-tagging installs it anyway):"
+        printf '%s\n' "$shortfalls" | sed 's/^/  /'
+    fi
+    auto_tagging=no
+elif [ -n "$shortfalls" ] && [ "$auto_tagging" != no ]; then
+    echo "Auto tagging is not recommended on this computer; it may work, but slowly:"
+    printf '%s\n' "$shortfalls" | sed 's/^/  /'
+fi
+[ -n "$auto_tagging" ] || auto_tagging=$(ask_yes_no "Tag photos and videos automatically?" "$default_auto_tagging")
+if [ "$auto_tagging" = yes ] && [ -n "$version" ] && ! has_auto_tagging "$version"; then
+    fail "auto tagging comes with photobook-db $AUTO_TAGGING_SINCE; $version has none"
+fi
+forced=no
+if [ "$auto_tagging" = yes ] && { [ "$force_auto_tagging" = yes ] || [ "$existing_forced" = yes ]; }; then
+    forced=yes
+fi
+
 manage_dir=$(folder "$MANAGE_DIR")
 mkdir -p "$library" "$database" "$manage_dir" "$UNIT_DIR"
 
+edition=""
+[ "$auto_tagging" = no ] || edition=$AUTO_TAGGING_SUFFIX
 if [ -n "$version" ]; then
-    image="$IMAGE:$version"
+    image="$IMAGE:$version$edition"
     image_lines="Image=$image"
 else
-    image="$IMAGE:latest"
+    image="$IMAGE:latest$edition"
     image_lines="Image=$image
 AutoUpdate=registry"
 fi
+[ "$forced" = no ] || image_lines="$image_lines
+$FORCE_LINE"
 health_command="python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:$SERVER_PORT/api/v1/server/info', timeout=5)\""
 
 if [ "$lan" = yes ]; then
@@ -343,6 +449,9 @@ else
     echo "Log in to the web admin at http://localhost:$port/admin"
 fi
 echo "Then connect the desktop app to http://localhost:$port"
+if [ "$auto_tagging" = yes ]; then
+    echo "Auto tagging starts per category, on the web admin's Tagging page."
+fi
 if [ "$wanted_by" = graphical-session.target ]; then
     echo "It starts when you log in to your desktop, not over SSH or a console: lingering is on for your user."
 fi

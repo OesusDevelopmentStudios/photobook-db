@@ -63,9 +63,13 @@ class HardwareCheck:
 class StartupCheck:
     """check_hardware(), once, in the background, when the server starts."""
 
-    def __init__(self, machine: Callable[[], Machine], start_tagger: Callable[[Path], TaggerProcess]) -> None:
+    def __init__(
+        self, machine: Callable[[], Machine], start_tagger: Callable[[Path], TaggerProcess], forced: bool = False
+    ) -> None:
+        """forced: as check_hardware()."""
         self._machine = machine
         self._start_tagger = start_tagger
+        self._forced = forced
         self._result: HardwareCheck | None = None
         self._taggers: list[TaggerProcess] = []
         self._stopping = False
@@ -93,9 +97,9 @@ class StartupCheck:
     def _run(self) -> None:
         machine = self._machine()
         try:
-            check = check_hardware(machine, self._started)
+            check = check_hardware(machine, self._started, self._forced)
         except TaggerFailed as failure:  # the server stopped
-            check = judged(machine, {}, str(failure))
+            check = judged(machine, {}, str(failure), self._forced)
 
         if not self._stopping:
             self._result = check
@@ -120,10 +124,13 @@ def _described(check: HardwareCheck) -> str:
     return "; ".join(parts)
 
 
-def check_hardware(machine: Machine, start_tagger: Callable[[Path], TaggerProcess]) -> HardwareCheck:
+def check_hardware(
+    machine: Machine, start_tagger: Callable[[Path], TaggerProcess], forced: bool = False
+) -> HardwareCheck:
     """start_tagger: a tagger process with this fingerprints file; it gets one of its own here, in a temporary folder,
-    so that the timed pictures stay out of the real one."""
-    if machine.memory < LEAST_MEMORY:
+    so that the timed pictures stay out of the real one. forced: the admin installed it with --force-auto-tagging, so
+    too little memory is only not recommended."""
+    if machine.memory < LEAST_MEMORY and not forced:
         return judged(machine, {}, None)
 
     with tempfile.TemporaryDirectory() as folder:
@@ -131,9 +138,9 @@ def check_hardware(machine: Machine, start_tagger: Callable[[Path], TaggerProces
         Fingerprints(fingerprints_file).prepare()  # as the server prepares the real one
         tagger = start_tagger(fingerprints_file)
         try:
-            return judged(machine, timed(tagger, Path(folder)), None)
+            return judged(machine, timed(tagger, Path(folder)), None, forced)
         except TaggerFailed as error:
-            return judged(machine, {}, str(error))
+            return judged(machine, {}, str(error), forced)
         finally:
             tagger.stop()
 
@@ -157,13 +164,15 @@ def _fingerprint(tagger: TaggerProcess, model: str, pictures: list[tuple[Picture
         raise TaggerFailed(f"The {model} model could not read a picture.")
 
 
-def judged(machine: Machine, seconds_per_picture: dict[str, float], load_error: str | None) -> HardwareCheck:
-    """load_error: why the models did not load, if they did not."""
+def judged(
+    machine: Machine, seconds_per_picture: dict[str, float], load_error: str | None, forced: bool = False
+) -> HardwareCheck:
+    """load_error: why the models did not load, if they did not. forced: too little memory is not recommended only."""
     if load_error is not None:
         return HardwareCheck(Suitability.NOT_POSSIBLE, machine, {}, [f"The picture models do not load: {load_error}"])
-    if machine.memory < LEAST_MEMORY:
-        shortfall = f"Memory: {_gib(machine.memory)}, at least {_gib(LEAST_MEMORY)}"
-        return HardwareCheck(Suitability.NOT_POSSIBLE, machine, {}, [shortfall])
+    too_little_memory = f"Memory: {_gib(machine.memory)}, at least {_gib(LEAST_MEMORY)}"
+    if machine.memory < LEAST_MEMORY and not forced:
+        return HardwareCheck(Suitability.NOT_POSSIBLE, machine, {}, [too_little_memory])
 
     shortfalls = []
     if not machine.has_instructions:
@@ -171,7 +180,9 @@ def judged(machine: Machine, seconds_per_picture: dict[str, float], load_error: 
         shortfalls.append(f"Processor: no {wanted.upper()}" if wanted else f"Processor: {machine.architecture}")
     if machine.cores < MIN_CORES:
         shortfalls.append(f"Cores: {machine.cores} of {MIN_CORES}")
-    if machine.memory < MIN_MEMORY:
+    if machine.memory < LEAST_MEMORY:
+        shortfalls.append(too_little_memory)
+    elif machine.memory < MIN_MEMORY:
         shortfalls.append(f"Memory: {_gib(machine.memory)} of {_gib(MIN_MEMORY)}")
     if machine.free_disk < MIN_FREE_DISK:
         shortfalls.append(f"Free disk space: {_gib(machine.free_disk)} of {_gib(MIN_FREE_DISK)}")

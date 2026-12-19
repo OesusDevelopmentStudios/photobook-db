@@ -112,6 +112,7 @@ def test_reads_the_folder_shared_with_the_host_helper() -> None:
         *(pytest.param(variable, "Pictures/photobook-library", id=f"host_paths_must_be_absolute-{variable}")
           for variable in ["PHOTOBOOK_HOST_MACHINE_ID_FILE", "PHOTOBOOK_HOST_LIBRARY_DIR", "PHOTOBOOK_HOST_DATA_DIR",
                            "PHOTOBOOK_MANAGE_DIR"]),
+        *(pytest.param("PHOTOBOOK_AUTO_TAGGING_FORCE", text, id=f"force_is_1_or_0-{text}") for text in ["yes", "2"]),
     ],
 )
 def test_rejects_invalid_values(variable: str, text: str) -> None:
@@ -124,3 +125,10 @@ def test_the_auto_tagging_edition_names_its_models() -> None:
 
     assert models.auto_tagging_models == Path("/opt/photobook-models")
     assert config_from_environment(HOME).auto_tagging_models is None  # the standard edition
+
+
+@pytest.mark.parametrize(("text", "forced"), [(None, False), ("", False), ("0", False), ("1", True)])
+def test_auto_tagging_is_forced_only_when_asked(text: str | None, forced: bool) -> None:
+    environment = HOME if text is None else HOME | {"PHOTOBOOK_AUTO_TAGGING_FORCE": text}
+
+    assert config_from_environment(environment).auto_tagging_forced == forced

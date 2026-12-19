@@ -88,6 +88,20 @@ def test_under_2_gb_memory_is_not_possible(memory: int, suitability: str) -> Non
     assert judged(replace(GOOD, memory=memory), FAST, None).suitability == suitability
 
 
+def test_forced_under_2_gb_memory_is_only_not_recommended() -> None:
+    """install.sh --force-auto-tagging: the admin may turn it on and see how it goes."""
+    check = judged(replace(GOOD, memory=GIB, cores=2), FAST, None, forced=True)
+
+    assert (check.suitability, check.shortfalls) == (
+        Suitability.NOT_RECOMMENDED, ["Cores: 2 of 4", "Memory: 1.0 GB, at least 2.0 GB"]
+    )
+    assert check.seconds_per_picture == FAST
+
+
+def test_forced_models_that_do_not_load_stay_not_possible() -> None:
+    assert judged(replace(GOOD, memory=GIB), {}, "out of memory", forced=True).suitability == Suitability.NOT_POSSIBLE
+
+
 # What the computer has
 
 
@@ -206,6 +220,26 @@ def test_with_too_little_memory_no_model_is_loaded() -> None:
         raise AssertionError("no tagger")
 
     assert check_hardware(replace(GOOD, memory=GIB), start).suitability == Suitability.NOT_POSSIBLE
+
+
+def test_forced_with_too_little_memory_the_models_are_timed() -> None:
+    check = check_hardware(replace(GOOD, memory=GIB), fake_tagger, forced=True)
+
+    assert check.suitability == Suitability.NOT_RECOMMENDED
+    assert set(check.seconds_per_picture) == {"drawings", "photos"}
+
+
+def test_the_check_at_the_start_may_be_forced() -> None:
+    startup = StartupCheck(lambda: replace(GOOD, memory=GIB), fake_tagger, forced=True)
+
+    startup.start()
+    deadline = time.monotonic() + 30
+    while startup.result() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    startup.stop()
+
+    result = startup.result()
+    assert result is not None and result.suitability == Suitability.NOT_RECOMMENDED
 
 
 # Turning it on
