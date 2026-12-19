@@ -994,20 +994,31 @@ def test_keeps_its_helper_when_the_new_image_has_none(host: Host) -> None:
     assert any("the new image has no manage.sh" in line for line in host.status()["log"])
 
 
+# Every kind of tag the releases publish: the unit keeps its kind, and its edition (the auto-tagging one has -autotag).
 @pytest.mark.parametrize(
-    ("tag", "version", "new_tag"), [("0.3.1", "0.3.2", "0.3.2"), ("0.3", "0.4.0", "0.4")]
+    ("tag", "version", "new_tag"),
+    [
+        ("latest", "0.3.2", "latest"),
+        ("0.3.1", "0.3.2", "0.3.2"),
+        ("0.3", "0.4.0", "0.4"),
+        ("latest-autotag", "0.3.2", "latest-autotag"),
+        ("0.3.1-autotag", "0.3.2", "0.3.2-autotag"),
+        ("0.3-autotag", "0.4.0", "0.4-autotag"),
+    ],
 )
-def test_moves_a_pinned_release_to_the_new_one(host: Host, tag: str, version: str, new_tag: str) -> None:
-    pin(host, tag)
+def test_keeps_the_kind_of_tag_and_the_edition(host: Host, tag: str, version: str, new_tag: str) -> None:
+    if tag != "latest":
+        pin(host, tag)
     host.request(f"kind=update\nvalue={version}\n")
 
     run_helper(host)
 
-    assert host.status()["outcome"] == "done"
+    assert host.status()["outcome"] == "done", host.status()["message"]
     assert f"Image={IMAGE}:{new_tag}" in host.unit_file.read_text().splitlines()
     assert running_image(host) == "sha-new"
-    assert image_id(host, f"{IMAGE}:{tag}") == "sha-old"  # the old release stays as it was
     assert f"podman pull -q {IMAGE}:{new_tag}" in host.calls()
+    if new_tag != tag:
+        assert image_id(host, f"{IMAGE}:{tag}") == "sha-old"  # the old release stays as it was
 
 
 def test_nothing_new_changes_nothing(host: Host) -> None:

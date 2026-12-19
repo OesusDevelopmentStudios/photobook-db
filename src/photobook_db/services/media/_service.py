@@ -151,6 +151,16 @@ MediaEvent = Literal["new", "file", "tags"]  # an item came (or came back), its 
 Changer = Literal["user", "admin", "tagger"]  # who changes an item's tags
 
 
+@dataclass(frozen=True)
+class _TagChange:
+    media_id: int
+    removed: list[TagName]
+    added: dict[TagName, str]  # with their origins
+    marked: dict[TagName, str]  # tags the item keeps, with a new origin
+    blocked: list[TagName]  # the tagger never adds them to the item again
+    unblocked: list[TagName]
+
+
 class MediaService:
     def __init__(self, database: Database, tags: TagsService, storage: StorageService) -> None:
         self._database = database
@@ -1005,16 +1015,6 @@ def _delete_implications(session: Session, tag_ids: list[int]) -> None:
 
 def _no_check(_tags: list[TagName]) -> None:
     """Admins are never restricted."""
-
-
-@dataclass(frozen=True)
-class _TagChange:
-    media_id: int
-    removed: list[TagName]
-    added: dict[TagName, str]  # with their origins
-    marked: dict[TagName, str]  # tags the item keeps, with a new origin
-    blocked: list[TagName]  # the tagger never adds them to the item again
-    unblocked: list[TagName]
 
 
 def _with_automatic_tags(category: TagName | None) -> Select[tuple[int]]:

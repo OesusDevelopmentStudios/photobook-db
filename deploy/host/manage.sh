@@ -704,12 +704,17 @@ update_server() {  # the version to update to
         *:*) repository=${image%:*}; tag=${name##*:} ;;
         *) repository=$image; tag=latest ;;
     esac
-    # The unit keeps its kind of tag: latest is pulled again, a pinned release moves to the new one.
-    major_minor=${version%%.*}.$(printf '%s' "${version#*.}" | cut -d . -f 1)
+    # The unit keeps its kind of tag: latest is pulled again, a pinned release moves to the new one. It keeps its
+    # edition too: the auto-tagging one's suffix comes off first, else 0.3.3-autotag would look like the version 0.3.3.
+    edition=
     case $tag in
+        *-autotag) edition=-autotag ;;
+    esac
+    major_minor=${version%%.*}.$(printf '%s' "${version#*.}" | cut -d . -f 1)
+    case ${tag%"$edition"} in
         latest) target=$image ;;
-        [0-9]*.[0-9]*.[0-9]*) target=$repository:$version ;;
-        [0-9]*.[0-9]*) target=$repository:$major_minor ;;
+        [0-9]*.[0-9]*.[0-9]*) target=$repository:$version$edition ;;
+        [0-9]*.[0-9]*) target=$repository:$major_minor$edition ;;
         *) finish refused "The unit's image tag $tag is neither latest nor a version; update it by hand."; return ;;
     esac
     update_data=$(volume_source /data)
