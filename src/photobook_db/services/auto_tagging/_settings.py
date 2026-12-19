@@ -111,15 +111,25 @@ class AutoTaggingSettings:
 
     def change_numbers(self, model: str, min_examples: int, min_accuracy: int) -> None:
         """Raises 422 validation_error for an unknown model or a number out of its limits."""
-        if model not in PICTURE_MODELS:
-            raise validation_error("model", f"One of {', '.join(PICTURE_MODELS)}")
-
-        _check_within("min_examples", min_examples, MIN_EXAMPLES_LIMITS)
-        _check_within("min_accuracy", min_accuracy, MIN_ACCURACY_LIMITS)
-        stored = dict(self._settings.get(NUMBERS_SETTING) or {})
-        stored[model] = [min_examples, min_accuracy]
-        self._settings.set(NUMBERS_SETTING, stored)
+        _check_numbers(model, ModelNumbers(min_examples, min_accuracy))
+        self._store_numbers({model: ModelNumbers(min_examples, min_accuracy)})
         self._changed()
+
+    def change_numbers_and_cores(self, numbers: dict[str, ModelNumbers], cores: int) -> None:
+        """All of them or none, as the web admin's form saves them. Raises 422 validation_error naming the first field
+        out of its limits: `cores`, or a model's, e.g. `drawings.min_examples`."""
+        _check_within("cores", cores, (1, self.max_cores()))
+        for model, model_numbers in numbers.items():
+            _check_numbers(model, model_numbers, field_prefix=f"{model}.")
+
+        self._store_numbers(numbers)
+        self._settings.set(CORES_SETTING, cores)
+        self._changed()
+
+    def _store_numbers(self, numbers: dict[str, ModelNumbers]) -> None:
+        stored = dict(self._settings.get(NUMBERS_SETTING) or {})
+        stored.update({model: [one.min_examples, one.min_accuracy] for model, one in numbers.items()})
+        self._settings.set(NUMBERS_SETTING, stored)
 
     def categories(self) -> list[CategorySettings]:
         """One for every value of the category namespace, in their order."""
@@ -253,6 +263,14 @@ def _replace_terms(session: Session, category_id: int, terms: dict[str, list[str
             delete(AutoTagTerm).where(AutoTagTerm.category_tag_id == category_id, AutoTagTerm.kind == kind)
         )
         session.add_all(AutoTagTerm(category_tag_id=category_id, kind=kind, term=term) for term in kind_terms)
+
+
+def _check_numbers(model: str, numbers: ModelNumbers, field_prefix: str = "") -> None:
+    if model not in PICTURE_MODELS:
+        raise validation_error("model", f"One of {', '.join(PICTURE_MODELS)}")
+
+    _check_within(f"{field_prefix}min_examples", numbers.min_examples, MIN_EXAMPLES_LIMITS)
+    _check_within(f"{field_prefix}min_accuracy", numbers.min_accuracy, MIN_ACCURACY_LIMITS)
 
 
 def _check_within(field: str, value: int, limits: tuple[int, int]) -> None:

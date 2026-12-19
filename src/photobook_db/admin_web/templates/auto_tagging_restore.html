@@ -1,0 +1,25 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% block title %}Restore Defaults{% endblock %}
+{% block heading %}Restore the defaults?{% endblock %}
+{% block back %}{{ back_button(page_path, "Back to Auto Tagging") }}{% endblock %}
+{% block content %}
+<dl>
+    <dt>CPU cores</dt><dd>1</dd>
+    {% for model, numbers in default_numbers.items() %}
+    <dt>{{ model_kinds[model] }}</dt>
+    <dd>{{ numbers.min_examples }} human examples, right at least {{ numbers.min_accuracy }}%</dd>
+    {% endfor %}
+    <dt>Every category</dt>
+    <dd>Picture model Automatic; Skip items with: nothing; Never add: <code>{{ default_never | join(" ") }}</code></dd>
+</dl>
+<p>The main switch, the modes and the automatic tags stay.</p>
+
+<form method="post" action="/admin/auto-tagging/restore">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <button type="submit" class="danger">Restore Defaults</button>
+    <a class="button secondary" href="{{ page_path }}">Cancel</a>
+</form>
+{% endblock %}

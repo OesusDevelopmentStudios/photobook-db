@@ -1,0 +1,42 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# The parts of the Auto Tagging page that the tagger changes. Each is marked data-live with an id of its own:
+   auto-tagging-progress.js puts the server's newer copy in its place. #}
+
+{% macro count(number) %}{{ "{:,}".format(number) }}{% endmacro %}
+
+{% macro computer(hardware, model_kinds) %}
+<span id="live-computer" data-live data-suitability="{{ 'checking' if hardware is none else hardware.suitability }}">
+    {%- if hardware is none %}Checking…
+    {%- else %}
+    {%- for model, seconds in hardware.seconds_per_picture.items() %}
+    {{- model_kinds[model] }} {{ "%.1f" | format(seconds) if seconds >= 1 else "%.2f" | format(seconds) }} s per picture
+    {%- if not loop.last %} · {% endif %}
+    {%- endfor %}
+    {%- if hardware.shortfalls %}<br>Not recommended: {{ hardware.shortfalls | join("; ") }}{% endif %}
+    {%- endif -%}
+</span>
+{% endmacro %}
+
+{% macro category_progress(block, is_on) %}
+{% set state = block.state %}
+<p id="progress-{{ block.settings.category.name }}" class="hint" data-live>
+    {%- if block.settings.mode == "off" %}
+    {%- elif not is_on %}Auto tagging is off
+    {%- elif state.pictures == 0 %}Waiting
+    {%- else %}Read {{ count(state.pictures - state.unread) }} of {{ count(state.pictures) }}
+    {%- if state.learned_at is not none %} · {{ block.ready_tags }} of {{ state.tags | length }} tags ready ·
+    {{ "would add" if block.settings.mode == "learning" else "added" }} {{ count(block.additions) }}
+    {%- endif %}
+    {%- endif -%}
+</p>
+{% endmacro %}
+
+{# The model a category under Automatic uses now #}
+{% macro model_now(block, model_kinds, model_names) %}
+<span id="model-now-{{ block.settings.category.name }}" class="hint" data-live>
+    {%- if block.settings.model is none and block.state.model is not none -%}
+    now: {{ model_kinds[block.state.model] }} ({{ model_names[block.state.model] }})
+    {%- endif -%}
+</span>
+{% endmacro %}

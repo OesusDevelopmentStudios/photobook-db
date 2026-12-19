@@ -122,16 +122,23 @@ legend { padding: 0 0.4rem; }
 .field-with-button { display: flex; gap: 0.5rem; align-items: center; }
 .field-with-button button { margin-top: 0; flex: none; }
 table + .field-with-button { margin-top: 1rem; }  /* a field to add a row, under the rows */
-input, textarea {
+input, textarea, select {
     width: 100%; box-sizing: border-box; padding: 0.4rem 0.5rem; font: inherit;
     background: var(--view); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
 }
 textarea { font-family: "Hack", "Noto Sans Mono", monospace; }
-input:hover, textarea:hover { border-color: var(--accent); }
-input:focus, textarea:focus {
+input:hover, textarea:hover, select:hover { border-color: var(--accent); }
+input:focus, textarea:focus, select:focus {
     outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent);
 }
 input[type="checkbox"] { width: auto; margin-right: 0.5rem; }
+select { width: auto; }
+input[type="radio"] { width: auto; margin: 0; accent-color: var(--accent); }
+fieldset.choices { border: none; margin: 1rem 0 0; padding: 0; }  /* one row of choices under its label */
+fieldset.choices legend { padding: 0; }
+.choices label { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0.3rem 1.5rem 0 0; }
+.field-with-note { display: flex; align-items: center; gap: 1rem; }
+form.auto-tag-category { border-top: 1px solid var(--border); margin-top: 2rem; }
 
 button, a.button {
     display: inline-block; margin-top: 1.5rem; padding: 0.45rem 1.1rem; font: inherit; cursor: pointer;

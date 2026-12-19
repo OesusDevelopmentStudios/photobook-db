@@ -1,0 +1,9 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# Only the parts of the Auto Tagging page that the tagger changes, for auto-tagging-progress.js #}
+{% from "_auto_tagging_live.html" import computer, category_progress, model_now %}
+{{ computer(hardware, model_kinds) }}
+{% for block in blocks %}
+{{ category_progress(block, is_on) }}
+{{ model_now(block, model_kinds, model_names) }}
+{% endfor %}

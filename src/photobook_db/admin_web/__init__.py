@@ -7,7 +7,19 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from photobook_db.admin_web import jobs, login, namespaces, overview, recovery, settings, setup, tags, users, warnings
+from photobook_db.admin_web import (
+    auto_tagging,
+    jobs,
+    login,
+    namespaces,
+    overview,
+    recovery,
+    settings,
+    setup,
+    tags,
+    users,
+    warnings,
+)
 from photobook_db.admin_web._session import install_page_handlers
 
 router = APIRouter(prefix="/admin", include_in_schema=False)
@@ -17,6 +29,7 @@ router.include_router(settings.router)
 router.include_router(users.router)
 router.include_router(namespaces.router)
 router.include_router(tags.router)
+router.include_router(auto_tagging.router)
 router.include_router(recovery.router)
 router.include_router(jobs.router)
 router.include_router(warnings.router)

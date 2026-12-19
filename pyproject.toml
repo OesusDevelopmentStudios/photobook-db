@@ -48,7 +48,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "photobook_db.db" = ["migrations/script.py.mako"]  # template for new migrations
-"photobook_db.admin_web" = ["templates/*", "static/*"]  # pages, their stylesheet, the icon, the search script
+"photobook_db.admin_web" = ["templates/*", "static/*"]  # pages, their stylesheet, the icon, the scripts
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
