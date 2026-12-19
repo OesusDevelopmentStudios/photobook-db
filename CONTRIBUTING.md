@@ -39,6 +39,28 @@ podman build -t photobook-db:autotag --target autotag .
 
 `tools/prepare_models.py` makes the models, from downloads at a fixed revision with a fixed checksum.
 
+### Running your changes in the auto-tagging edition
+
+onnxruntime, which runs the picture models, is not yet available for the newest Python, so the virtual environment may
+have the tagger's settings but not the tagger. The auto-tagging image has both: build it once, then run it with your
+working tree's code mounted over the installed package. Rebuild it only when the dependencies change.
+
+```sh
+podman build -t photobook-db:autotag --target autotag .
+podman run --rm -it -p 127.0.0.1:8737:8737 --userns=keep-id --security-opt label=disable \
+    -v "$PWD/src/photobook_db:/usr/local/lib/python3.14/site-packages/photobook_db:ro" \
+    -v /path/to/data:/data -v /path/to/library:/library \
+    photobook-db:autotag
+```
+
+`--userns=keep-id` runs the server as you, so it can write to your folders; `--security-opt label=disable` lets it read
+them on SELinux without relabelling your files. The server reads the pictures once with each model it needs and keeps
+what it read in `autotag.sqlite3` in the data folder: keep that file to skip the reading next time.
+
+With a Python for which onnxruntime exists, the virtual environment runs the tagger too: make the models with
+`tools/prepare_models.py <folder>` (it needs `onnx` as well) and start the server with
+`PHOTOBOOK_AUTO_TAGGING_MODELS=<folder>`.
+
 ## Available settings
 
 These environment variables are read when the server starts.
@@ -54,6 +76,7 @@ These environment variables are read when the server starts.
 | `PHOTOBOOK_HOST_LIBRARY_DIR` | `PHOTOBOOK_LIBRARY_DIR` | The library folder as programs on that computer see it; in a container, the host folder mounted at `/library` |
 | `PHOTOBOOK_HOST_DATA_DIR` | `PHOTOBOOK_DATA_DIR` | The same for the folder mounted at `/data`. Only shown in the web admin, and only needed without the host helper |
 | `PHOTOBOOK_MANAGE_DIR` | not set | The folder shared with the host helper that `deploy/install.sh` adds, for the web admin's Server Management; the container image sets `/manage`. Not set: Server Management is unavailable |
+| `PHOTOBOOK_AUTO_TAGGING_MODELS` | not set | The folder with the picture models; the auto-tagging image sets `/opt/photobook-models`. Not set: the standard edition, without auto tagging |
 
 ## API documentation
 
