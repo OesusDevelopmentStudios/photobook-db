@@ -113,6 +113,7 @@ class Setup:
         self.fingerprints.prepare()
         self.tagger = FakeTagger(self.fingerprints)
         self.started_with: list[int] = []  # the cores of each tagger started
+        self.relayouts: list[list[int]] = []  # the media of each relayout started
         self.auto_tagging = AutoTagging(
             library.auto_tagging,
             library.media,
@@ -123,6 +124,7 @@ class Setup:
             self.fingerprints,
             self.start_tagger,
             lambda: self.hardware,
+            self.relayouts.append,
             self.clock,
         )
 
@@ -534,3 +536,54 @@ def test_a_new_number_of_cores_starts_a_new_tagger(setup: Setup) -> None:
     setup.run()
 
     assert setup.started_with == [1, 2]
+
+
+# Files follow the tags their path is made of
+
+
+def test_files_move_when_the_tagger_changes_a_namespace_of_the_path_template(setup: Setup) -> None:
+    """The tagger learns no such namespace, but a tag it adds may imply one."""
+    library = setup.library
+    library.imply("general:house", "character:hero")
+    library.storage.set_path_template("{character}/{year}")
+    library.add_media("red", ("general:house",))
+    item = library.add_media("green", ("general:barn",))
+    setup.tagger.learned = adding("general:house", 1)
+    setup.turn_on()
+
+    setup.run()
+
+    assert library.origins(item.id)["character:hero"] == "auto"
+    assert setup.relayouts == [[item.id]]
+
+
+def test_files_of_new_items_move_too(setup: Setup) -> None:
+    library = setup.library
+    library.imply("general:house", "character:hero")
+    library.storage.set_path_template("{character}/{year}")
+    library.add_media("red", ("general:house",))
+    setup.tagger.learned = adding("general:house")
+    setup.turn_on()
+    setup.run()
+    setup.tagger.applied = applying("general:house")
+
+    item = library.add_media("green", ("general:barn",))
+    setup.run()
+
+    assert library.origins(item.id)["character:hero"] == "auto"
+    assert setup.relayouts == [[item.id]]
+
+
+def test_files_stay_when_the_tagger_changes_no_namespace_of_the_path_template(setup: Setup) -> None:
+    library = setup.library
+    library.imply("general:house", "character:hero")
+    library.storage.set_path_template("{year}")
+    library.add_media("red", ("general:house",))
+    item = library.add_media("green", ("general:barn",))
+    setup.tagger.learned = adding("general:house", 1)
+    setup.turn_on()
+
+    setup.run()
+
+    assert library.origins(item.id)["character:hero"] == "auto"
+    assert setup.relayouts == []

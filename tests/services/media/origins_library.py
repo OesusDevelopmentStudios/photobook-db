@@ -109,7 +109,7 @@ class Library(LibraryServices):
 
     def tagger_many(self, changes: list[AutomaticChange], category: TagName = TAGGED) -> list[int]:
         rules = self.auto_tagging.tagger_rules(category)
-        return self.media.apply_automatic_tags(changes, self.access.restrictions_of_everyone(), rules)
+        return self.media.apply_automatic_tags(changes, self.access.restrictions_of_everyone(), rules).media_ids
 
     def parsed(self, tags: tuple[str, ...]) -> list[TagName]:
         return [self.tags.parse_tag(tag) for tag in tags]

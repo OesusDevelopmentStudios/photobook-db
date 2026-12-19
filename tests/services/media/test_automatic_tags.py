@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from photobook_db.db import Database
 from photobook_db.services.auth import Role
-from photobook_db.services.media import AutomaticChange
+from photobook_db.services.media import AutomaticChange, AutomaticChanges
 from photobook_db.services.tags import TagName
 
 from ...helpers import PASSWORD, raised_problem, restrict
@@ -181,7 +181,7 @@ def test_many_items_go_in_several_transactions_both_ways(library: Library) -> No
     assert all(library.origins(item) == {"general:house": "auto"} for item in items)
 
     removed = library.media.remove_automatic_tags()
-    assert removed == items
+    assert removed.media_ids == items
     assert all(library.origins(item) == {} for item in items)
 
 
@@ -329,7 +329,7 @@ def test_removing_all_takes_every_taggers_tag_also_restricted_ones_but_keeps_kep
 
     changed = library.media.remove_automatic_tags()
 
-    assert changed == [item]
+    assert changed == AutomaticChanges([item], frozenset({"general", "rating"}))
     assert library.origins(item) == {"general:barn": "kept"}
     assert library.blocks(item) == {"general:summer"}
     assert library.origins(untouched) == {"general:house": "user"}
@@ -345,7 +345,7 @@ def test_removing_a_categorys_automatic_tags_leaves_the_others(library: Library)
 
     changed = library.media.remove_automatic_tags(TagName("category", "artwork"))
 
-    assert sorted(changed) == sorted([drawing, deleted])  # a deleted item may come back
+    assert sorted(changed.media_ids) == sorted([drawing, deleted])  # a deleted item may come back
     assert [library.origins(item).get("general:house") for item in (drawing, other, deleted)] == [None, "auto", None]
 
 
@@ -404,3 +404,17 @@ def test_random_changes_keep_every_rule(library: Library, seed: int) -> None:
 
         if action == "tagger":
             assert after.visible <= before.visible, seed
+
+
+def test_the_tagger_reports_the_namespaces_it_changed_also_of_tags_brought_along(library: Library) -> None:
+    """For a relayout of the files whose path names one of them."""
+    item = library.add_media("red", ("general:house",)).id
+    rules = library.auto_tagging.tagger_rules(TAGGED)
+    change = AutomaticChange(item, library.parsed(("character:hero@owner",)))
+
+    changed = library.media.apply_automatic_tags([change], library.access.restrictions_of_everyone(), rules)
+
+    assert changed == AutomaticChanges([item], frozenset({"character", "copyright"}))
+    assert library.media.apply_automatic_tags([change], library.access.restrictions_of_everyone(), rules) == (
+        AutomaticChanges()  # nothing changed
+    )

@@ -21,6 +21,7 @@ from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
 from photobook_db.services.media._automatic_tags import (
     AutomaticChange,
+    AutomaticChanges,
     CategoryRules,
     TaggingItem,
     may_add,
@@ -674,24 +675,24 @@ class MediaService:
 
     def apply_automatic_tags(
         self, changes: Sequence[AutomaticChange], restrictions: Restrictions, category: CategoryRules
-    ) -> list[int]:
+    ) -> AutomaticChanges:
         """The tagger's changes of one category's items, one per item, in short transactions. No user's restrictions
         are checked, as for an admin, but it adds and takes back only what may_add() and may_take_back() allow; an item
         it would give two values of a single-value namespace through implications gets none of the additions. Items
         that are deleted, no longer of the category, or match its "skip" terms now are left alone. restrictions: every
-        user's. Files are not moved: returns the ids of the changed media, for a relayout."""
-        changed_ids: list[int] = []
+        user's. Files are not moved: returns what changed, for a relayout."""
+        saved: list[_TagChange] = []
         for start in range(0, len(changes), _TAGGER_BATCH):
             batch = changes[start:start + _TAGGER_BATCH]
             with self._database.session() as session:
-                changed_ids += self._apply_automatic_batch(session, batch, restrictions, category)
+                saved += self._apply_automatic_batch(session, batch, restrictions, category)
                 session.commit()
 
-        return changed_ids
+        return _automatic_changes(saved)
 
     def _apply_automatic_batch(
         self, session: Session, batch: Sequence[AutomaticChange], restrictions: Restrictions, category: CategoryRules
-    ) -> list[int]:
+    ) -> list[_TagChange]:
         rules = self._rules(session, _no_check, "tagger")
         media_ids = [wanted.media_id for wanted in batch]
         category_id = tag_id_query(is_tag(category.category)).scalar_subquery()
@@ -718,12 +719,12 @@ class MediaService:
                 changes.append(change)
 
         _save_tag_changes(session, changes)
-        return [change.media_id for change in changes]
+        return changes
 
-    def remove_automatic_tags(self, category: TagName | None = None) -> list[int]:
+    def remove_automatic_tags(self, category: TagName | None = None) -> AutomaticChanges:
         """Every tag the tagger gave to the items of a category, or to all items, also those that restrictions name:
         auto tagging was turned off. Tags a human kept stay, and so do the blocks. In short transactions; files are not
-        moved: returns the ids of the changed media, for a relayout."""
+        moved: returns what changed, for a relayout."""
         links = media_tag.c
         with self._database.session() as session:
             query = select(links.media_id).where(links.origin == "auto").distinct().order_by(links.media_id)
@@ -732,7 +733,7 @@ class MediaService:
                 query = query.where(links.media_id.in_(select(links.media_id).where(links.tag_id == category_id)))
             media_ids = list(session.scalars(query))
 
-        changed_ids: list[int] = []
+        saved: list[_TagChange] = []
         for start in range(0, len(media_ids), _TAGGER_BATCH):
             batch = media_ids[start:start + _TAGGER_BATCH]
             with self._database.session() as session:
@@ -748,9 +749,9 @@ class MediaService:
 
                 _save_tag_changes(session, changes)
                 session.commit()
-                changed_ids += [change.media_id for change in changes]
+                saved += changes
 
-        return changed_ids
+        return _automatic_changes(saved)
 
     def completed_tags(self, tags: list[TagName], check: TagChangeCheck | None = None) -> list[TagName]:
         """The tags an item given these ends up with: also what they imply, and their owners. Raises what `check`
@@ -1014,6 +1015,11 @@ class _TagChange:
     marked: dict[TagName, str]  # tags the item keeps, with a new origin
     blocked: list[TagName]  # the tagger never adds them to the item again
     unblocked: list[TagName]
+
+
+def _automatic_changes(changes: list[_TagChange]) -> AutomaticChanges:
+    namespaces = {tag.namespace for change in changes for tag in (*change.removed, *change.added)}
+    return AutomaticChanges([change.media_id for change in changes], frozenset(namespaces))
 
 
 def _save_tag_changes(session: Session, changes: list[_TagChange]) -> None:

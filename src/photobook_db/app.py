@@ -131,7 +131,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.updates.start()
         app.state.auto_tagger = None
         if hardware is not None:
-            app.state.auto_tagger = _auto_tagger(config, app, hardware)
+            app.state.auto_tagger = _auto_tagger(config, app, hardware, relayout)
             hardware.start()
             app.state.auto_tagger.start()
         _announce_setup_code(app.state.auth)
@@ -155,7 +155,7 @@ def _hardware_check(config: Config, cores: Callable[[], int]) -> StartupCheck:
     )
 
 
-def _auto_tagger(config: Config, app: FastAPI, hardware: StartupCheck) -> AutoTagging:
+def _auto_tagger(config: Config, app: FastAPI, hardware: StartupCheck, relayout: Relayout) -> AutoTagging:
     """Only in the auto-tagging edition."""
     assert config.auto_tagging_models is not None
     models, fingerprints_file = config.auto_tagging_models, config.data_dir / FINGERPRINTS_FILE_NAME
@@ -169,6 +169,7 @@ def _auto_tagger(config: Config, app: FastAPI, hardware: StartupCheck) -> AutoTa
         Fingerprints(fingerprints_file),
         lambda cores: TaggerProcess(tagger_command(models, fingerprints_file, cores)),
         hardware.result,
+        lambda media_ids: relayout.start(None, media_ids),
     )
 
 

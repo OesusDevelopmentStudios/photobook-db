@@ -40,6 +40,15 @@ class AutomaticChange:
     taken_back: list[TagName] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class AutomaticChanges:
+    """What the tagger's changes, or their removal, changed: the files of these media may belong elsewhere now, if the
+    path template names one of the namespaces."""
+
+    media_ids: list[int] = field(default_factory=list)
+    namespaces: frozenset[str] = frozenset()  # of the tags added to them or taken off
+
+
 def may_add(
     tag: TagName,
     old_tags: dict[TagName, str],

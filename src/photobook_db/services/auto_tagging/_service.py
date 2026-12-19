@@ -92,10 +92,12 @@ class AutoTagging:
         fingerprints: Fingerprints,
         start_tagger: Callable[[int], Tagger],
         hardware: Callable[[], HardwareCheck | None],
+        relayout: Callable[[list[int]], object],
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """start_tagger: a tagger process with so many cores; a new one when the setting changes. hardware: this start's
-        check; nothing is done while it runs, or if it says not possible."""
+        check; nothing is done while it runs, or if it says not possible. relayout: moves the files of these media where
+        the path template puts them now."""
         self._settings = settings
         self._media = media
         self._access = access
@@ -107,6 +109,7 @@ class AutoTagging:
         self._tagger: Tagger | None = None
         self._tagger_cores = 0
         self._hardware = hardware
+        self._relayout = relayout
         self._clock = clock
         self._lock = threading.Lock()  # for what the listeners and the web admin's requests touch
         self._states: dict[TagName, CategoryState] = {}
@@ -273,7 +276,7 @@ class AutoTagging:
                     for item, added, taken_back in zip(items, result.add, result.take_back)
                     if added or taken_back
                 ]
-                self._media.apply_automatic_tags(changes, self._access.restrictions_of_everyone(), rules)
+                self._apply(changes, rules)
 
         return worked
 
@@ -312,7 +315,13 @@ class AutoTagging:
             for item in items
             if item.id in added or item.id in taken_back
         ]
-        self._media.apply_automatic_tags(changes, self._access.restrictions_of_everyone(), rules)
+        self._apply(changes, rules)
+
+    def _apply(self, changes: list[AutomaticChange], rules: CategoryRules) -> None:
+        """The tagger learns no namespace of the path template, but a tag it adds may imply a tag of one."""
+        changed = self._media.apply_automatic_tags(changes, self._access.restrictions_of_everyone(), rules)
+        if changed.namespaces & self._storage.path_template_namespaces():
+            self._relayout(changed.media_ids)
 
     def _learn_request(
         self, settings: CategorySettings, items: list[TaggingItem], rules: CategoryRules
