@@ -147,6 +147,7 @@ _logger = logging.getLogger(__name__)
 
 
 MediaEvent = Literal["new", "file", "tags"]  # an item came (or came back), its file changed, a human changed its tags
+Changer = Literal["user", "admin", "tagger"]  # who changes an item's tags
 
 
 class MediaService:
@@ -860,9 +861,6 @@ def _completed(
         )
 
     return completed
-
-
-Changer = Literal["user", "admin", "tagger"]  # who changes an item's tags
 
 
 @dataclass(frozen=True)
