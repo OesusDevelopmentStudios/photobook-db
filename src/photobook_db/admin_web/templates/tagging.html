@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_tagging_live.html" import category_progress, model_now %}
+{% from "_tagging_live.html" import category_progress, model_now, tag_list %}
 {% block title %}Tagging{% endblock %}
 {% block heading %}Tagging{% endblock %}
 {% block head %}
@@ -66,5 +66,6 @@
     <button type="submit">Save</button>
     <a class="button secondary" href="/admin/tagging/restore?{{ {'category': category.name} | urlencode }}">Restore Defaults…</a>
 </form>
+{{ tag_list(block) }}
 {% endif %}
 {% endblock %}

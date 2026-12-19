@@ -4,8 +4,10 @@
 """The auto tagging thread, one step at a time, with a clock of the test's own and a stand-in for the tagger process.
 The media, tags and settings are real."""
 
+import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -24,6 +26,7 @@ from photobook_db.services.auto_tagging import (
     Suitability,
     TaggerFailed,
     TagResult,
+    TooFewExamples,
 )
 from photobook_db.services.auto_tagging._availability import GIB
 from photobook_db.services.auto_tagging._models import MODELS
@@ -34,6 +37,7 @@ from photobook_db.services.auto_tagging._service import (
     READ_IN_ONE_STEP,
     RETRY_AFTER_FAILURE_SECONDS,
 )
+from photobook_db.services.media import AutomaticChanges
 from photobook_db.services.tags import TagName
 
 from ..media.origins_library import TAGGED, Library
@@ -587,3 +591,102 @@ def test_files_stay_when_the_tagger_changes_no_namespace_of_the_path_template(se
 
     assert library.origins(item.id)["character:hero"] == "auto"
     assert setup.relayouts == []
+
+
+# What the web admin asks of it
+
+
+def test_tags_with_a_third_of_the_examples_needed_are_kept_with_what_they_lack(setup: Setup) -> None:
+    library = setup.library
+    library.auto_tagging.change_numbers("drawings", 21, 90)  # a third: 7
+    items = []
+    for index in range(21):
+        tags = ("general:tree", *(("general:house",) if index < 7 else ()), *(("general:barn",) if index < 7 else ()))
+        items.append(library.add_media(f"#{index * 12:02x}4080", tags).id)
+    library.give(items[6], "auto", "general:barn")  # the tagger's own: 6 human examples
+    setup.turn_on()
+
+    setup.run()
+
+    assert setup.auto_tagging.state(TAGGED).too_few == {"general:house": TooFewExamples(7, 14)}
+
+
+@pytest.mark.parametrize(
+    "turning_off",
+    [
+        lambda setup: setup.library.auto_tagging.turn(False),
+        lambda setup: setup.turn_on("off"),
+        lambda setup: setup.turn_on("learning"),
+        lambda setup: setup.library.tag_admin.delete_tag(TAGGED, None),
+    ],
+    ids=["switch", "category off", "category in preview", "category deleted"],
+)
+def test_nothing_is_added_if_the_admin_turns_it_off_while_it_learns(
+    setup: Setup, turning_off: Callable[[Setup], None]
+) -> None:
+    """Its automatic tags may be removed just then."""
+    library = setup.library
+    library.add_media("red", ("general:house",))
+    item = library.add_media("green", ("general:barn",))
+    learned = adding("general:house", 1)
+
+    def learning_while_turned_off(request: LearnRequest) -> LearnResult:
+        turning_off(setup)
+        return learned(request)
+
+    setup.tagger.learned = learning_while_turned_off
+    setup.turn_on()
+
+    setup.run()
+
+    assert library.auto_tags(item.id) == []
+
+
+def test_removing_the_automatic_tags_moves_the_files_whose_path_named_one(setup: Setup) -> None:
+    library = setup.library
+    library.imply("general:house", "character:hero")
+    library.storage.set_path_template("{character}/{year}")
+    item = library.add_media("green", ("general:house",)).id
+    library.give(item, "auto", "general:house", "character:hero")
+    other = library.add_media("blue", ("category:photo", "general:house")).id
+    library.give(other, "auto", "general:house")
+    assert setup.auto_tagging.items_with_automatic_tags(TAGGED) == 1
+    assert setup.auto_tagging.items_with_automatic_tags() == 2
+
+    setup.auto_tagging.remove_automatic_tags(TAGGED)
+
+    assert library.auto_tags(item) == []
+    assert library.auto_tags(other) == ["general:house"]
+    assert setup.relayouts == [[item]]
+
+
+def test_removing_waits_for_the_changes_the_tagger_is_saving(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    library = setup.library
+    library.add_media("red", ("general:house",))
+    item = library.add_media("green", ("general:barn",)).id
+    setup.tagger.learned = adding("general:house", 1)
+    setup.turn_on()
+    saving, go_on = threading.Event(), threading.Event()
+    apply = library.media.apply_automatic_tags
+
+    def slow_apply(*arguments: Any) -> AutomaticChanges:
+        saving.set()
+        assert go_on.wait(5)
+        return apply(*arguments)
+
+    monkeypatch.setattr(library.media, "apply_automatic_tags", slow_apply)
+    tagging = threading.Thread(target=setup.run)
+    tagging.start()
+    assert saving.wait(5)
+
+    removing = threading.Thread(target=setup.auto_tagging.remove_automatic_tags, args=(TAGGED,))
+    removing.start()
+    removing.join(0.3)
+    waited = removing.is_alive()
+    go_on.set()
+    removing.join(5)
+    tagging.join(5)
+
+    assert waited
+    assert not removing.is_alive() and not tagging.is_alive()
+    assert library.auto_tags(item) == []  # added, then removed

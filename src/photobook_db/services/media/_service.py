@@ -725,13 +725,8 @@ class MediaService:
         """Every tag the tagger gave to the items of a category, or to all items, also those that restrictions name:
         auto tagging was turned off. Tags a human kept stay, and so do the blocks. In short transactions; files are not
         moved: returns what changed, for a relayout."""
-        links = media_tag.c
         with self._database.session() as session:
-            query = select(links.media_id).where(links.origin == "auto").distinct().order_by(links.media_id)
-            if category is not None:
-                category_id = tag_id_query(is_tag(category)).scalar_subquery()
-                query = query.where(links.media_id.in_(select(links.media_id).where(links.tag_id == category_id)))
-            media_ids = list(session.scalars(query))
+            media_ids = list(session.scalars(_with_automatic_tags(category).order_by(media_tag.c.media_id)))
 
         saved: list[_TagChange] = []
         for start in range(0, len(media_ids), _TAGGER_BATCH):
@@ -752,6 +747,11 @@ class MediaService:
                 saved += changes
 
         return _automatic_changes(saved)
+
+    def count_items_with_automatic_tags(self, category: TagName | None = None) -> int:
+        """Of a category, or of all items; deleted ones too, as removing their automatic tags takes them too."""
+        with self._database.session() as session:
+            return session.scalar(select(func.count()).select_from(_with_automatic_tags(category).subquery())) or 0
 
     def completed_tags(self, tags: list[TagName], check: TagChangeCheck | None = None) -> list[TagName]:
         """The tags an item given these ends up with: also what they imply, and their owners. Raises what `check`
@@ -1015,6 +1015,17 @@ class _TagChange:
     marked: dict[TagName, str]  # tags the item keeps, with a new origin
     blocked: list[TagName]  # the tagger never adds them to the item again
     unblocked: list[TagName]
+
+
+def _with_automatic_tags(category: TagName | None) -> Select[tuple[int]]:
+    """The ids of the items with a tag the tagger gave, of a category or all."""
+    links = media_tag.c
+    query = select(links.media_id).where(links.origin == "auto").distinct()
+    if category is None:
+        return query
+
+    category_id = tag_id_query(is_tag(category)).scalar_subquery()
+    return query.where(links.media_id.in_(select(links.media_id).where(links.tag_id == category_id)))
 
 
 def _automatic_changes(changes: list[_TagChange]) -> AutomaticChanges:

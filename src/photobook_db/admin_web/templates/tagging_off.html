@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# Turning auto tagging, or a category, off: keep or remove the automatic tags. Sends the form it came from again. #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% block title %}Turn off{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block back %}{{ back_button(cancel_path, "Back") }}{% endblock %}
+{% block content %}
+<p>{{ count | photos_and_videos }} {{ "has" if count == 1 else "have" }} automatic tags.</p>
+<p class="hint">Removing them takes every tag the tagger added, ratings and restricted tags too, so restricted users may
+    then see some of these items. Tags a human kept stay, and the tagger still never adds a tag a human removed.</p>
+
+<form method="post" action="{{ action }}">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    {% for name, value in fields.items() %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
+    {# A hidden input would lose the line breaks #}
+    {% for name, value in texts.items() %}
+    <textarea name="{{ name }}" hidden>{{ value }}</textarea>
+    {% endfor %}
+    <button type="submit" name="automatic_tags" value="keep">Keep the automatic tags</button>
+    <button type="submit" class="danger" name="automatic_tags" value="remove">Remove them</button>
+    <a class="button secondary" href="{{ cancel_path }}">Cancel</a>
+</form>
+{% endblock %}

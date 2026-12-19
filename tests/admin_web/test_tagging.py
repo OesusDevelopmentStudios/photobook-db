@@ -6,6 +6,7 @@ parts the tagger changes, which the page's script fetches again."""
 
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 
 from photobook_db.admin_web.tagging import MODE_NAMES, MODEL_KINDS, MODEL_NAMES
@@ -16,6 +17,7 @@ from photobook_db.services.auto_tagging import (
     HardwareCheck,
     Suitability,
     TagResult,
+    TooFewExamples,
 )
 from photobook_db.services.tags import TagName
 
@@ -283,10 +285,10 @@ def test_the_progress_address_serves_the_pages_live_parts_alone(edition: Edition
 
     assert response.status_code == 200
     assert "<form" not in response.text
-    assert set(live_parts(page)) == {"live-progress", "live-model-now"}
+    assert set(live_parts(page)) == {"live-progress", "live-model-now", "live-tags"}
     fresh = live_parts(response.text)
     assert {part_id: fresh[part_id] for part_id in live_parts(page)} == live_parts(page)
-    assert set(fresh) == {"live-computer", "live-progress", "live-model-now"}  # the computer: for not possible
+    assert set(fresh) == {"live-computer", "live-progress", "live-model-now", "live-tags"}  # computer: not possible
     edition.tagger.states[SCRAPS] = CategoryState(model="photos", pictures=100, unread=10)
     assert "Read 90 of 100" in live_parts(edition.browser.get(address).text)["live-progress"]
 
@@ -317,3 +319,142 @@ def test_the_computer_shows_each_models_time_per_picture(edition: Edition) -> No
 
     assert "Drawings 1.3 s per picture · Photos 0.11 s per picture" in computer
     assert "Not recommended" not in computer
+
+
+# The tag list
+
+
+def tag_rows(page: str) -> list[list[str]]:
+    """Each row's cells, as text; the header first."""
+    table = re.search(r'<div id="live-tags" data-live>(.*?)</div>', page, re.DOTALL)
+    assert table is not None
+    rows = re.findall(r"<tr>(.*?)</tr>", table[1], re.DOTALL)
+    return [[re.sub(r"<[^>]+>", "", cell).strip() for cell in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, re.DOTALL)]
+            for row in rows]
+
+
+def test_the_tag_list_shows_ready_tags_first_then_the_others_then_those_with_too_few_examples(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "learning", None, [], [])
+    tags = {
+        "general:tree": TagResult(300, 0.712, 0.5, ready=False),  # more examples than a ready one
+        "general:house": ready(127),
+        "general:barn": ready(1_500),
+    }
+    too_few = {"character:hero": TooFewExamples(57, 3), "general:boat": TooFewExamples(59, 1)}
+    additions = {"general:house": 840, "general:barn": 1_204}
+    edition.tagger.states[SCRAPS] = CategoryState(
+        learned_at=1.0, pictures=100, tags=tags, additions=additions, too_few=too_few
+    )
+
+    assert tag_rows(page_of(edition, SCRAPS)) == [
+        ["Tag", "Examples", "Right", "Would add", ""],
+        ["general:barn", "1,500", "93%", "1,204", "Ready"],
+        ["general:house", "127", "93%", "840", "Ready"],
+        ["general:tree", "300", "71%", "–", "Not accurate enough"],
+        ["general:boat", "59", "–", "–", "1 more example"],
+        ["character:hero", "57", "–", "–", "3 more examples"],
+    ]
+
+
+def test_the_tag_list_says_added_when_the_category_is_on_and_shows_nothing_when_off(edition: Edition) -> None:
+    edition.tagger.states[SCRAPS] = CategoryState(learned_at=1.0, tags={"general:house": ready(127)})
+
+    edition.settings.change_category(SCRAPS, "tagging", None, [], [])
+    assert tag_rows(page_of(edition, SCRAPS))[0][3] == "Added"
+
+    edition.settings.change_category(SCRAPS, "off", None, [], [])
+    assert "<table" not in live_parts(page_of(edition, SCRAPS))["live-tags"]
+
+
+def test_without_tags_near_enough_examples_there_is_no_list(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "learning", None, [], [])
+    edition.tagger.states[SCRAPS] = CategoryState(learned_at=1.0, pictures=100)
+
+    assert "<table" not in live_parts(page_of(edition, SCRAPS))["live-tags"]
+
+
+# Turning a category off
+
+
+def test_turning_a_category_off_asks_first_if_it_has_automatic_tags(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "tagging", "photos", [], [])
+    edition.tagger.automatic[SCRAPS] = 3
+
+    answer = save(edition, SCRAPS, mode="off", model="photos", skip="general:sketch\ngeneral:wip", never="rating:*")
+
+    assert answer.status_code == 200
+    assert f"Turn {SCRAPS.name} off?" in answer.text
+    assert "3 photos and videos have automatic tags." in answer.text
+    assert '<form method="post" action="/admin/tagging">' in answer.text
+    for name, value in (("category", SCRAPS.name), ("mode", "off"), ("model", "photos")):
+        assert f'<input type="hidden" name="{name}" value="{value}">' in answer.text
+    assert '<textarea name="skip" hidden>general:sketch\ngeneral:wip</textarea>' in answer.text
+    assert 'name="automatic_tags" value="keep"' in answer.text
+    assert 'name="automatic_tags" value="remove"' in answer.text
+    assert f'href="/admin/tagging?category={SCRAPS.name}">Cancel</a>' in answer.text
+    assert edition.settings.category(SCRAPS).mode == "tagging"  # nothing saved yet
+    assert edition.tagger.removed == []
+
+
+@pytest.mark.parametrize(("answer", "removed"), [("keep", []), ("remove", [SCRAPS])])
+def test_the_answer_saves_the_category_and_keeps_or_removes_its_automatic_tags(
+    edition: Edition, answer: str, removed: list[TagName]
+) -> None:
+    edition.settings.change_category(SCRAPS, "tagging", "photos", [], [])
+    edition.tagger.automatic[SCRAPS] = 3
+
+    response = save(edition, SCRAPS, mode="off", model="", skip="general:sketch", never="", automatic_tags=answer)
+
+    assert response.headers["location"] == f"/admin/tagging?category={SCRAPS.name}&saved=true"
+    scraps = edition.settings.category(SCRAPS)
+    assert (scraps.mode, scraps.model, scraps.skip, scraps.never) == ("off", None, ["general:sketch"], [])
+    assert edition.tagger.removed == removed
+
+
+@pytest.mark.parametrize(
+    ("stored_mode", "automatic", "mode"),
+    [("tagging", 0, "off"), ("off", 3, "off"), ("tagging", 3, "learning")],
+    ids=["no automatic tags", "off already", "not turned off"],
+)
+def test_no_question_unless_a_category_with_automatic_tags_is_turned_off(
+    edition: Edition, stored_mode: str, automatic: int, mode: str
+) -> None:
+    edition.settings.change_category(SCRAPS, stored_mode, None, [], [])
+    edition.tagger.automatic[SCRAPS] = automatic
+
+    response = save(edition, SCRAPS, mode=mode)
+
+    assert response.status_code == 303
+    assert edition.settings.category(SCRAPS).mode == mode
+    assert edition.tagger.removed == []
+
+
+def test_removing_is_only_for_a_category_turned_off(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "off", None, [], [])
+    edition.tagger.automatic[SCRAPS] = 3
+
+    save(edition, SCRAPS, mode="off", automatic_tags="remove")
+    save(edition, SCRAPS, mode="learning", automatic_tags="remove")
+
+    assert edition.tagger.removed == []
+
+
+def test_a_refused_answer_removes_nothing(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "tagging", None, [], [])
+    edition.tagger.automatic[SCRAPS] = 3
+
+    response = save(edition, SCRAPS, mode="off", skip="no such tag", automatic_tags="remove")
+
+    assert response.status_code == 422
+    assert "Skip items with, line 1" in response.text
+    assert edition.settings.category(SCRAPS).mode == "tagging"
+    assert edition.tagger.removed == []
+
+
+def test_an_unknown_answer_is_refused(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "tagging", None, [], [])
+
+    response = save(edition, SCRAPS, mode="off", automatic_tags="maybe")
+
+    assert response.status_code == 422
+    assert edition.settings.category(SCRAPS).mode == "tagging"

@@ -26,7 +26,15 @@ from photobook_db.services.auto_tagging._learning_requests import (
 from photobook_db.services.auto_tagging._models import MODELS
 from photobook_db.services.auto_tagging._settings import AutoTaggingSettings, CategorySettings
 from photobook_db.services.auto_tagging._tagger_process import TaggerFailed
-from photobook_db.services.media import AutomaticChange, CategoryRules, MediaEvent, MediaService, TaggingItem, matches
+from photobook_db.services.media import (
+    AutomaticChange,
+    AutomaticChanges,
+    CategoryRules,
+    MediaEvent,
+    MediaService,
+    TaggingItem,
+    matches,
+)
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
@@ -67,6 +75,14 @@ class Tagger(Protocol):
     def stop(self) -> None: ...
 
 
+@dataclass(frozen=True)
+class TooFewExamples:
+    """A tag of a category with at least a third of the human examples its model needs, but not all of them."""
+
+    examples: int
+    missing: int
+
+
 @dataclass
 class CategoryState:
     """What the thread knows of a category since the server started; also what the web admin shows."""
@@ -78,6 +94,7 @@ class CategoryState:
     unread: int = 0  # of them, without a fingerprint of the model needed
     tags: dict[str, TagResult] = field(default_factory=dict)  # each learned tag's own test
     additions: dict[str, int] = field(default_factory=dict)  # by tag: items it would add the tag to, or added it to
+    too_few: dict[str, TooFewExamples] = field(default_factory=dict)  # tags not learned yet, with a third up
 
 
 class AutoTagging:
@@ -112,6 +129,7 @@ class AutoTagging:
         self._relayout = relayout
         self._clock = clock
         self._lock = threading.Lock()  # for what the listeners and the web admin's requests touch
+        self._changing_tags = threading.Lock()  # the tagger's changes and their removal: one at a time
         self._states: dict[TagName, CategoryState] = {}
         self._new: set[int] = set()  # media to tag at once: new, back, or with a new file
         self._changed: set[int] = set()  # media whose human tags changed
@@ -289,7 +307,7 @@ class AutoTagging:
         state = self._state(category)
         rules = self._settings.tagger_rules(category)
         items = self._readable(self._media.tagging_items(category), rules)
-        names, request = self._learn_request(settings, items, rules)
+        names, human_examples, request = self._learn_request(settings, items, rules)
         result = self._current_tagger().learn(request)
         state.pictures, state.model = len(items), result.model
         if result.missing:
@@ -299,6 +317,8 @@ class AutoTagging:
 
         state.unread, state.tags = 0, result.tags
         state.additions = {tag: len(places) for tag, places in result.add.items()}
+        if result.model is not None:
+            state.too_few = _too_few(human_examples, self._settings.numbers(result.model).min_examples)
         state.learned_at, state.changed_at = self._clock(), None
         if settings.mode != "tagging":
             return
@@ -318,15 +338,41 @@ class AutoTagging:
         self._apply(changes, rules)
 
     def _apply(self, changes: list[AutomaticChange], rules: CategoryRules) -> None:
+        """Not if the admin turned auto tagging or the category off meanwhile: their tags may be removed just now."""
+        with self._changing_tags:
+            if not self._still_tagging(rules.category):
+                return
+
+            self._moved(self._media.apply_automatic_tags(changes, self._access.restrictions_of_everyone(), rules))
+
+    def _still_tagging(self, category: TagName) -> bool:
+        if not self._settings.is_on():
+            return False
+
+        try:
+            return self._settings.category(category).mode == "tagging"
+        except Problem:  # renamed or deleted meanwhile
+            return False
+
+    def remove_automatic_tags(self, category: TagName | None = None) -> None:
+        """Every automatic tag of a category's items, or of all items; for the admin, after turning it off. Waits for
+        changes the tagger is saving, so that none of them stays."""
+        with self._changing_tags:
+            self._moved(self._media.remove_automatic_tags(category))
+
+    def items_with_automatic_tags(self, category: TagName | None = None) -> int:
+        return self._media.count_items_with_automatic_tags(category)
+
+    def _moved(self, changed: AutomaticChanges) -> None:
         """The tagger learns no namespace of the path template, but a tag it adds may imply a tag of one."""
-        changed = self._media.apply_automatic_tags(changes, self._access.restrictions_of_everyone(), rules)
         if changed.namespaces & self._storage.path_template_namespaces():
             self._relayout(changed.media_ids)
 
     def _learn_request(
         self, settings: CategorySettings, items: list[TaggingItem], rules: CategoryRules
-    ) -> tuple[dict[str, TagName], LearnRequest]:
-        """Only the tags of the learned kinds, with at least the lowest number of examples."""
+    ) -> tuple[dict[str, TagName], dict[str, int], LearnRequest]:
+        """Only the tags of the learned kinds, with at least the lowest number of examples. Also gives the human
+        examples of every tag of those kinds."""
         not_learned = _NOT_LEARNED | self._storage.path_template_namespaces()
 
         def learned(tag: TagName) -> bool:
@@ -354,7 +400,8 @@ class AutoTagging:
             counts,
             {str(tag): examples for tag, examples in found.items() if len(examples.yes) >= lowest},
         )
-        return {str(tag): tag for tag in found}, request
+        human_examples = {str(tag): len(examples.yes) for tag, examples in found.items()}
+        return {str(tag): tag for tag in found}, human_examples, request
 
     def _read(self, missing: dict[str, list[Picture]], items: list[TaggingItem]) -> None:
         """A part of it: so many with each model, in small requests. A picture that cannot be read is left out until
@@ -443,3 +490,12 @@ def _picture(item: TaggingItem) -> Picture:
 
 def _tags(texts: list[str], names: dict[str, TagName]) -> list[TagName]:
     return [names[text] for text in texts if text in names]
+
+
+def _too_few(human_examples: dict[str, int], min_examples: int) -> dict[str, TooFewExamples]:
+    """From a third of the examples needed: the tags the admin may want to tag a few more items with."""
+    return {
+        tag: TooFewExamples(examples, min_examples - examples)
+        for tag, examples in human_examples.items()
+        if examples * 3 >= min_examples > examples
+    }

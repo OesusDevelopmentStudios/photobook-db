@@ -19,10 +19,13 @@ from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web._theme import PLASMA_ACCENT_COLORS
 from photobook_db.admin_web.tagging import (
     MODEL_KINDS,
+    AutomaticTagsAnswer,
     field_message,
     is_not_possible,
     live_context,
+    tagger,
     tagging_settings,
+    turning_off_page,
 )
 from photobook_db.services.auto_tagging import (
     DEFAULT_NUMBERS,
@@ -189,13 +192,35 @@ def update_server(
 
 
 @router.post("/tagging/switch", response_class=HTMLResponse)
-def turn_tagging(request: Request, session: AdminForm, on: Annotated[bool, Form()]) -> Response:
-    """Off keeps the automatic tags."""
+def turn_tagging(
+    request: Request,
+    session: AdminForm,
+    on: Annotated[bool, Form()],
+    automatic_tags: Annotated[AutomaticTagsAnswer, Form()] = "",
+) -> Response:
+    """Turning it off asks first whether to remove every automatic tag, if there are any."""
+    settings = tagging_settings(request)
+    turning_off = not on and settings.is_on()
+    count = tagger(request).items_with_automatic_tags() if turning_off and not automatic_tags else 0
+    if count:
+        return turning_off_page(
+            request,
+            session,
+            "Turn auto tagging off?",
+            count,
+            action="/admin/settings/tagging/switch",
+            fields={"on": "false"},
+            texts={},
+            cancel_path="/admin/settings?section=tagging",
+        )
+
     try:
-        tagging_settings(request).turn(on)
+        settings.turn(on)
     except Problem as problem:
         return _refused(request, session, "tagging", problem)
 
+    if turning_off and automatic_tags == "remove":
+        tagger(request).remove_automatic_tags()
     return RedirectResponse("/admin/settings?section=tagging&saved=true", status_code=303)
 
 

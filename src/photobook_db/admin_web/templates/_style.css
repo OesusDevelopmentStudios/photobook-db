@@ -139,6 +139,7 @@ fieldset.choices legend { padding: 0; }
 .choices label { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0.3rem 1.5rem 0 0; }
 .field-with-note { display: flex; align-items: center; gap: 1rem; }
 .category-picker label { margin-top: 0; }  /* on one line with Show, which the script removes */
+th.number, td.number { text-align: right; }
 
 button, a.button {
     display: inline-block; margin-top: 1.5rem; padding: 0.45rem 1.1rem; font: inherit; cursor: pointer;

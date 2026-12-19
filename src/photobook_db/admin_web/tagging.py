@@ -6,7 +6,7 @@ picture model and terms and what the tagger did there. The parts the tagger chan
 for the page's script to keep them up to date; Settings → Tagging uses them too, for This computer."""
 
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
@@ -56,6 +56,19 @@ class CategoryForm:
 
 
 @dataclass(frozen=True)
+class TagRow:
+    tag: str
+    examples: int  # by humans
+    accuracy: float | None  # in its own test; None: not learned yet
+    additions: int | None  # items it would add the tag to, or added it to; None: not ready
+    state: str
+
+
+# When turning off with automatic tags left: the answer to the question
+AutomaticTagsAnswer = Literal["", "keep", "remove"]  # "": not asked yet
+
+
+@dataclass(frozen=True)
 class CategoryBlock:
     """The category shown: its settings, the form (what is stored, or what was entered and refused), and what the
     tagger did there."""
@@ -71,6 +84,27 @@ class CategoryBlock:
     @property
     def additions(self) -> int:
         return sum(self.state.additions.values())
+
+    @property
+    def tag_rows(self) -> list[TagRow]:
+        """Ready ones first, then those not accurate enough, then those with too few examples, the closest first."""
+        learned = sorted(self.state.tags.items(), key=lambda item: (not item[1].ready, -item[1].examples, item[0]))
+        rows = [
+            TagRow(
+                tag,
+                result.examples,
+                result.accuracy,
+                self.state.additions.get(tag, 0) if result.ready else None,
+                "Ready" if result.ready else "Not accurate enough",
+            )
+            for tag, result in learned
+        ]
+        too_few = sorted(self.state.too_few.items(), key=lambda item: (item[1].missing, item[0]))
+        rows += [
+            TagRow(tag, few.examples, None, None, f"{few.missing} more example{'' if few.missing == 1 else 's'}")
+            for tag, few in too_few
+        ]
+        return rows
 
 
 @router.get("", response_class=HTMLResponse)
@@ -98,8 +132,24 @@ def save_category(
     model: Annotated[str, Form()] = "",
     skip: Annotated[str, Form()] = "",
     never: Annotated[str, Form()] = "",
+    automatic_tags: Annotated[AutomaticTagsAnswer, Form()] = "",
 ) -> Response:
+    """Turning a category off asks first whether to remove its automatic tags, if it has any."""
     tag = _category(request, category)
+    turning_off = mode == "off" and tagging_settings(request).category(tag).mode != "off"
+    count = tagger(request).items_with_automatic_tags(tag) if turning_off and not automatic_tags else 0
+    if count:
+        return turning_off_page(
+            request,
+            session,
+            f"Turn {category} off?",
+            count,
+            action=PAGE_PATH,
+            fields={"category": category, "mode": mode, "model": model},
+            texts={"skip": skip, "never": never},
+            cancel_path=category_path(category),
+        )
+
     skip_lines, never_lines = _terms(skip), _terms(never)
     try:
         tagging_settings(request).change_category(
@@ -112,6 +162,8 @@ def save_category(
             request, session, category, typed, field_message(problem, line_numbers), status_code=problem.status
         )
 
+    if turning_off and automatic_tags == "remove":
+        tagger(request).remove_automatic_tags(tag)
     return RedirectResponse(f"{category_path(category)}&saved=true", status_code=303)
 
 
@@ -133,6 +185,30 @@ def restore_category(request: Request, _session: AdminForm, category: Annotated[
     """Its mode stays."""
     tagging_settings(request).restore_category_defaults(_category(request, category))
     return RedirectResponse(f"{category_path(category)}&saved=true", status_code=303)
+
+
+def turning_off_page(
+    request: Request,
+    session: AdminSession,
+    heading: str,
+    count: int,
+    action: str,
+    fields: dict[str, str],
+    texts: dict[str, str],
+    cancel_path: str,
+) -> HTMLResponse:
+    """Asks whether to keep or remove the automatic tags of so many items, and sends the form again with the answer.
+    texts: fields of several lines."""
+    context = {
+        "session": session,
+        "heading": heading,
+        "count": count,
+        "action": action,
+        "fields": fields,
+        "texts": texts,
+        "cancel_path": cancel_path,
+    }
+    return templates.TemplateResponse(request, "tagging_off.html", context)
 
 
 def category_path(category: str) -> str:

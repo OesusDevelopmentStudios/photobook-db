@@ -21,7 +21,7 @@ from photobook_db.services.auto_tagging._learning_requests import (
     TagItems,
     TagResult,
 )
-from photobook_db.services.auto_tagging._service import AutoTagging, CategoryState
+from photobook_db.services.auto_tagging._service import AutoTagging, CategoryState, TooFewExamples
 from photobook_db.services.auto_tagging._settings import (
     AUTO_TAG_MODES,
     CATEGORY_NAMESPACE,
@@ -71,6 +71,7 @@ __all__ = [
     "TagResult",
     "TaggerFailed",
     "TaggerProcess",
+    "TooFewExamples",
     "check_hardware",
     "tagger_command",
     "this_machine",

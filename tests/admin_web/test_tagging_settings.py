@@ -196,3 +196,54 @@ def test_restore_defaults_resets_the_section_but_the_switch_and_the_categories(e
     scraps = settings.category(SCRAPS)
     assert (scraps.mode, scraps.model, scraps.skip, scraps.never) == ("tagging", "photos", ["general:sketch"], [])
     assert not settings.is_on()
+
+
+# Turning auto tagging off
+
+
+def test_turning_off_asks_first_if_there_are_automatic_tags(edition: Edition) -> None:
+    edition.tagger.automatic[None] = 1
+
+    answer = post(edition.browser, "/admin/settings/tagging/switch", on="false")
+
+    assert answer.status_code == 200
+    assert "Turn auto tagging off?" in answer.text
+    assert "1 photo or video has automatic tags." in answer.text
+    assert '<form method="post" action="/admin/settings/tagging/switch">' in answer.text
+    assert '<input type="hidden" name="on" value="false">' in answer.text
+    assert 'href="/admin/settings?section=tagging">Cancel</a>' in answer.text
+    assert edition.settings.is_on()
+    assert edition.tagger.removed == []
+
+
+@pytest.mark.parametrize(("answer", "removed"), [("keep", []), ("remove", [None])])
+def test_the_answer_turns_it_off_and_keeps_or_removes_every_automatic_tag(
+    edition: Edition, answer: str, removed: list[None]
+) -> None:
+    edition.tagger.automatic[None] = 1
+
+    response = post(edition.browser, "/admin/settings/tagging/switch", on="false", automatic_tags=answer)
+
+    assert response.headers["location"] == "/admin/settings?section=tagging&saved=true"
+    assert not edition.settings.is_on()
+    assert edition.tagger.removed == removed
+
+
+def test_no_question_without_automatic_tags_or_when_it_is_off_already(edition: Edition) -> None:
+    assert post(edition.browser, "/admin/settings/tagging/switch", on="false").status_code == 303
+
+    edition.tagger.automatic[None] = 1
+    assert post(edition.browser, "/admin/settings/tagging/switch", on="false").status_code == 303
+    answer = post(edition.browser, "/admin/settings/tagging/switch", on="false", automatic_tags="remove")
+    assert answer.status_code == 303
+    assert edition.tagger.removed == []
+
+
+def test_turning_on_removes_nothing(edition: Edition) -> None:
+    edition.settings.turn(False)
+    edition.tagger.automatic[None] = 1
+
+    post(edition.browser, "/admin/settings/tagging/switch", on="true", automatic_tags="remove")
+
+    assert edition.settings.is_on()
+    assert edition.tagger.removed == []

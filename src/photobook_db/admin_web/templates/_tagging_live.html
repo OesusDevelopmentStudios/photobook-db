@@ -40,3 +40,26 @@
     {%- endif -%}
 </span>
 {% endmacro %}
+
+{# What the tagger learned of each tag, and the tags that lack only a few examples #}
+{% macro tag_list(block) %}
+<div id="live-tags" data-live>
+    {%- if block.settings.mode != "off" and block.tag_rows %}
+    <table class="tag-list">
+        <tr>
+            <th>Tag</th><th class="number">Examples</th><th class="number">Right</th>
+            <th class="number">{{ "Would add" if block.settings.mode == "learning" else "Added" }}</th><th></th>
+        </tr>
+        {% for row in block.tag_rows %}
+        <tr>
+            <td><code>{{ row.tag }}</code></td>
+            <td class="number">{{ count(row.examples) }}</td>
+            <td class="number">{{ "–" if row.accuracy is none else (row.accuracy * 100) | round | int ~ "%" }}</td>
+            <td class="number">{{ "–" if row.additions is none else count(row.additions) }}</td>
+            <td>{{ row.state }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {%- endif -%}
+</div>
+{% endmacro %}

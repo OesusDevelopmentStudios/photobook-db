@@ -52,9 +52,17 @@ class FakeTagger:
     """Stands in for the tagger's thread: what it did in each category."""
 
     states: dict[TagName, CategoryState] = field(default_factory=dict)
+    automatic: dict[TagName | None, int] = field(default_factory=dict)  # items with automatic tags; None: of all
+    removed: list[TagName | None] = field(default_factory=list)  # each removal of automatic tags, None: of all
 
     def state(self, category: TagName) -> CategoryState:
         return self.states.get(category, CategoryState())
+
+    def items_with_automatic_tags(self, category: TagName | None = None) -> int:
+        return self.automatic.get(category, 0)
+
+    def remove_automatic_tags(self, category: TagName | None = None) -> None:
+        self.removed.append(category)
 
 
 @dataclass

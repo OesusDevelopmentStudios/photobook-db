@@ -1,9 +1,10 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {# Only the parts of the tagging pages that the tagger changes, for tagging.js #}
-{% from "_tagging_live.html" import computer, category_progress, model_now %}
+{% from "_tagging_live.html" import computer, category_progress, model_now, tag_list %}
 {{ computer(hardware, model_kinds) }}
 {% if block is not none %}
 {{ category_progress(block, is_on) }}
 {{ model_now(block, model_kinds, model_names) }}
+{{ tag_list(block) }}
 {% endif %}

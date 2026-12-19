@@ -418,3 +418,24 @@ def test_the_tagger_reports_the_namespaces_it_changed_also_of_tags_brought_along
     assert library.media.apply_automatic_tags([change], library.access.restrictions_of_everyone(), rules) == (
         AutomaticChanges()  # nothing changed
     )
+
+
+def test_counting_the_items_with_automatic_tags_counts_what_removing_takes(library: Library) -> None:
+    drawing = library.add_media("red", ("category:artwork", "general:house", "general:barn")).id
+    other = library.add_media("blue", ("category:photo", "general:house")).id
+    deleted = library.add_media("green", ("category:artwork", "general:house")).id
+    kept = library.add_media("white", ("category:artwork", "general:house")).id
+    library.add_media("black", ("category:artwork", "general:house"))
+    library.give(drawing, "auto", "general:house", "general:barn")
+    for item in (other, deleted):
+        library.give(item, "auto", "general:house")
+    library.give(kept, "kept", "general:house")
+    delete(library, deleted)
+    artwork = TagName("category", "artwork")
+
+    assert library.media.count_items_with_automatic_tags() == 3
+    assert library.media.count_items_with_automatic_tags(artwork) == 2
+    assert library.media.count_items_with_automatic_tags(artwork) == len(
+        library.media.remove_automatic_tags(artwork).media_ids
+    )
+    assert library.media.count_items_with_automatic_tags(artwork) == 0
