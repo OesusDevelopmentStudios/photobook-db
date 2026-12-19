@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
-{# The parts of the Auto Tagging page that the tagger changes. Each is marked data-live with an id of its own:
-   auto-tagging-progress.js puts the server's newer copy in its place. #}
+{# The parts of the tagging pages that the tagger changes. Each is marked data-live with an id of its own: tagging.js
+   puts the server's newer copy in its place. #}
 
 {% macro count(number) %}{{ "{:,}".format(number) }}{% endmacro %}
 
@@ -20,7 +20,7 @@
 
 {% macro category_progress(block, is_on) %}
 {% set state = block.state %}
-<p id="progress-{{ block.settings.category.name }}" class="hint" data-live>
+<p id="live-progress" class="hint" data-live>
     {%- if block.settings.mode == "off" %}
     {%- elif not is_on %}Auto tagging is off
     {%- elif state.pictures == 0 %}Waiting
@@ -34,7 +34,7 @@
 
 {# The model a category under Automatic uses now #}
 {% macro model_now(block, model_kinds, model_names) %}
-<span id="model-now-{{ block.settings.category.name }}" class="hint" data-live>
+<span id="live-model-now" class="hint" data-live>
     {%- if block.settings.model is none and block.state.model is not none -%}
     now: {{ model_kinds[block.state.model] }} ({{ model_names[block.state.model] }})
     {%- endif -%}

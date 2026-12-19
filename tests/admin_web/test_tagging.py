@@ -1,0 +1,319 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""The Tagging page: only in the auto-tagging edition; one category at a time, its form, its Restore Defaults, and the
+parts the tagger changes, which the page's script fetches again."""
+
+import re
+
+from fastapi.testclient import TestClient
+
+from photobook_db.admin_web.tagging import MODE_NAMES, MODEL_KINDS, MODEL_NAMES
+from photobook_db.services.auto_tagging import (
+    AUTO_TAG_MODES,
+    PICTURE_MODELS,
+    CategoryState,
+    HardwareCheck,
+    Suitability,
+    TagResult,
+)
+from photobook_db.services.tags import TagName
+
+from .conftest import MACHINE, SCRAPS, SKETCHBOOK, Edition, live_parts, post
+from .test_menu import tabs_in
+
+
+def page_of(edition: Edition, category: TagName | None = None) -> str:
+    response = edition.browser.get("/admin/tagging", params={} if category is None else {"category": category.name})
+    assert response.status_code == 200
+    return response.text
+
+
+def category_form(page: str) -> str:
+    match = re.search(r'<form method="post" action="/admin/tagging" id="category">.*?</form>', page, re.DOTALL)
+    assert match is not None, "no category form"
+    return match[0]
+
+
+def progress_of(page: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", live_parts(page)["live-progress"])).strip()
+
+
+def save(edition: Edition, category: TagName, **fields: str) -> object:
+    return post(edition.browser, "/admin/tagging", category=category.name, **fields)
+
+
+def ready(examples: int) -> TagResult:
+    return TagResult(examples, 0.93, 0.8, ready=True)
+
+
+# The edition
+
+
+def test_the_standard_edition_has_no_tagging(admin_browser: TestClient) -> None:
+    assert "Tagging" not in tabs_in(admin_browser.get("/admin").text)
+    pages = ["/admin/tagging", "/admin/tagging/progress", "/admin/tagging/restore?category=scraps"]
+    assert {path: admin_browser.get(path).status_code for path in pages} == dict.fromkeys(pages, 404)
+
+    forms = {"": {"category": "scraps", "mode": "off"}, "/restore": {"category": "scraps"}}
+    answers = {path: post(admin_browser, f"/admin/tagging{path}", **fields) for path, fields in forms.items()}
+    assert {path: answer.status_code for path, answer in answers.items()} == dict.fromkeys(forms, 404)
+
+
+def test_the_menu_has_tagging_after_namespaces(edition: Edition) -> None:
+    page = page_of(edition)
+
+    assert tabs_in(page) == ["Overview", "User Management", "Namespaces", "Tagging", "Recovery"]
+    assert '<a href="/admin/tagging" aria-current="page">Tagging</a>' in page
+
+
+def test_the_modes_are_off_preview_and_on(edition: Edition) -> None:
+    form = category_form(page_of(edition, SCRAPS))
+
+    assert list(MODE_NAMES) == list(AUTO_TAG_MODES)
+    assert re.findall(r'name="mode" value="(\w+)"[^>]*>\s*(\w+)</label>', form) == [
+        ("off", "Off"), ("learning", "Preview"), ("tagging", "On")
+    ]
+
+
+def test_every_picture_model_has_a_name(edition: Edition) -> None:
+    form = category_form(page_of(edition, SCRAPS))
+
+    assert list(MODEL_KINDS) == list(MODEL_NAMES) == list(PICTURE_MODELS)
+    assert '<option value="" selected>Automatic</option>' in form
+    assert "Drawings: WD ViT Tagger v3" in form and "Photos: DINOv2 small" in form
+
+
+def test_not_possible_shows_the_reason_and_nothing_else(edition: Edition) -> None:
+    edition.hardware = HardwareCheck(Suitability.NOT_POSSIBLE, MACHINE, {}, ["2 GB of memory at least", "no models"])
+
+    page = page_of(edition)
+
+    assert "Not possible on this computer: 2 GB of memory at least; no models." in page
+    assert "<form" not in page.split("<main>")[1]
+    assert "<script" not in page
+
+
+# Choosing the category
+
+
+def test_the_list_offers_every_category_in_their_order_and_shows_the_first(edition: Edition) -> None:
+    page = page_of(edition)
+
+    names = [settings.category.name for settings in edition.settings.categories()]
+    assert names[-2:] == [SCRAPS.name, SKETCHBOOK.name]  # after those the server starts with
+    picker = re.search(r'<form method="get" action="/admin/tagging" class="category-picker.*?</form>', page, re.DOTALL)
+    assert picker is not None
+    assert re.findall(r"<option(?: selected)?>([^<]+)</option>", picker[0]) == names
+    assert f"<option selected>{names[0]}</option>" in picker[0]
+    assert f'<input type="hidden" name="category" value="{names[0]}">' in category_form(page)
+
+
+def test_a_chosen_category_is_shown_alone(edition: Edition) -> None:
+    edition.settings.change_category(SKETCHBOOK, "learning", None, ["general:wip"], [])
+
+    page = page_of(edition, SKETCHBOOK)
+
+    assert f"<option selected>{SKETCHBOOK.name}</option>" in page
+    form = category_form(page)
+    assert f'<input type="hidden" name="category" value="{SKETCHBOOK.name}">' in form
+    assert 'value="learning" checked' in form
+    assert re.search(r'<textarea name="skip"[^>]*>general:wip</textarea>', form)
+    assert page.count('id="category"') == 1
+
+
+def test_a_category_that_is_gone_is_not_found(edition: Edition) -> None:
+    response = edition.browser.get("/admin/tagging", params={"category": "no-such-category"})
+
+    assert response.status_code == 404
+    assert "There is no category category:no-such-category." in response.text
+
+
+def test_a_server_without_categories_links_to_the_namespace(edition: Edition) -> None:
+    state = edition.browser.app.state
+    for settings in edition.settings.categories():
+        state.tag_admin.delete_tag(settings.category, None)
+
+    page = page_of(edition)
+
+    assert 'No values in <a href="/admin/namespaces/category/tags">category</a>.' in page
+    assert "<script" not in page
+
+
+# Saving a category
+
+
+def test_a_category_is_saved_with_one_term_per_line(edition: Edition) -> None:
+    fields = {"mode": "learning", "model": "photos", "skip": "general:sketch\r\n\r\ngeneral:wip  \r\n",
+              "never": "rating:*\ncharacter:*"}
+
+    answer = save(edition, SCRAPS, **fields)
+
+    assert answer.headers["location"] == f"/admin/tagging?category={SCRAPS.name}&saved=true"
+    scraps = edition.settings.category(SCRAPS)
+    assert (scraps.mode, scraps.model) == ("learning", "photos")
+    assert (scraps.skip, scraps.never) == (["general:sketch", "general:wip"], ["character:*", "rating:*"])
+    assert edition.settings.category(SKETCHBOOK).mode == "off"
+    form = category_form(edition.browser.get(answer.headers["location"]).text)
+    assert "Saved." in form
+    assert re.search(r'<textarea name="skip"[^>]*>general:sketch\ngeneral:wip</textarea>', form)
+    assert '<option value="photos" selected>' in form
+
+
+def test_automatic_is_sent_as_an_empty_model(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "learning", "photos", [], [])
+
+    save(edition, SCRAPS, mode="learning", model="")
+
+    assert edition.settings.category(SCRAPS).model is None
+
+
+def test_a_wrong_term_names_its_line_changes_nothing_and_keeps_what_was_typed(edition: Edition) -> None:
+    answer = save(edition, SCRAPS, mode="tagging", skip="general:sketch\n\nno such tag\n", never="")
+
+    assert answer.status_code == 422
+    form = category_form(answer.text)
+    assert "Skip items with, line 3: One tag, e.g. rating:private" in form
+    assert re.search(r'<textarea name="skip"[^>]*>general:sketch\n\nno such tag\n</textarea>', form)
+    assert 'value="tagging" checked' in form
+    assert f"<option selected>{SCRAPS.name}</option>" in answer.text
+    assert edition.settings.category(SCRAPS).mode == "off"
+
+
+def test_saving_a_category_that_is_gone_is_not_found(edition: Edition) -> None:
+    answer = post(edition.browser, "/admin/tagging", category="no-such-category", mode="learning")
+
+    assert answer.status_code == 404
+
+
+def test_a_mode_other_than_off_is_refused_where_it_is_not_possible(edition: Edition) -> None:
+    edition.hardware = HardwareCheck(Suitability.NOT_POSSIBLE, MACHINE, {}, ["no models"])
+
+    answer = save(edition, SCRAPS, mode="learning")
+
+    assert answer.status_code == 409
+    assert edition.settings.category(SCRAPS).mode == "off"
+
+
+# A category's Restore Defaults
+
+
+def test_restoring_a_categorys_defaults_asks_first(edition: Edition) -> None:
+    link = f'href="/admin/tagging/restore?category={SCRAPS.name}">Restore Defaults…</a>'
+    assert link in category_form(page_of(edition, SCRAPS))
+
+    page = edition.browser.get("/admin/tagging/restore", params={"category": SCRAPS.name}).text
+
+    assert f"Restore the defaults of {SCRAPS.name}?" in page
+    assert "<code>rating:*</code>" in page
+    assert f'<input type="hidden" name="category" value="{SCRAPS.name}">' in page
+    assert f'href="/admin/tagging?category={SCRAPS.name}">Cancel</a>' in page
+
+
+def test_restoring_a_categorys_defaults_keeps_its_mode_and_the_others(edition: Edition) -> None:
+    settings = edition.settings
+    settings.change_category(SCRAPS, "tagging", "photos", ["general:sketch"], [])
+    settings.change_category(SKETCHBOOK, "learning", "drawings", [], ["general:*"])
+
+    answer = post(edition.browser, "/admin/tagging/restore", category=SCRAPS.name)
+
+    assert answer.headers["location"] == f"/admin/tagging?category={SCRAPS.name}&saved=true"
+    scraps = settings.category(SCRAPS)
+    assert (scraps.mode, scraps.model, scraps.skip, scraps.never) == ("tagging", None, [], ["rating:*"])
+    sketchbook = settings.category(SKETCHBOOK)
+    assert (sketchbook.model, sketchbook.never) == ("drawings", ["general:*"])
+
+
+def test_restoring_the_defaults_of_a_category_that_is_gone_is_not_found(edition: Edition) -> None:
+    assert edition.browser.get("/admin/tagging/restore", params={"category": "gone"}).status_code == 404
+    assert post(edition.browser, "/admin/tagging/restore", category="gone").status_code == 404
+
+
+# What the tagger did
+
+
+def test_progress_follows_the_mode_the_switch_and_the_tagger(edition: Edition) -> None:
+    settings = edition.settings
+    assert progress_of(page_of(edition, SCRAPS)) == ""  # off
+
+    settings.change_category(SCRAPS, "learning", None, [], [])
+    assert progress_of(page_of(edition, SCRAPS)) == "Waiting"
+
+    edition.tagger.states[SCRAPS] = CategoryState(pictures=20_647, unread=8_247)
+    assert progress_of(page_of(edition, SCRAPS)) == "Read 12,400 of 20,647"
+
+    tags = {"general:house": ready(127), "general:tree": TagResult(80, 0.71, 0.5, ready=False), "a": ready(60)}
+    edition.tagger.states[SCRAPS] = CategoryState(
+        learned_at=1.0, pictures=20_647, tags=tags, additions={"general:house": 840, "a": 400}
+    )
+    assert progress_of(page_of(edition, SCRAPS)) == "Read 20,647 of 20,647 · 2 of 3 tags ready · would add 1,240"
+
+    settings.change_category(SCRAPS, "tagging", None, [], [])
+    assert progress_of(page_of(edition, SCRAPS)).endswith("· added 1,240")
+
+    settings.turn(False)
+    assert progress_of(page_of(edition, SCRAPS)) == "Auto tagging is off"
+
+
+def test_progress_is_the_chosen_categorys(edition: Edition) -> None:
+    edition.settings.change_category(SKETCHBOOK, "learning", None, [], [])
+    edition.tagger.states[SKETCHBOOK] = CategoryState(pictures=100, unread=40)
+
+    assert progress_of(page_of(edition, SKETCHBOOK)) == "Read 60 of 100"
+    assert progress_of(page_of(edition, SCRAPS)) == ""
+
+
+def test_the_model_now_is_shown_under_automatic_only(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "learning", None, [], [])
+    edition.tagger.states[SCRAPS] = CategoryState(model="drawings")
+    assert ">now: Drawings (WD ViT Tagger v3)</span>" in live_parts(page_of(edition, SCRAPS))["live-model-now"]
+
+    edition.settings.change_category(SCRAPS, "learning", "photos", [], [])
+    assert "now:" not in live_parts(page_of(edition, SCRAPS))["live-model-now"]
+
+
+def test_the_progress_address_serves_the_pages_live_parts_alone(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "learning", None, [], [])
+    edition.tagger.states[SCRAPS] = CategoryState(model="photos", pictures=100, unread=40)
+    page = page_of(edition, SCRAPS)
+    address = f"/admin/tagging/progress?category={SCRAPS.name}"
+    assert f'<script src="/admin/static/tagging.js" data-progress-url="{address}" defer></script>' in page
+
+    response = edition.browser.get(address)
+
+    assert response.status_code == 200
+    assert "<form" not in response.text
+    assert set(live_parts(page)) == {"live-progress", "live-model-now"}
+    fresh = live_parts(response.text)
+    assert {part_id: fresh[part_id] for part_id in live_parts(page)} == live_parts(page)
+    assert set(fresh) == {"live-computer", "live-progress", "live-model-now"}  # the computer: for not possible
+    edition.tagger.states[SCRAPS] = CategoryState(model="photos", pictures=100, unread=10)
+    assert "Read 90 of 100" in live_parts(edition.browser.get(address).text)["live-progress"]
+
+
+def test_without_a_category_the_progress_address_serves_the_computer_alone(edition: Edition) -> None:
+    assert set(live_parts(edition.browser.get("/admin/tagging/progress").text)) == {"live-computer"}
+    assert edition.browser.get("/admin/tagging/progress", params={"category": "gone"}).status_code == 404
+
+
+def test_the_progress_address_needs_a_login(edition: Edition) -> None:
+    edition.browser.cookies.clear()
+
+    response = edition.browser.get("/admin/tagging/progress", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/admin/login")
+
+
+def test_the_script_is_served(edition: Edition) -> None:
+    script = edition.browser.get("/admin/static/tagging.js")
+
+    assert script.status_code == 200
+    assert "data-live" in script.text and "category-picker" in script.text
+
+
+def test_the_computer_shows_each_models_time_per_picture(edition: Edition) -> None:
+    computer = live_parts(edition.browser.get("/admin/tagging/progress").text)["live-computer"]
+
+    assert "Drawings 1.3 s per picture · Photos 0.11 s per picture" in computer
+    assert "Not recommended" not in computer

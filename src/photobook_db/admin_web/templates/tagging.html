@@ -1,0 +1,70 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_tagging_live.html" import category_progress, model_now %}
+{% block title %}Tagging{% endblock %}
+{% block heading %}Tagging{% endblock %}
+{% block head %}
+{%- if block is not none and not not_possible %}
+<script src="/admin/static/tagging.js" data-progress-url="/admin/tagging/progress?{{ {'category': block.settings.category.name} | urlencode }}" defer></script>
+{%- endif %}
+{%- endblock %}
+
+{% block content %}
+{% if not_possible %}
+<p class="error" role="alert">Not possible on this computer: {{ hardware.shortfalls | join("; ") }}.</p>
+{% elif block is none %}
+<p>No values in <a href="{{ categories_path }}">category</a>.</p>
+{% else %}
+{% set category = block.settings.category %}
+{# The script shows the chosen category at once; without it, Show does. #}
+<form method="get" action="/admin/tagging" class="category-picker field-with-button">
+    <label>Category
+        <select name="category">
+            {% for name in category_names %}
+            <option{% if name == category.name %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <button type="submit" class="secondary">Show</button>
+</form>
+
+<form method="post" action="/admin/tagging" id="category">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="category" value="{{ category.name }}">
+    {% if error %}
+    <p class="error" role="alert">{{ error }}</p>
+    {% elif saved %}
+    <p class="success" role="status">Saved.</p>
+    {% endif %}
+    {{ category_progress(block, is_on) }}
+    <fieldset class="choices">
+        <legend>Mode</legend>
+        {% for mode, name in mode_names.items() %}
+        <label><input type="radio" name="mode" value="{{ mode }}"{% if mode == block.form.mode %} checked{% endif %}>
+            {{ name }}</label>
+        {% endfor %}
+    </fieldset>
+    <label>Picture model
+        <span class="field-with-note">
+            <select name="model">
+                <option value=""{% if block.form.model == "" %} selected{% endif %}>Automatic</option>
+                {% for model, kind in model_kinds.items() %}
+                <option value="{{ model }}"{% if block.form.model == model %} selected{% endif %}>
+                    {{ kind }}: {{ model_names[model] }}</option>
+                {% endfor %}
+            </select>
+            {{ model_now(block, model_kinds, model_names) }}
+        </span>
+    </label>
+    <label>Skip items with
+        <textarea name="skip" rows="2" spellcheck="false">{{ block.form.skip }}</textarea>
+    </label>
+    <label>Never add
+        <textarea name="never" rows="2" spellcheck="false">{{ block.form.never }}</textarea>
+    </label>
+    <button type="submit">Save</button>
+    <a class="button secondary" href="/admin/tagging/restore?{{ {'category': category.name} | urlencode }}">Restore Defaults…</a>
+</form>
+{% endif %}
+{% endblock %}

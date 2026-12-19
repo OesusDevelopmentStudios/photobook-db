@@ -428,5 +428,6 @@ def test_the_update_can_be_searched_for_while_there_is_one(
     assert ("update-server" in on_the_page) == newer
     # The search lists the results under their sections in the index's order: as in the sidebar, each section once
     sections = [key for key, _setting_id, _keywords, _label in search_index(page)]
-    assert sorted(set(sections), key=sections.index) == list(SECTIONS)
-    assert sections == sorted(sections, key=list(SECTIONS).index)
+    shown = [key for key in SECTIONS if key != "tagging"]  # the standard edition has no tagging
+    assert sorted(set(sections), key=sections.index) == shown
+    assert sections == sorted(sections, key=shown.index)

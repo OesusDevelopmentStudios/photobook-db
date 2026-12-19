@@ -138,7 +138,7 @@ fieldset.choices { border: none; margin: 1rem 0 0; padding: 0; }  /* one row of 
 fieldset.choices legend { padding: 0; }
 .choices label { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0.3rem 1.5rem 0 0; }
 .field-with-note { display: flex; align-items: center; gap: 1rem; }
-form.auto-tag-category { border-top: 1px solid var(--border); margin-top: 2rem; }
+.category-picker label { margin-top: 0; }  /* on one line with Show, which the script removes */
 
 button, a.button {
     display: inline-block; margin-top: 1.5rem; padding: 0.45rem 1.1rem; font: inherit; cursor: pointer;

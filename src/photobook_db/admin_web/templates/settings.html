@@ -2,9 +2,14 @@
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
 {% from "_folders.html" import host_folder %}
+{% from "_tagging_live.html" import computer %}
 {% block title %}Settings{% endblock %}
 {% block heading %}Settings{% endblock %}
-{% block head %}<script src="/admin/static/settings-search.js" defer></script>{% endblock %}
+{% block head %}<script src="/admin/static/settings-search.js" defer></script>
+{%- if section == "tagging" and not not_possible %}
+<script src="/admin/static/tagging.js" data-progress-url="/admin/tagging/progress" defer></script>
+{%- endif %}
+{%- endblock %}
 {# Every setting: its section, the id it has there, its label and words to find it by, in the sidebar's order (the
    search shows each section once). Each setting on the page is a .setting with that id; a test checks both match. #}
 {% set searchable = [
@@ -14,6 +19,17 @@
     ("library", "path-template", "Path template", "folders layout structure placeholders year month relayout move"),
     ("library", "library-folder", "Library folder", "location directory path storage photobook_library_dir"),
     ("library", "rating-values", "Rating values", "ratings public private namespace tags"),
+] %}
+{% if "tagging" in sections %}
+{% set searchable = searchable + [
+    ("tagging", "tagging-switch", "Auto tagging", "on off automatic tags tagger switch"),
+    ("tagging", "tagging-computer", "This computer", "hardware speed seconds picture suitable recommended check"),
+    ("tagging", "tagging-cores", "CPU cores", "processor threads tagger speed load"),
+    ("tagging", "tagging-numbers", "Human examples and Right at least",
+     "model drawings photos accuracy minimum restore defaults"),
+] %}
+{% endif %}
+{% set searchable = searchable + [
     ("updates", "update-check", "Check for new versions", "update upgrade release github new version notice"),
     ("updates", "last-update-check", "Last check", "update latest release version newer when github check now"),
 ] %}
@@ -141,6 +157,54 @@
         </div>
         <p class="hint setting" id="rating-values">Rating values are added, renamed and removed on the
             <a href="/admin/namespaces/rating/tags">rating</a> namespace's page.</p>
+
+        {% elif section == "tagging" %}
+        {% if not_possible %}
+        <p class="error setting" id="tagging-switch" role="alert">Not possible on this computer:
+            {{ hardware.shortfalls | join("; ") }}.</p>
+        {% else %}
+        <form method="post" action="/admin/settings/tagging/switch">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <fieldset class="choices setting" id="tagging-switch">
+                <legend>Auto tagging</legend>
+                <label><input type="radio" name="on" value="true"{% if is_on %} checked{% endif %}> On</label>
+                <label><input type="radio" name="on" value="false"{% if not is_on %} checked{% endif %}> Off</label>
+            </fieldset>
+            <button type="submit">Save</button>
+        </form>
+        <form method="post" action="/admin/settings/tagging/numbers">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <dl class="setting" id="tagging-computer">
+                <dt>This computer</dt>
+                <dd>{{ computer(hardware, model_kinds) }}</dd>
+            </dl>
+            <div class="setting" id="tagging-cores">
+                <label>CPU cores
+                    <select name="cores">
+                        {% for cores in range(1, max_cores + 1) %}
+                        <option{% if cores == tagging_form.cores %} selected{% endif %}>{{ cores }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+            <table class="setting" id="tagging-numbers">
+                <tr><th>Picture model</th><th>Human examples</th><th>Right at least (%)</th></tr>
+                {% for model, numbers in tagging_form.numbers.items() %}
+                <tr>
+                    <td>{{ model_kinds[model] }}: {{ model_names[model] }}</td>
+                    <td><input name="{{ model }}_min_examples" type="number" required step="1"
+                               min="{{ min_examples_limits[0] }}" max="{{ min_examples_limits[1] }}"
+                               value="{{ numbers.min_examples }}" aria-label="{{ model_kinds[model] }}: human examples"></td>
+                    <td><input name="{{ model }}_min_accuracy" type="number" required step="1"
+                               min="{{ min_accuracy_limits[0] }}" max="{{ min_accuracy_limits[1] }}"
+                               value="{{ numbers.min_accuracy }}" aria-label="{{ model_kinds[model] }}: right at least"></td>
+                </tr>
+                {% endfor %}
+            </table>
+            <button type="submit">Save</button>
+            <a class="button secondary" href="/admin/settings/tagging/restore">Restore Defaults…</a>
+        </form>
+        {% endif %}
 
         {% elif section == "updates" %}
         {% if sent is not none and sent.kind == "update" %}

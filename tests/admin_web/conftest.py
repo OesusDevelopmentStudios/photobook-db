@@ -6,6 +6,7 @@
 import importlib
 import pkgutil
 import re
+from dataclasses import dataclass, field
 
 import pytest
 from fastapi.routing import APIRoute
@@ -14,7 +15,15 @@ from httpx2 import Response
 
 from photobook_db import admin_web
 from photobook_db.services.auth import Role
-from photobook_db.services.tags import TagsService
+from photobook_db.services.auto_tagging import (
+    AutoTaggingSettings,
+    CategoryState,
+    HardwareCheck,
+    Machine,
+    Suitability,
+)
+from photobook_db.services.auto_tagging._availability import GIB
+from photobook_db.services.tags import TagName, TagsService
 
 from ..helpers import PASSWORD
 
@@ -30,6 +39,56 @@ def admin_browser(client: TestClient) -> TestClient:
 @pytest.fixture
 def tags(admin_browser: TestClient) -> TagsService:
     return admin_browser.app.state.tags
+
+
+SCRAPS = TagName("category", "scraps")  # categories of the admin's, with names no code knows
+SKETCHBOOK = TagName("category", "sketchbook")
+MACHINE = Machine("x86_64", True, 8, 16 * GIB, 100 * GIB)
+SUITABLE = HardwareCheck(Suitability.SUITABLE, MACHINE, {"drawings": 1.29, "photos": 0.114}, [])
+
+
+@dataclass
+class FakeTagger:
+    """Stands in for the tagger's thread: what it did in each category."""
+
+    states: dict[TagName, CategoryState] = field(default_factory=dict)
+
+    def state(self, category: TagName) -> CategoryState:
+        return self.states.get(category, CategoryState())
+
+
+@dataclass
+class Edition:
+    """The auto-tagging edition: the browser, the stand-in for the tagger, and this start's hardware check."""
+
+    browser: TestClient
+    tagger: FakeTagger
+    hardware: HardwareCheck | None
+
+    @property
+    def settings(self) -> AutoTaggingSettings:
+        return self.browser.app.state.auto_tagging
+
+
+@pytest.fixture
+def edition(admin_browser: TestClient) -> Edition:
+    """With two categories of the admin's, after those the server starts with."""
+    state = admin_browser.app.state
+    for category in (SCRAPS, SKETCHBOOK):
+        state.tag_admin.create_tag(str(category))
+
+    started = Edition(admin_browser, FakeTagger(), SUITABLE)
+    state.auto_tagging = AutoTaggingSettings(
+        state.database, state.settings, state.tags, state.access, lambda: started.hardware
+    )
+    state.auto_tagger = started.tagger
+    return started
+
+
+def live_parts(html: str) -> dict[str, str]:
+    """Each part marked data-live, by its id."""
+    parts = re.findall(r'(<(\w+) id="([^"]+)"[^>]* data-live[ >].*?</\2>)', html, re.DOTALL)
+    return {part_id: part for part, _tag, part_id in parts}
 
 
 def admin_routes() -> list[APIRoute]:

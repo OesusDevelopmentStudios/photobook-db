@@ -172,15 +172,22 @@ class AutoTaggingSettings:
         return CategoryRules(category, self._access.matching(settings.skip), self._access.matching(settings.never))
 
     def restore_defaults(self) -> None:
-        """The numbers of both models, the cores, and in every category the picture model and the terms. The main
-        switch and the modes stay."""
+        """The numbers of both models and the cores; the main switch stays."""
         self._settings.set(NUMBERS_SETTING, None)
         self._settings.set(CORES_SETTING, None)
-        with self._database.session() as session:
-            session.execute(update(AutoTagCategory).values(model=None))
-            for category_id in session.scalars(select(AutoTagCategory.category_tag_id)):
-                _replace_terms(session, category_id, {"skip": [], "never": DEFAULT_NEVER})
+        self._changed()
 
+    def restore_category_defaults(self, category: TagName) -> None:
+        """Its picture model and terms; its mode stays. Raises 404 not_found for a tag that is no category."""
+        self._check_category(category)
+        with self._database.session() as session:
+            category_id = _tag_id(session, category)
+            row = session.get(AutoTagCategory, category_id)
+            if row is None:  # never changed: it has the defaults
+                return
+
+            row.model = None
+            _replace_terms(session, category_id, {"skip": [], "never": DEFAULT_NEVER})
             session.commit()
 
         self._changed()

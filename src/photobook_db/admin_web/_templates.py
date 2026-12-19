@@ -14,13 +14,13 @@ from photobook_db.services.media import DELETIONS_KEPT_FOR
 
 
 def _every_page(request: Request) -> dict[str, Any]:
-    """The accent colour, a newer photobook-db for the notice in the top bar, and whether the menu has Auto Tagging."""
+    """The accent colour, a newer photobook-db for the notice in the top bar, and whether the menu has Tagging."""
     accent_color = request.app.state.server_settings.web_accent_color()
     return {
         "accent_color": accent_color,
         "accent_text_color": readable_text_on(accent_color),
         "available_update": request.app.state.updates.available_update(),
-        "has_auto_tagging": request.app.state.auto_tagger is not None,
+        "has_tagging": request.app.state.auto_tagger is not None,
     }
 
 

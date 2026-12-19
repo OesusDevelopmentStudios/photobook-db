@@ -1,0 +1,22 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% block title %}Restore Defaults of {{ category.name }}{% endblock %}
+{% block heading %}Restore the defaults of {{ category.name }}?{% endblock %}
+{% block back %}{{ back_button(back_path, "Back to " + category.name) }}{% endblock %}
+{% block content %}
+<dl>
+    <dt>Picture model</dt><dd>Automatic</dd>
+    <dt>Skip items with</dt><dd>nothing</dd>
+    <dt>Never add</dt><dd><code>{{ default_never | join(" ") }}</code></dd>
+</dl>
+<p>Its mode and the automatic tags stay.</p>
+
+<form method="post" action="/admin/tagging/restore">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="category" value="{{ category.name }}">
+    <button type="submit" class="danger">Restore Defaults</button>
+    <a class="button secondary" href="{{ back_path }}">Cancel</a>
+</form>
+{% endblock %}

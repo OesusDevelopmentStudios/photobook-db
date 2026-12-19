@@ -8,7 +8,6 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from photobook_db.admin_web import (
-    auto_tagging,
     jobs,
     login,
     namespaces,
@@ -16,6 +15,7 @@ from photobook_db.admin_web import (
     recovery,
     settings,
     setup,
+    tagging,
     tags,
     users,
     warnings,
@@ -29,7 +29,7 @@ router.include_router(settings.router)
 router.include_router(users.router)
 router.include_router(namespaces.router)
 router.include_router(tags.router)
-router.include_router(auto_tagging.router)
+router.include_router(tagging.router)
 router.include_router(recovery.router)
 router.include_router(jobs.router)
 router.include_router(warnings.router)

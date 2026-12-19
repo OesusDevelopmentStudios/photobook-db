@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 """The server's settings, a section at a time (`?section=`), each with a form of its own; Server is Server
-Management, carried out by the host helper."""
+Management, carried out by the host helper. Tagging is only in the auto-tagging edition."""
 
 import math
 from collections.abc import Callable
@@ -17,6 +17,20 @@ from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web._theme import PLASMA_ACCENT_COLORS
+from photobook_db.admin_web.tagging import (
+    MODEL_KINDS,
+    field_message,
+    is_not_possible,
+    live_context,
+    tagging_settings,
+)
+from photobook_db.services.auto_tagging import (
+    DEFAULT_NUMBERS,
+    MIN_ACCURACY_LIMITS,
+    MIN_EXAMPLES_LIMITS,
+    PICTURE_MODELS,
+    ModelNumbers,
+)
 from photobook_db.services.importer import IMAGE_UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
 from photobook_db.services.server_management import ManagementState, RequestKind, ServerManagement
 from photobook_db.services.server_settings import ServerSettings, ServerSettingsInfo, SettingsChanges
@@ -26,7 +40,14 @@ router = APIRouter(prefix="/settings")
 
 MIB = 1024 * 1024
 # The sidebar's order
-SECTIONS = {"general": "General", "uploads": "Uploads", "library": "Library", "updates": "Updates", "server": "Server"}
+SECTIONS = {
+    "general": "General",
+    "uploads": "Uploads",
+    "library": "Library",
+    "tagging": "Tagging",
+    "updates": "Updates",
+    "server": "Server",
+}
 
 
 @dataclass(frozen=True)
@@ -49,6 +70,14 @@ class ServerForm:
 
 
 @dataclass(frozen=True)
+class TaggingForm:
+    """The tagger's cores and each picture model's numbers: what is stored, or what was entered and refused."""
+
+    cores: int
+    numbers: dict[str, ModelNumbers]
+
+
+@dataclass(frozen=True)
 class SentRequest:
     kind: RequestKind
     value: str
@@ -64,7 +93,7 @@ def settings_page(
     saved: bool = False,
     relayout_job: int | None = None,
 ) -> HTMLResponse:
-    if section not in SECTIONS:
+    if section not in _sections(request):
         raise PageError(404, "There are no such settings.")
 
     return _page(request, session, section, saved=saved, relayout_job=relayout_job)
@@ -159,6 +188,62 @@ def update_server(
     return _page(request, session, "updates", sent=sent)
 
 
+@router.post("/tagging/switch", response_class=HTMLResponse)
+def turn_tagging(request: Request, session: AdminForm, on: Annotated[bool, Form()]) -> Response:
+    """Off keeps the automatic tags."""
+    try:
+        tagging_settings(request).turn(on)
+    except Problem as problem:
+        return _refused(request, session, "tagging", problem)
+
+    return RedirectResponse("/admin/settings?section=tagging&saved=true", status_code=303)
+
+
+@router.post("/tagging/numbers", response_class=HTMLResponse)
+def save_tagging_numbers(
+    request: Request,
+    session: AdminForm,
+    cores: Annotated[int, Form()],
+    drawings_min_examples: Annotated[int, Form()],
+    drawings_min_accuracy: Annotated[int, Form()],
+    photos_min_examples: Annotated[int, Form()],
+    photos_min_accuracy: Annotated[int, Form()],
+) -> Response:
+    numbers = {
+        "drawings": ModelNumbers(drawings_min_examples, drawings_min_accuracy),
+        "photos": ModelNumbers(photos_min_examples, photos_min_accuracy),
+    }
+    try:
+        tagging_settings(request).change_numbers_and_cores(numbers, cores)
+    except Problem as problem:
+        return _page(
+            request, session, "tagging", error=field_message(problem), tagging_form=TaggingForm(cores, numbers),
+            status_code=problem.status,
+        )
+
+    return RedirectResponse("/admin/settings?section=tagging&saved=true", status_code=303)
+
+
+@router.get("/tagging/restore", response_class=HTMLResponse)
+def restore_tagging_defaults_page(request: Request, session: AdminPage) -> HTMLResponse:
+    """Asks first."""
+    tagging_settings(request)
+    context = {
+        "session": session,
+        "default_numbers": DEFAULT_NUMBERS,
+        "model_kinds": MODEL_KINDS,
+        "back_path": "/admin/settings?section=tagging",
+    }
+    return templates.TemplateResponse(request, "tagging_settings_restore.html", context)
+
+
+@router.post("/tagging/restore")
+def restore_tagging_defaults(request: Request, _session: AdminForm) -> RedirectResponse:
+    """The cores and the numbers; the main switch and the categories' settings stay."""
+    tagging_settings(request).restore_defaults()
+    return RedirectResponse("/admin/settings?section=tagging&saved=true", status_code=303)
+
+
 @router.post("/server/port", response_class=HTMLResponse)
 def change_port(
     request: Request, session: AdminForm, port: Annotated[int, Form()], password: Annotated[str, Form()]
@@ -233,6 +318,26 @@ def _rough_duration(duration: timedelta) -> str:
     return text if rest == 0 else f"{text} {rest} minutes"
 
 
+def _sections(request: Request) -> dict[str, str]:
+    """Tagging only in the auto-tagging edition."""
+    if request.app.state.auto_tagger is not None:
+        return SECTIONS
+
+    return {key: name for key, name in SECTIONS.items() if key != "tagging"}
+
+
+def _tagging_context(request: Request, form: TaggingForm | None) -> dict[str, object]:
+    settings = tagging_settings(request)
+    stored = TaggingForm(settings.cores(), {model: settings.numbers(model) for model in PICTURE_MODELS})
+    return live_context(request) | {
+        "not_possible": is_not_possible(settings.hardware()),
+        "max_cores": settings.max_cores(),
+        "tagging_form": form or stored,
+        "min_examples_limits": MIN_EXAMPLES_LIMITS,
+        "min_accuracy_limits": MIN_ACCURACY_LIMITS,
+    }
+
+
 def _server_management(request: Request) -> ServerManagement:
     return request.app.state.server_management
 
@@ -281,6 +386,7 @@ def _page(
     relayout_job: int | None = None,
     server_form: ServerForm | None = None,
     sent: SentRequest | None = None,
+    tagging_form: TaggingForm | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
     """Without a form given, those show what is stored."""
@@ -288,7 +394,7 @@ def _page(
     server_management = _server_management(request).current()
     context = {
         "session": session,
-        "sections": SECTIONS,
+        "sections": _sections(request),
         "section": section,
         "form": form or _stored_form(settings),
         "error": error,
@@ -307,4 +413,6 @@ def _page(
         "server_form": server_form or _stored_server_form(server_management),
         "sent": sent,
     }
+    if section == "tagging":
+        context |= _tagging_context(request, tagging_form)
     return templates.TemplateResponse(request, "settings.html", context, status_code=status_code)

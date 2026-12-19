@@ -143,7 +143,7 @@ def test_a_tag_that_is_no_category_is_not_found(library: Library, tag: TagName) 
     assert raised_problem(lambda: library.auto_tagging.change_category(tag, "off", None, [], [])).status == 404
 
 
-def test_restoring_the_defaults_keeps_the_switch_and_the_modes(library: Library) -> None:
+def test_restoring_the_defaults_resets_the_numbers_but_not_the_switch_or_the_categories(library: Library) -> None:
     settings = library.auto_tagging
     settings.turn(False)
     settings.change_numbers("photos", 150, 95)
@@ -153,9 +153,32 @@ def test_restoring_the_defaults_keeps_the_switch_and_the_modes(library: Library)
 
     assert not settings.is_on()
     assert settings.numbers("photos") == ModelNumbers(100, 90)
+    assert category(library, "scraps") == CategorySettings(SCRAPS, "tagging", "drawings", ["general:sketch"], [])
+
+
+def test_restoring_a_categorys_defaults_keeps_its_mode_and_the_others(library: Library) -> None:
+    settings = library.auto_tagging
+    library.tag_admin.create_tag("category:notes")
+    notes = TagName("category", "notes")
+    settings.change_category(SCRAPS, "tagging", "drawings", ["general:sketch"], [])
+    settings.change_category(notes, "learning", "photos", [], ["general:*"])
+
+    settings.restore_category_defaults(SCRAPS)
+
     assert category(library, "scraps") == CategorySettings(SCRAPS, "tagging", None, [], ["rating:*"])
-    artwork = TagName("category", "artwork")
-    assert category(library, "artwork") == CategorySettings(artwork, "off", None, [], ["rating:*"])
+    assert category(library, "notes") == CategorySettings(notes, "learning", "photos", [], ["general:*"])
+
+
+def test_restoring_the_defaults_of_a_category_never_changed_changes_nothing(library: Library) -> None:
+    library.auto_tagging.restore_category_defaults(SCRAPS)
+
+    assert category(library, "scraps") == CategorySettings(SCRAPS, "off", None, [], ["rating:*"])
+
+
+def test_restoring_the_defaults_of_a_tag_that_is_no_category_is_not_found(library: Library) -> None:
+    problem = raised_problem(lambda: library.auto_tagging.restore_category_defaults(TagName("general", "scraps")))
+
+    assert problem.code == "not_found"
 
 
 # Renames
