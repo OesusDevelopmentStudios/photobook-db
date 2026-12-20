@@ -37,8 +37,22 @@ GOOD = Machine("x86_64", has_instructions=True, cores=4, memory=4 * GIB, free_di
 FAST = {"drawings": 5.0, "photos": 0.1}
 
 
+# Only against a hang: the tagger process runs at the lowest priority, so on a computer busy with other tests it gets
+# its turn late (on a CI machine with 4 cores it once missed 30 seconds)
+STARTUP_CHECK_WAIT = 300  # seconds
+
+
 def fake_tagger(fingerprints_file: Path) -> TaggerProcess:
     return TaggerProcess([sys.executable, str(FAKE_TAGGER), str(fingerprints_file)])
+
+
+def wait_for(check: StartupCheck) -> HardwareCheck:
+    deadline = time.monotonic() + STARTUP_CHECK_WAIT
+    while check.result() is None:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+    return check.result()
 
 
 # The three results
@@ -233,13 +247,10 @@ def test_the_check_at_the_start_may_be_forced() -> None:
     startup = StartupCheck(lambda: replace(GOOD, memory=GIB), fake_tagger, forced=True)
 
     startup.start()
-    deadline = time.monotonic() + 30
-    while startup.result() is None and time.monotonic() < deadline:
-        time.sleep(0.05)
+    result = wait_for(startup)
     startup.stop()
 
-    result = startup.result()
-    assert result is not None and result.suitability == Suitability.NOT_RECOMMENDED
+    assert result.suitability == Suitability.NOT_RECOMMENDED
 
 
 # Turning it on
@@ -285,15 +296,6 @@ def library(database: Database, tmp_path: Path) -> Library:
 # Once, at the start
 
 
-def wait_for(check: StartupCheck) -> HardwareCheck:
-    deadline = time.monotonic() + 30
-    while check.result() is None:
-        assert time.monotonic() < deadline
-        time.sleep(0.05)
-
-    return check.result()
-
-
 def test_the_check_at_the_start_runs_in_the_background_and_is_logged(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
     check = StartupCheck(lambda: replace(GOOD, cores=2), fake_tagger)
@@ -305,7 +307,8 @@ def test_the_check_at_the_start_runs_in_the_background_and_is_logged(caplog: pyt
 
     assert result.suitability == Suitability.NOT_RECOMMENDED
     [message] = [record.message for record in caplog.records if record.message.startswith("Auto tagging")]
-    assert message.startswith("Auto tagging: not recommended; Cores: 2 of 4; per picture drawings ")
+    assert message.startswith("Auto tagging: not recommended; Cores: 2 of 4; ")
+    assert "; per picture drawings " in message  # a busy computer may add that the fake models are too slow
 
 
 class Hanging:
