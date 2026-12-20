@@ -273,8 +273,13 @@ def test_a_computer_with_fewer_cores_now_gets_what_it_has(library: Library) -> N
     assert settings_on(library, 1).max_cores() == 1
 
 
-def test_before_the_check_the_limit_is_half_of_this_processs_cores(library: Library) -> None:
-    assert library.auto_tagging.max_cores() == max(1, len(os.sched_getaffinity(0)) // 2)
+@pytest.mark.parametrize(("usable", "limit"), [(7, 3), (1, 1)])
+def test_before_the_check_the_limit_is_half_of_this_processs_cores(
+    library: Library, monkeypatch: pytest.MonkeyPatch, usable: int, limit: int
+) -> None:
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: set(range(usable)))
+
+    assert library.auto_tagging.max_cores() == limit
 
 
 def test_restoring_the_defaults_gives_one_core_again(library: Library) -> None:

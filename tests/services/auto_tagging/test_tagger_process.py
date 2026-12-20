@@ -4,9 +4,7 @@
 """TaggerProcess with the real process and a fake model (fake_tagger.py)."""
 
 import io
-import json
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -176,9 +174,9 @@ def test_a_crash_is_reported_and_the_next_request_works(
 def test_one_that_hangs_is_ended(
     tagger: TaggerProcess, pictures: Pictures, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_tagger_process, "PICTURE_TIMEOUT_SECONDS", 0.5)
+    monkeypatch.setattr(_tagger_process, "PICTURE_TIMEOUT_SECONDS", 0.1)
 
-    with pytest.raises(TaggerFailed, match="gave no answer within 1 seconds"):
+    with pytest.raises(TaggerFailed, match="gave no answer within 0 seconds"):  # 0.1 for the request, 0.1 a picture
         tagger.fingerprint("drawings", pictures.of("hang"))
 
     assert not tagger.running
@@ -214,12 +212,12 @@ def test_stopping_the_server_does_not_wait_for_a_picture(tmp_path: Path, picture
         tagger.fingerprint("drawings", pictures.of("house"))
 
 
-# The tagger process on a processor it has no network lock for
+# The tagger process on a processor it has no network lock for; a model it loads leaves a file named model-loaded
 UNLOCKED = (
     "import sys; from pathlib import Path\n"
     "from photobook_db.services.auto_tagging import _network_lock, _process\n"
     "_network_lock.platform.machine = lambda: 'riscv64'\n"
-    "_process.run(lambda name: sys.exit('a model was loaded'), Path(sys.argv[1]))"
+    "_process.run(lambda name: Path(sys.argv[1]).with_name('model-loaded').touch(), Path(sys.argv[1]))"
 )
 
 
@@ -230,20 +228,7 @@ def test_it_does_not_run_without_the_network_lock(tmp_path: Path, pictures: Pict
         tagger.fingerprint("drawings", pictures.of("house"))
 
     assert not tagger.running
-
-
-def test_without_the_lock_it_loads_no_model_whatever_it_is_asked(tmp_path: Path) -> None:
-    process = subprocess.run(
-        [sys.executable, "-c", UNLOCKED, str(tmp_path / "autotag.sqlite3")],
-        input='{"model": "drawings", "pictures": []}\n',
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    [answer] = process.stdout.splitlines()
-    assert "refused" in json.loads(answer)
-    assert (process.returncode, process.stderr) == (0, "")
+    assert not (tmp_path / "model-loaded").exists()
 
 
 def test_stopping_while_the_process_ends_by_itself(tmp_path: Path) -> None:

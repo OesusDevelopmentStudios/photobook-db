@@ -13,6 +13,7 @@ from sqlalchemy import text
 from photobook_db.db import Database
 from photobook_db.services.auth import Role
 from photobook_db.services.media import AutomaticChange, AutomaticChanges
+from photobook_db.services.media import _service as media_service
 from photobook_db.services.tags import TagName
 
 from ...helpers import PASSWORD, raised_problem, restrict
@@ -172,8 +173,11 @@ def test_deleted_and_unknown_items_are_left_alone(library: Library) -> None:
     assert library.origins(item) == {"general:summer": "user"}
 
 
-def test_many_items_go_in_several_transactions_both_ways(library: Library) -> None:
-    items = [library.add_media(f"#{index * 4:02x}80{255 - index * 4:02x}").id for index in range(60)]
+def test_more_items_than_one_transaction_takes_are_all_changed_both_ways(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(media_service, "_TAGGER_BATCH", 4)
+    items = [library.add_media(f"#{index * 40:02x}80{255 - index * 40:02x}").id for index in range(6)]
     changes = [AutomaticChange(item, [TagName("general", "house")]) for item in items]
 
     added = library.tagger_many(changes)
@@ -335,18 +339,29 @@ def test_removing_all_takes_every_taggers_tag_also_restricted_ones_but_keeps_kep
     assert library.origins(untouched) == {"general:house": "user"}
 
 
-def test_removing_a_categorys_automatic_tags_leaves_the_others(library: Library) -> None:
-    drawing = library.add_media("red", ("category:artwork", "general:house")).id
+def test_a_categorys_automatic_tags_are_counted_and_removed_without_the_others(library: Library) -> None:
+    """The count is what the admin is asked about before removing."""
+    drawing = library.add_media("red", ("category:artwork", "general:house", "general:barn")).id
     other = library.add_media("blue", ("category:photo", "general:house")).id
     deleted = library.add_media("green", ("category:artwork", "general:house")).id
-    for item in (drawing, other, deleted):
+    kept = library.add_media("white", ("category:artwork", "general:house")).id
+    library.add_media("black", ("category:artwork", "general:house"))
+    library.give(drawing, "auto", "general:house", "general:barn")
+    for item in (other, deleted):
         library.give(item, "auto", "general:house")
+    library.give(kept, "kept", "general:house")
     delete(library, deleted)
+    artwork = TagName("category", "artwork")
+    assert library.media.count_items_with_automatic_tags() == 3
+    assert library.media.count_items_with_automatic_tags(artwork) == 2
 
-    changed = library.media.remove_automatic_tags(TagName("category", "artwork"))
+    changed = library.media.remove_automatic_tags(artwork)
 
     assert sorted(changed.media_ids) == sorted([drawing, deleted])  # a deleted item may come back
-    assert [library.origins(item).get("general:house") for item in (drawing, other, deleted)] == [None, "auto", None]
+    assert [library.origins(item).get("general:house") for item in (drawing, other, deleted, kept)] == [
+        None, "auto", None, "kept"
+    ]
+    assert library.media.count_items_with_automatic_tags() == 1
 
 
 # Random sequences of everyone's changes
@@ -374,9 +389,10 @@ def test_random_changes_keep_every_rule(library: Library, seed: int) -> None:
     library.imply("general:hero@sample_studio", "general:d")
     user = restricted_user(library, "rating:private", "copyright:sample_studio")
     items = [library.add_media(colour, ("rating:public",)).id for colour in ("red", "green", "blue", "white", "black")]
+    after = State(library, items, user)
     for _step in range(30):
         item = rng.choice(items)
-        before = State(library, items, user)
+        before = after
         action = rng.choice(["tagger", "tagger", "user", "admin"])
         if action == "tagger":
             own = [tag for tag, origin in before.origins[item].items() if origin == "auto"]
@@ -418,24 +434,3 @@ def test_the_tagger_reports_the_namespaces_it_changed_also_of_tags_brought_along
     assert library.media.apply_automatic_tags([change], library.access.restrictions_of_everyone(), rules) == (
         AutomaticChanges()  # nothing changed
     )
-
-
-def test_counting_the_items_with_automatic_tags_counts_what_removing_takes(library: Library) -> None:
-    drawing = library.add_media("red", ("category:artwork", "general:house", "general:barn")).id
-    other = library.add_media("blue", ("category:photo", "general:house")).id
-    deleted = library.add_media("green", ("category:artwork", "general:house")).id
-    kept = library.add_media("white", ("category:artwork", "general:house")).id
-    library.add_media("black", ("category:artwork", "general:house"))
-    library.give(drawing, "auto", "general:house", "general:barn")
-    for item in (other, deleted):
-        library.give(item, "auto", "general:house")
-    library.give(kept, "kept", "general:house")
-    delete(library, deleted)
-    artwork = TagName("category", "artwork")
-
-    assert library.media.count_items_with_automatic_tags() == 3
-    assert library.media.count_items_with_automatic_tags(artwork) == 2
-    assert library.media.count_items_with_automatic_tags(artwork) == len(
-        library.media.remove_automatic_tags(artwork).media_ids
-    )
-    assert library.media.count_items_with_automatic_tags(artwork) == 0

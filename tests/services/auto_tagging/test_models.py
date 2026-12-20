@@ -72,11 +72,12 @@ def test_the_images_models_know_a_picture_again(tmp_path: Path, name: str) -> No
     assert first @ other < first @ smaller - 0.1
 
 
+# Only where pyproject.toml installs no onnxruntime: anywhere else a missing one fails the test rather than skip it.
+@pytest.mark.skipif(sys.version_info >= (3, 15), reason="no onnxruntime for this Python yet")
 @pytest.mark.parametrize("switched_off", [True, False])
 def test_the_telemetry_switch_works(tmp_path: Path, switched_off: bool) -> None:
     """Without the switch onnxruntime writes a device ID and a queue of reports: then this test still sees what it
     looks for."""
-    pytest.importorskip("onnxruntime")
     (tmp_path / "model.onnx").write_bytes(SMALLEST_MODEL)
     code = (
         "from photobook_db.services.auto_tagging._network_lock import refuse_network; refuse_network()\n"

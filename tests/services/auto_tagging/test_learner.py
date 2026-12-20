@@ -157,8 +157,8 @@ def test_pictures_taken_together_are_no_proof() -> None:
 
 def test_what_it_learned_by_heart_is_no_proof() -> None:
     """More numbers per picture than pictures: any choice of them can be learned by heart."""
-    library = Library(300, dimensions=600)
-    anywhere = numpy.sort(numpy.random.default_rng(1).choice(300, 100, replace=False))
+    library = Library(150, dimensions=300)
+    anywhere = numpy.sort(numpy.random.default_rng(1).choice(150, 50, replace=False))
 
     learned = library.learn({LUCK: examples(anywhere)}, min_accuracy=0.8)[LUCK]
 

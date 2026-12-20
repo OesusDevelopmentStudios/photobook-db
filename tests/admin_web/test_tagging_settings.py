@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from photobook_db.admin_web.settings import SECTIONS
 from photobook_db.services.auto_tagging import HardwareCheck, ModelNumbers, Suitability
 
-from .conftest import MACHINE, SCRAPS, Edition, live_parts, post
+from .conftest import MACHINE, Edition, live_parts, post
 from .test_settings import search_index, sidebar
 
 SECTION = "/admin/settings?section=tagging"
@@ -70,7 +70,7 @@ def test_not_possible_shows_the_reason_and_nothing_else(edition: Edition) -> Non
 
     page = section_of(edition)
 
-    assert "Not possible on this computer:\n            no models." in page
+    assert "Not possible on this computer: no models." in " ".join(page.split())
     assert "/admin/settings/tagging/" not in page
     assert "tagging.js" not in page
 
@@ -97,7 +97,9 @@ def test_the_computer_updates_itself(edition: Edition) -> None:
         '<script src="/admin/static/tagging.js" data-progress-url="/admin/tagging/progress"\n'
         '        data-page-url="/admin/settings?section=tagging" defer></script>'
     ) in page
-    assert "Drawings 1.3 s per picture · Photos 0.11 s per picture" in live_parts(page)["live-computer"]
+    computer = live_parts(page)["live-computer"]
+    assert "Drawings 1.3 s per picture · Photos 0.11 s per picture" in computer
+    assert "Not recommended" not in computer
     assert set(live_parts(page)) == {"live-computer"}
 
 
@@ -197,20 +199,14 @@ def test_restore_defaults_asks_first(edition: Edition) -> None:
     assert '<form method="post" action="/admin/settings/tagging/restore">' in page
 
 
-def test_restore_defaults_resets_the_section_but_the_switch_and_the_categories(edition: Edition) -> None:
-    settings = edition.settings
-    settings.change_numbers_and_cores({"drawings": ModelNumbers(40, 85), "photos": ModelNumbers(200, 95)}, 3)
-    settings.change_category(SCRAPS, "tagging", "photos", ["general:sketch"], [])
-    settings.turn(False)
+def test_restore_defaults_goes_back_to_the_section(edition: Edition) -> None:
+    """What is restored and what stays: the settings' own tests."""
+    edition.settings.change_numbers_and_cores({"drawings": ModelNumbers(40, 85), "photos": ModelNumbers(200, 95)}, 3)
 
     answer = post(edition.browser, "/admin/settings/tagging/restore")
 
     assert answer.headers["location"] == "/admin/settings?section=tagging&saved=true"
-    assert settings.cores() == 1
-    assert (settings.numbers("drawings"), settings.numbers("photos")) == (ModelNumbers(60, 90), ModelNumbers(100, 90))
-    scraps = settings.category(SCRAPS)
-    assert (scraps.mode, scraps.model, scraps.skip, scraps.never) == ("tagging", "photos", ["general:sketch"], [])
-    assert not settings.is_on()
+    assert edition.settings.cores() == 1
 
 
 # Turning auto tagging off

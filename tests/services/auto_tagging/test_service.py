@@ -38,8 +38,6 @@ from photobook_db.services.auto_tagging._models import MODELS
 from photobook_db.services.auto_tagging._service import (
     LEARN_AFTER_CHANGES_SECONDS,
     LEARN_AT_MOST_EVERY_SECONDS,
-    READ_AT_ONCE,
-    READ_IN_ONE_STEP,
     RETRY_AFTER_FAILURE_SECONDS,
 )
 from photobook_db.services.media import AutomaticChanges
@@ -194,13 +192,14 @@ def test_nothing_is_done_while_it_is_off_or_cannot_run(setup: Setup, stopping: C
     stopping(setup)
 
     assert setup.run() == 0
-    assert setup.tagger.learn_requests == []
+    assert (setup.tagger.learn_requests, setup.started_with) == ([], [])
 
 
 def test_a_category_that_is_off_is_left_alone(setup: Setup) -> None:
     setup.library.add_media("red", ("general:house",))
 
     assert setup.run() == 0
+    assert setup.started_with == []  # no tagger process without work
 
 
 def test_a_failure_pauses_everything_for_a_while(setup: Setup) -> None:
@@ -220,13 +219,15 @@ def test_a_failure_pauses_everything_for_a_while(setup: Setup) -> None:
 # Learning
 
 
-def test_reads_what_it_lacks_in_small_parts_then_learns(setup: Setup) -> None:
-    items = [setup.library.add_media(f"#{index * 3:02x}4080", ("general:house",)).id for index in range(70)]
+def test_reads_what_it_lacks_in_small_parts_then_learns(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_service, "READ_AT_ONCE", 2)
+    monkeypatch.setattr(_service, "READ_IN_ONE_STEP", 4)
+    items = [setup.library.add_media(f"#{index * 40:02x}4080", ("general:house",)).id for index in range(6)]
     setup.turn_on()
 
     assert setup.auto_tagging.step()  # reads the first part
-    assert setup.tagger.read_requests == [("drawings", READ_AT_ONCE)] * (READ_IN_ONE_STEP // READ_AT_ONCE)
-    assert setup.auto_tagging.state(TAGGED).unread == len(items) - READ_IN_ONE_STEP
+    assert setup.tagger.read_requests == [("drawings", 2), ("drawings", 2)]
+    assert setup.auto_tagging.state(TAGGED).unread == 2
 
     setup.run()
 
@@ -684,9 +685,6 @@ def test_at_its_start_it_drops_what_belongs_to_files_and_categories_that_went(se
 
 
 def test_the_tagger_starts_with_one_core_when_there_is_work(setup: Setup) -> None:
-    assert setup.run() == 0
-    assert setup.started_with == []
-
     learned_once(setup)
 
     assert setup.started_with == [1]
@@ -842,8 +840,6 @@ def test_removing_the_automatic_tags_moves_the_files_whose_path_named_one(setup:
     library.give(item, "auto", "general:house", "character:hero")
     other = library.add_media("blue", ("category:photo", "general:house")).id
     library.give(other, "auto", "general:house")
-    assert setup.auto_tagging.items_with_automatic_tags(TAGGED) == 1
-    assert setup.auto_tagging.items_with_automatic_tags() == 2
 
     setup.auto_tagging.remove_automatic_tags(TAGGED)
 

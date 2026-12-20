@@ -212,18 +212,14 @@ def test_restoring_a_categorys_defaults_asks_first(edition: Edition) -> None:
     assert f'href="/admin/tagging?category={SCRAPS.name}">Cancel</a>' in page
 
 
-def test_restoring_a_categorys_defaults_keeps_its_mode_and_the_others(edition: Edition) -> None:
-    settings = edition.settings
-    settings.change_category(SCRAPS, "tagging", "photos", ["general:sketch"], [])
-    settings.change_category(SKETCHBOOK, "learning", "drawings", [], ["general:*"])
+def test_restoring_a_categorys_defaults_goes_back_to_it(edition: Edition) -> None:
+    """What is restored and what stays: the settings' own tests."""
+    edition.settings.change_category(SCRAPS, "tagging", "photos", ["general:sketch"], [])
 
     answer = post(edition.browser, "/admin/tagging/restore", category=SCRAPS.name)
 
     assert answer.headers["location"] == f"/admin/tagging?category={SCRAPS.name}&saved=true"
-    scraps = settings.category(SCRAPS)
-    assert (scraps.mode, scraps.model, scraps.skip, scraps.never) == ("tagging", None, [], ["rating:*"])
-    sketchbook = settings.category(SKETCHBOOK)
-    assert (sketchbook.model, sketchbook.never) == ("drawings", ["general:*"])
+    assert edition.settings.category(SCRAPS).skip == []
 
 
 def test_restoring_the_defaults_of_a_category_that_is_gone_is_not_found(edition: Edition) -> None:
@@ -346,13 +342,6 @@ def test_the_script_is_served(edition: Edition) -> None:
 
     assert script.status_code == 200
     assert "data-live" in script.text and "category-picker" in script.text
-
-
-def test_the_computer_shows_each_models_time_per_picture(edition: Edition) -> None:
-    computer = live_parts(edition.browser.get("/admin/tagging/progress").text)["live-computer"]
-
-    assert "Drawings 1.3 s per picture · Photos 0.11 s per picture" in computer
-    assert "Not recommended" not in computer
 
 
 # The tag list

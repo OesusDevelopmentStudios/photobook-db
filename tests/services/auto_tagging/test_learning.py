@@ -37,7 +37,8 @@ FORGOTTEN = sorted(UNTAGGED)  # where the tagger should add house
 
 
 def vectors(model: str, shows_house: numpy.ndarray = SHOWS_HOUSE) -> list[bytes]:
-    """photos_too: the photos model's as good as the drawings model's."""
+    """Fingerprints by the model, which tell the houses apart only for "drawings" and for "photos_too", the photos model
+    as good as the drawings model."""
     seed = len(model.split("_")[0])  # the same numbers in every test
     noise = numpy.random.default_rng(seed).normal(0, 1, (len(shows_house), 16))
     if model in ("drawings", "photos_too"):
@@ -213,9 +214,7 @@ def test_new_pictures_get_the_learned_tags_without_learning_again(store: Fingerp
     has, lacks = (
         next(index for index in range(COUNT) if bool(SHOWS_HOUSE[index]) == shows) for shows in (True, False)
     )
-    pictures = [PICTURES[has], PICTURES[lacks], PICTURES[has], PICTURES[lacks]]
-
-    pictures.append(PICTURES[lacks])  # with the tag from a human
+    pictures = [PICTURES[has], PICTURES[lacks], PICTURES[has], PICTURES[lacks], PICTURES[lacks]]  # the last: a human's
     tags = [[], [], ["general:house"], ["general:house"], ["general:house"]]
 
     result = apply(store, pictures, tags, [[], [], [], ["general:house"], []])

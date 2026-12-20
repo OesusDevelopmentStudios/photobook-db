@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+"""The tagger's file of fingerprints and of what it learned: kept by picture and model, replaced when damaged."""
+
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -125,14 +128,15 @@ def _age(path: Path) -> None:
 
 
 @pytest.mark.parametrize("damage", [_scribble, _tear, _age])
-def test_a_damaged_or_foreign_file_is_replaced(fingerprints: Fingerprints, path: Path, damage: object) -> None:
+def test_a_damaged_or_foreign_file_is_replaced(
+    fingerprints: Fingerprints, path: Path, damage: Callable[[Path], None]
+) -> None:
     pictures = [Picture(f"{index:064x}", 0) for index in range(50)]
     fingerprints.save("drawings-1", [(picture, b"x" * 1536) for picture in pictures])
     with sqlite3.connect(path) as connection:
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     connection.close()
-    assert callable(damage)
     damage(path)
 
     fingerprints.prepare()

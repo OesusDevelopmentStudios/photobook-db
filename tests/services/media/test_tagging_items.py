@@ -122,7 +122,7 @@ def test_a_video_is_seen_through_its_poster_frame(library: Library) -> None:
     assert library.media.tagging_items(TAGGED)[0].video_duration_ms == 2000
 
 
-def test_the_categories_of_items(library: Library) -> None:
+def test_each_item_has_its_category_and_none_once_it_is_removed(library: Library) -> None:
     drawing = library.add_media("red").id
     photo = library.add_media("blue", ("category:photo",)).id
     without = library.add_media("green").id
