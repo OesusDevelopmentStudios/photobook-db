@@ -18,14 +18,18 @@
 </span>
 {% endmacro %}
 
+{# The last learning's results stay shown while the tagger learns again, as it does after every saved setting #}
 {% macro category_progress(block, is_on) %}
 {% set state = block.state %}
+{% set learned = state.learned_at is not none or state.tags %}
 <p id="live-progress" class="hint" data-live>
     {%- if block.settings.mode == "off" %}
     {%- elif not is_on %}Auto tagging is off
-    {%- elif state.pictures == 0 %}Waiting
-    {%- else %}Read {{ count(state.pictures - state.unread) }} of {{ count(state.pictures) }}
-    {%- if state.learned_at is not none %} · {{ block.ready_tags }} of {{ state.tags | length }} tags ready ·
+    {%- elif not (state.unread or learned) %}Waiting
+    {%- else %}
+    {%- if state.unread %}Analysing {{ count(state.pictures - state.unread) }} of {{ count(state.pictures) }} items{% endif %}
+    {%- if state.unread and learned %} · {% endif %}
+    {%- if learned %}{{ block.ready_tags }} of {{ state.tags | length }} tags ready ·
     {{ "would add" if block.settings.mode == "learning" else "added" }} {{ count(block.additions) }}
     {%- endif %}
     {%- endif -%}

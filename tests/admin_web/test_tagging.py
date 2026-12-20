@@ -242,13 +242,13 @@ def test_progress_follows_the_mode_the_switch_and_the_tagger(edition: Edition) -
     assert progress_of(page_of(edition, SCRAPS)) == "Waiting"
 
     edition.tagger.states[SCRAPS] = CategoryState(pictures=20_647, unread=8_247)
-    assert progress_of(page_of(edition, SCRAPS)) == "Read 12,400 of 20,647"
+    assert progress_of(page_of(edition, SCRAPS)) == "Analysing 12,400 of 20,647 items"
 
     tags = {"general:house": ready(127), "general:tree": TagResult(80, 0.71, 0.5, ready=False), "a": ready(60)}
     edition.tagger.states[SCRAPS] = CategoryState(
         learned_at=1.0, pictures=20_647, tags=tags, additions={"general:house": 840, "a": 400}
     )
-    assert progress_of(page_of(edition, SCRAPS)) == "Read 20,647 of 20,647 · 2 of 3 tags ready · would add 1,240"
+    assert progress_of(page_of(edition, SCRAPS)) == "2 of 3 tags ready · would add 1,240"
 
     settings.change_category(SCRAPS, "tagging", None, [], [])
     assert progress_of(page_of(edition, SCRAPS)).endswith("· added 1,240")
@@ -257,11 +257,35 @@ def test_progress_follows_the_mode_the_switch_and_the_tagger(edition: Edition) -
     assert progress_of(page_of(edition, SCRAPS)) == "Auto tagging is off"
 
 
+def test_the_last_results_stay_while_the_tagger_learns_again(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "learning", None, [], [])
+    tags = {"general:house": ready(127), "general:tree": TagResult(80, 0.71, 0.5, ready=False)}
+    edition.tagger.states[SCRAPS] = CategoryState(pictures=100, tags=tags, additions={"general:house": 30})
+    assert progress_of(page_of(edition, SCRAPS)) == "1 of 2 tags ready · would add 30"  # a setting was saved
+
+    edition.tagger.states[SCRAPS] = CategoryState(pictures=100, unread=40, tags=tags, additions={"general:house": 30})
+    assert progress_of(page_of(edition, SCRAPS)) == "Analysing 60 of 100 items · 1 of 2 tags ready · would add 30"
+
+
+def test_a_learning_without_tags_is_shown(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "learning", None, [], [])
+    edition.tagger.states[SCRAPS] = CategoryState(learned_at=1.0, pictures=100)  # no tag has enough examples yet
+
+    assert progress_of(page_of(edition, SCRAPS)) == "0 of 0 tags ready · would add 0"
+
+
+def test_waiting_until_there_is_something_to_show(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "learning", None, [], [])
+    edition.tagger.states[SCRAPS] = CategoryState(pictures=100)  # all analysed, learning not done yet
+
+    assert progress_of(page_of(edition, SCRAPS)) == "Waiting"
+
+
 def test_progress_is_the_chosen_categorys(edition: Edition) -> None:
     edition.settings.change_category(SKETCHBOOK, "learning", None, [], [])
     edition.tagger.states[SKETCHBOOK] = CategoryState(pictures=100, unread=40)
 
-    assert progress_of(page_of(edition, SKETCHBOOK)) == "Read 60 of 100"
+    assert progress_of(page_of(edition, SKETCHBOOK)) == "Analysing 60 of 100 items"
     assert progress_of(page_of(edition, SCRAPS)) == ""
 
 
@@ -290,7 +314,7 @@ def test_the_progress_address_serves_the_pages_live_parts_alone(edition: Edition
     assert {part_id: fresh[part_id] for part_id in live_parts(page)} == live_parts(page)
     assert set(fresh) == {"live-computer", "live-progress", "live-model-now", "live-tags"}  # computer: not possible
     edition.tagger.states[SCRAPS] = CategoryState(model="photos", pictures=100, unread=10)
-    assert "Read 90 of 100" in live_parts(edition.browser.get(address).text)["live-progress"]
+    assert "Analysing 90 of 100 items" in live_parts(edition.browser.get(address).text)["live-progress"]
 
 
 def test_without_a_category_the_progress_address_serves_the_computer_alone(edition: Edition) -> None:
