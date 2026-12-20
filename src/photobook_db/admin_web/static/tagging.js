@@ -4,8 +4,8 @@
 // The tagging pages' script; without it they show the same, as it was when they loaded.
 // - The category list shows the chosen category at once, instead of with its Show button.
 // - The parts the tagger changes stay up to date: every few seconds the server renders them again (the script tag's
-//   data-progress-url), and each one marked data-live takes the place of the element with its id. The forms are never
-//   touched, so nothing typed is lost. Where This computer is the only such part (Settings → Tagging), the updates end
+//   data-progress-url), and each one marked data-live takes the place of the element with its id. None of them holds a
+//   field, so nothing typed is lost. Where This computer is the only such part (Settings → Tagging), the updates end
 //   once its check is done.
 // - When the check of the computer ends with Not possible, the page is loaded again from its address (data-page-url),
 //   not reloaded: it may be the answer to a form, which the browser would offer to send again.

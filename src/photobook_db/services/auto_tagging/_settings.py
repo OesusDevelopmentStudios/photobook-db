@@ -104,7 +104,7 @@ class AutoTaggingSettings:
         return min(self._settings.get(CORES_SETTING) or 1, self.max_cores())
 
     def max_cores(self) -> int:
-        """Half of the cores the server may use: with all of them, searches were 58% slower (step B2)."""
+        """Half of the cores the server may use: with all of them, searches were 58% slower."""
         hardware = self._hardware()
         cores = hardware.machine.cores if hardware is not None else len(os.sched_getaffinity(0))
         return max(1, cores // 2)

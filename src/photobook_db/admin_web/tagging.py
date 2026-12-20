@@ -166,7 +166,6 @@ def save_category(
 
 @router.get("/restore", response_class=HTMLResponse)
 def restore_category_page(request: Request, session: AdminPage, category: str) -> HTMLResponse:
-    """Asks first."""
     tag = _category(request, category)
     defaults = [(LABELS["model"], "Automatic", False), (LABELS["skip"], "nothing", False)]
     defaults.append((LABELS["never"], " ".join(DEFAULT_NEVER), True))

@@ -31,4 +31,5 @@ jobs:
       - run: pip install -e '.[dev,autotag]'
       - run: pytest
       - run: flake8
-      - run: shellcheck deploy/install.sh deploy/host/manage.sh tools/check_autotag_image.sh  # tests/deploy run them with sh, which is dash here
+      # POSIX sh: tests/deploy run the first two with sh, and the Images workflow the third: dash on these runners
+      - run: shellcheck deploy/install.sh deploy/host/manage.sh tools/check_autotag_image.sh

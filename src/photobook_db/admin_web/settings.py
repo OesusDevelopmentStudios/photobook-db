@@ -253,7 +253,6 @@ def save_tagging_numbers(
 
 @router.get("/tagging/restore", response_class=HTMLResponse)
 def restore_tagging_defaults_page(request: Request, session: AdminPage) -> HTMLResponse:
-    """Asks first."""
     tagging_settings(request)
     defaults = [(LABELS["cores"], "1", False)]
     for model, numbers in DEFAULT_NUMBERS.items():

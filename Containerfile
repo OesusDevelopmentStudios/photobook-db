@@ -111,8 +111,8 @@ USER root
 RUN pip install '.[autotag]'
 COPY --from=models /models /opt/photobook-models
 USER photobook
-# The folder is what turns auto tagging on: without it the server has none.
-# The other line: onnxruntime would report its use to Microsoft.
+# The models' folder is what turns auto tagging on: without it the server has none. Without the switch, onnxruntime
+# would report its use to Microsoft.
 ENV PHOTOBOOK_AUTO_TAGGING_MODELS=/opt/photobook-models \
     ORT_DISABLE_TELEMETRY=1
 

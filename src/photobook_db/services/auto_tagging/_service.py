@@ -112,9 +112,9 @@ class AutoTagging:
         relayout: Callable[[list[int]], object],
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """start_tagger: a tagger process with so many cores; a new one when the setting changes. hardware: this start's
-        check; nothing is done while it runs, or if it says not possible. relayout: moves the files of these media where
-        the path template puts them now."""
+        """start_tagger: a tagger process with this many cores; a new one when the setting changes. hardware: this
+        start's check; nothing is done while it runs, or if it says not possible. relayout: moves the files of these
+        media where the path template puts them now."""
         self._settings = settings
         self._media = media
         self._access = access

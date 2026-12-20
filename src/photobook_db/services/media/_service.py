@@ -326,7 +326,7 @@ class MediaService:
         given = select(links.media_id).where(links.tag_id == tag_id, links.origin != "auto")
         session.execute(delete(table).where(table.c.tag_id == tag_id, table.c.media_id.in_(given)))
         blocked = select(table.c.media_id).where(table.c.tag_id == tag_id)
-        # The tagger's: blocks where a human gave the tag are gone
+        # Where it is still blocked, only the tagger gave the tag: those blocks where a human did went just above
         automatic = select(links.media_id).where(links.tag_id == tag_id, links.media_id.in_(blocked))
         media_rows = session.scalars(select(Media).where(Media.id.in_(automatic))).all()
         return self._change_tags(session, media_rows, automatic, [], {tag}, _no_check)
@@ -988,9 +988,8 @@ def _origins(
     by: Changer,
 ) -> dict[TagName, str]:
     """A tag keeps its origin; a new one is the tagger's if it added it, else a human's ("user"); a user adding one the
-    tagger gave keeps it. A tag
-    that a human's tag implies is a human's too, another implied one the tagger's. Copyright tags are stored as a
-    human's: whether they count as automatic follows from the tags of their owner."""
+    tagger gave keeps it. A tag that a human's tag implies is a human's too, another implied one the tagger's.
+    Copyright tags are stored as a human's: whether they count as automatic follows from the tags of their owner."""
     origins: dict[TagName, str] = {}
     for tag in tags:
         if tag in additions:
