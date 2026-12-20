@@ -5,9 +5,11 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 MIGRATIONS_FOLDER = Path(__file__).parent / "migrations"
+# Revisions of a pre-release, by the release's own one of the same schema: its migrations were made one at release
+_RENAMED_REVISIONS = {"0006_auto_tag_categories": "0005_release_0_3_3"}  # 0.3.3rc1
 
 
 def upgrade_to_latest_schema(engine: Engine) -> None:
@@ -21,6 +23,7 @@ def migrate(engine: Engine, revision: str, downgrade: bool = False) -> None:
         connection.commit()
         try:
             with connection.begin():
+                _rename_revisions(connection)
                 (command.downgrade if downgrade else command.upgrade)(_alembic_config(connection), revision)
                 broken = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
                 if broken:
@@ -28,6 +31,15 @@ def migrate(engine: Engine, revision: str, downgrade: bool = False) -> None:
         finally:
             connection.exec_driver_sql("PRAGMA foreign_keys = ON")
             connection.commit()
+
+
+def _rename_revisions(connection: Connection) -> None:
+    """Of a database that a pre-release made; nothing for a new one, which has no revision yet."""
+    if connection.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE name = 'alembic_version'").first() is None:
+        return
+
+    for old, new in _RENAMED_REVISIONS.items():
+        connection.exec_driver_sql("UPDATE alembic_version SET version_num = ? WHERE version_num = ?", (new, old))
 
 
 def _alembic_config(connection: object) -> Config:

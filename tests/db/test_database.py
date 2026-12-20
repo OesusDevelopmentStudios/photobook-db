@@ -721,7 +721,7 @@ def test_undoing_0_3_2_joins_owners_to_the_names_again(database_path: Path, tmp_
     assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_0))
 
 
-TAG_ORIGINS = "0005_tag_origins"
+RELEASE_0_3_3 = "0005_release_0_3_3"
 
 
 def test_upgrade_from_0_3_2_keeps_every_link_as_given_by_a_human(database_path: Path) -> None:
@@ -733,19 +733,34 @@ def test_upgrade_from_0_3_2_keeps_every_link_as_given_by_a_human(database_path: 
     queries = (USER_ROWS, MEDIA_0_2_0_ROWS, links, OWNED_TAG_ROWS, JOB_KINDS)
     before = [rows(database_path, query) for query in queries]
 
-    migrate(database_path, TAG_ORIGINS)
+    migrate(database_path, RELEASE_0_3_3)
 
     assert [rows(database_path, query) for query in queries] == before
     assert rows(database_path, "SELECT DISTINCT origin FROM media_tag") == [("user",)]
     assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_block") == [(0,)]
+    assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_category") == [(0,)]  # every category off
 
 
-def test_undoing_tag_origins_keeps_the_automatic_tags_as_ordinary_ones(database_path: Path, tmp_path: Path) -> None:
+def add_category_settings(database_path: Path) -> None:
+    execute(
+        database_path,
+        "INSERT INTO auto_tag_category (category_tag_id, mode, model) "
+        "SELECT tag.id, 'tagging', 'photos' FROM tag JOIN namespace ON namespace.id = tag.namespace_id "
+        "WHERE namespace.name = 'category' AND tag.name = 'photo'",
+        "INSERT INTO auto_tag_term (category_tag_id, kind, term) SELECT category_tag_id, 'never', 'rating:*' "
+        "FROM auto_tag_category",
+    )
+
+
+def test_undoing_0_3_3_forgets_the_taggers_settings_and_keeps_its_tags_as_ordinary_ones(
+    database_path: Path, tmp_path: Path
+) -> None:
     migrate(database_path, RELEASE_0_3_0)
     add_0_2_0_rows(database_path)
-    migrate(database_path, TAG_ORIGINS)
+    migrate(database_path, RELEASE_0_3_3)
     execute(database_path, "UPDATE media_tag SET origin = 'auto' WHERE media_id = 4 AND tag_id = 41")
     add_block(database_path, 2)
+    add_category_settings(database_path)
     links = "SELECT media_id, tag_id, added_at, position FROM media_tag ORDER BY tag_id, media_id"
     before = rows(database_path, links)
 
@@ -757,25 +772,16 @@ def test_undoing_tag_origins_keeps_the_automatic_tags_as_ordinary_ones(database_
     assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_2))
 
 
-AUTO_TAG_CATEGORIES = "0006_auto_tag_categories"
+def test_a_database_of_the_pre_release_is_taken_as_of_0_3_3(database_path: Path) -> None:
+    """0.3.3rc1 made the same schema in two steps, the last one 0006_auto_tag_categories."""
+    migrate(database_path, RELEASE_0_3_3)
+    add_category_settings(database_path)
+    execute(database_path, "UPDATE alembic_version SET version_num = '0006_auto_tag_categories'")
 
+    open_database(database_path).close()
 
-def test_undoing_auto_tag_categories_forgets_them(database_path: Path, tmp_path: Path) -> None:
-    migrate(database_path, AUTO_TAG_CATEGORIES)
-    execute(
-        database_path,
-        "INSERT INTO auto_tag_category (category_tag_id, mode, model) "
-        "SELECT tag.id, 'tagging', 'photos' FROM tag JOIN namespace ON namespace.id = tag.namespace_id "
-        "WHERE namespace.name = 'category' AND tag.name = 'photo'",
-        "INSERT INTO auto_tag_term (category_tag_id, kind, term) SELECT category_tag_id, 'never', 'rating:*' "
-        "FROM auto_tag_category",
-    )
-
-    migrate(database_path, TAG_ORIGINS, downgrade=True)
-
-    fresh = tmp_path / "fresh.sqlite3"
-    migrate(fresh, TAG_ORIGINS)
-    assert comparable(schema(database_path)) == comparable(schema(fresh))
+    assert rows(database_path, "SELECT version_num FROM alembic_version") == [(RELEASE_0_3_3,)]
+    assert rows(database_path, "SELECT mode, model FROM auto_tag_category") == [("tagging", "photos")]
 
 
 @pytest.mark.parametrize(
