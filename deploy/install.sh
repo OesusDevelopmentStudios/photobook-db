@@ -197,7 +197,7 @@ gigabytes() {  # kB
 
 # What this computer lacks for the auto-tagging edition, a line each, as the server's check says it. The server also
 # times the picture models, which needs the image: only it knows if they are fast enough.
-auto_tagging_shortfalls() {  # the database folder
+auto_tagging_shortfalls() {  # the database folder, the memory in kB
     architecture=$(uname -m)
     case $architecture in
         x86_64) instruction=avx2 ;;
@@ -211,7 +211,7 @@ auto_tagging_shortfalls() {  # the database folder
     fi
     cores=$(nproc)
     [ "$cores" -ge "$MIN_CORES" ] || echo "Cores: $cores of $MIN_CORES"
-    memory=$(memory_kb)
+    memory=$2
     if [ "$memory" -lt "$LEAST_MEMORY_KB" ]; then
         echo "Memory: $(gigabytes "$memory"), at least $(gigabytes "$LEAST_MEMORY_KB")"
     elif [ "$memory" -lt "$MIN_MEMORY_KB" ]; then
@@ -311,9 +311,10 @@ if [ -n "$version" ] && ! has_auto_tagging "$version"; then
         || echo "photobook-db $version has no auto tagging: the server gets the standard edition."
     auto_tagging=no
 fi
-shortfalls=$(auto_tagging_shortfalls "$database")
+memory=$(memory_kb)
+shortfalls=$(auto_tagging_shortfalls "$database" "$memory")
 possible=yes
-[ "$(memory_kb)" -ge "$LEAST_MEMORY_KB" ] || possible=no
+[ "$memory" -ge "$LEAST_MEMORY_KB" ] || possible=no
 if [ "$possible" = no ] && [ "$force_auto_tagging" = no ] && [ "$default_auto_tagging" = no ]; then
     [ "$auto_tagging" != yes ] || fail "auto tagging is not possible on this computer: $shortfalls
 --force-auto-tagging installs it anyway"

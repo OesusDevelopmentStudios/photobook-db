@@ -4,9 +4,9 @@
 import logging
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import Literal
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
+from typing import Literal
 
 from sqlalchemy import Select, and_, bindparam, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -951,7 +951,7 @@ def _change_unless_conflicting(
 ) -> "_TagChange | None":
     """For changes nobody waits for an answer to: without the additions if their implications give two values of a
     single-value namespace, and no change at all if the item's own tags do (until an admin settles it)."""
-    for tried in (additions, []):
+    for tried in (additions, []) if additions else ([],):
         try:
             return _tag_change(media_id, old_tags, tried, removals, rules)
         except Problem as problem:

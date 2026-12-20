@@ -9,16 +9,11 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from photobook_db.admin_web.tagging import MODE_NAMES, MODEL_KINDS, MODEL_NAMES
-from photobook_db.services.auto_tagging import (
-    AUTO_TAG_MODES,
-    PICTURE_MODELS,
-    CategoryState,
-    HardwareCheck,
-    Suitability,
-    TagResult,
-    TooFewExamples,
-)
+from photobook_db.admin_web._tagging import MODEL_KINDS, MODEL_NAMES
+from photobook_db.admin_web.tagging import MODE_NAMES
+from photobook_db.services.auto_tagging import AUTO_TAG_MODES, PICTURE_MODELS, CategoryState, HardwareCheck, Suitability
+from photobook_db.services.auto_tagging._learning_requests import TagResult
+from photobook_db.services.auto_tagging._service import TooFewExamples
 from photobook_db.services.tags import TagName
 
 from .conftest import MACHINE, SCRAPS, SKETCHBOOK, Edition, live_parts, post
@@ -138,7 +133,8 @@ def test_a_server_without_categories_links_to_the_namespace(edition: Edition) ->
 
     page = page_of(edition)
 
-    assert 'No values in <a href="/admin/namespaces/category/tags">category</a>.' in page
+    link = '<a href="/admin/namespaces/category/tags">category</a>'
+    assert f"No categories yet: add values to the {link} namespace." in page
     assert "<script" not in page
 
 
@@ -235,7 +231,7 @@ def test_progress_follows_the_mode_the_switch_and_the_tagger(edition: Edition) -
     assert progress_of(page_of(edition, SCRAPS)) == ""  # off
 
     settings.change_category(SCRAPS, "learning", None, [], [])
-    assert progress_of(page_of(edition, SCRAPS)) == "Waiting"
+    assert progress_of(page_of(edition, SCRAPS)) == "Waiting for the tagger"
 
     edition.tagger.states[SCRAPS] = CategoryState(pictures=20_647, unread=8_247)
     assert progress_of(page_of(edition, SCRAPS)) == "Analysing 12,400 of 20,647 items"
@@ -251,6 +247,7 @@ def test_progress_follows_the_mode_the_switch_and_the_tagger(edition: Edition) -
 
     settings.turn(False)
     assert progress_of(page_of(edition, SCRAPS)) == "Auto tagging is off"
+    assert '<a href="/admin/settings?section=tagging">Auto tagging is off</a>' in page_of(edition, SCRAPS)
 
 
 def test_the_last_results_stay_while_the_tagger_learns_again(edition: Edition) -> None:
@@ -274,7 +271,7 @@ def test_waiting_until_there_is_something_to_show(edition: Edition) -> None:
     edition.settings.change_category(SCRAPS, "learning", None, [], [])
     edition.tagger.states[SCRAPS] = CategoryState(pictures=100)  # all analysed, learning not done yet
 
-    assert progress_of(page_of(edition, SCRAPS)) == "Waiting"
+    assert progress_of(page_of(edition, SCRAPS)) == "Waiting for the tagger"
 
 
 def test_progress_is_the_chosen_categorys(edition: Edition) -> None:
@@ -415,6 +412,7 @@ def test_turning_a_category_off_asks_first_if_it_has_automatic_tags(edition: Edi
     assert 'name="automatic_tags" value="keep"' in answer.text
     assert 'name="automatic_tags" value="remove"' in answer.text
     assert f'href="/admin/tagging?category={SCRAPS.name}">Cancel</a>' in answer.text
+    assert "Back to Tagging" in answer.text
     assert edition.settings.category(SCRAPS).mode == "tagging"  # nothing saved yet
     assert edition.tagger.removed == []
 

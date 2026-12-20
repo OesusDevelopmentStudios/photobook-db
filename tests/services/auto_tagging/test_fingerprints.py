@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from photobook_db.services.auto_tagging import Fingerprints, ModelChoice, Picture
+from photobook_db.services.auto_tagging import Fingerprints
 from photobook_db.services.auto_tagging import _fingerprints
-from photobook_db.services.auto_tagging._fingerprints import StoredRule
+from photobook_db.services.auto_tagging._fingerprints import ModelChoice, Picture, StoredRule
 
 HOUSE, TREE, BARN = Picture("a1" * 32, 0), Picture("b2" * 32, 0), Picture("c3" * 32, 0)
 TURNED_HOUSE = Picture(HOUSE.sha256, 1)

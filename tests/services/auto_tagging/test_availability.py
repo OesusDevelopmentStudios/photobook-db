@@ -16,16 +16,14 @@ from photobook_db.db import Database
 from photobook_db.services.auto_tagging import (
     AutoTaggingSettings,
     HardwareCheck,
-    Machine,
     StartupCheck,
     Suitability,
-    TaggerFailed,
     TaggerProcess,
-    check_hardware,
     tagger_command,
     this_machine,
 )
-from photobook_db.services.auto_tagging._availability import GIB, judged, timed
+from photobook_db.services.auto_tagging._availability import GIB, Machine, check_hardware, judged, timed
+from photobook_db.services.auto_tagging._tagger_process import TaggerFailed
 
 from ...helpers import raised_problem, wait_until
 from ..media.origins_library import Library

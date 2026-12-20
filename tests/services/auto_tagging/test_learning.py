@@ -11,18 +11,10 @@ from pathlib import Path
 import numpy
 import pytest
 
-from photobook_db.services.auto_tagging import (
-    ApplyRequest,
-    ApplyResult,
-    Fingerprints,
-    LearnRequest,
-    ModelChoice,
-    Picture,
-    TaggerProcess,
-    TagItems,
-)
-from photobook_db.services.auto_tagging._fingerprints import StoredRule
+from photobook_db.services.auto_tagging import Fingerprints, TaggerProcess
+from photobook_db.services.auto_tagging._fingerprints import ModelChoice, Picture, StoredRule
 from photobook_db.services.auto_tagging._learning import apply_rules, learn_category
+from photobook_db.services.auto_tagging._learning_requests import ApplyRequest, ApplyResult, LearnRequest, TagItems
 
 FAKE_TAGGER = Path(__file__).with_name("fake_tagger.py")
 COUNT = 400
@@ -152,13 +144,14 @@ def test_under_automatic_it_compares_both_models_on_the_tagged_items_and_keeps_t
     save(store, "photos")
 
     compared = learn_category(request(None), store)
+    choice = store.model_choice("category:scraps")
     again = learn_category(request(None), store)
 
     assert compared.model == "drawings"
-    assert compared.rankings["drawings"] > compared.rankings["photos"]
+    assert choice.rankings["drawings"] > choice.rankings["photos"]
     assert compared.tags["general:house"].ready
-    assert (again.model, again.rankings) == ("drawings", {})  # not compared again
-    assert store.model_choice("category:scraps").model == "drawings"
+    assert again.model == "drawings"
+    assert store.model_choice("category:scraps") == choice  # not compared again
 
 
 def test_compares_again_when_the_tagged_items_have_doubled(store: Fingerprints) -> None:
@@ -168,8 +161,11 @@ def test_compares_again_when_the_tagged_items_have_doubled(store: Fingerprints) 
     counts = [count if index < COUNT // 2 else 0 for index, count in enumerate(half.human_tag_counts)]
     half = replace(half, human_tag_counts=counts)
     learn_category(half, store)
+    compared_at = store.model_choice("category:scraps").tagged_items
 
-    assert learn_category(request(None), store).rankings != {}
+    learn_category(request(None), store)
+
+    assert store.model_choice("category:scraps").tagged_items > compared_at  # compared again, now
 
 
 def test_under_automatic_the_lowest_number_of_examples_makes_the_first_comparison_due(store: Fingerprints) -> None:
@@ -187,7 +183,8 @@ def test_the_current_model_stays_if_the_other_is_not_clearly_better(store: Finge
 
     result = learn_category(request(None), store)
 
-    assert result.rankings["drawings"] == pytest.approx(result.rankings["photos"], abs=0.02)
+    rankings = store.model_choice("category:scraps").rankings
+    assert rankings["drawings"] == pytest.approx(rankings["photos"], abs=0.02)
     assert result.model == "drawings"
 
 
@@ -219,9 +216,7 @@ def test_new_pictures_get_the_learned_tags_without_learning_again(store: Fingerp
 
     result = apply(store, pictures, tags, [[], [], [], ["general:house"], []])
 
-    assert (result.add, result.take_back, result.missing) == (
-        [["general:house"], [], [], [], []], [[], [], [], ["general:house"], []], []
-    )
+    assert (result.add, result.take_back) == ([["general:house"], [], [], [], []], [[], [], [], ["general:house"], []])
 
 
 def test_applied_rules_have_the_same_two_limits(store: Fingerprints) -> None:
@@ -236,11 +231,16 @@ def test_applied_rules_have_the_same_two_limits(store: Fingerprints) -> None:
     assert result.take_back == [[]] * len(between)
 
 
-def test_apply_asks_for_missing_fingerprints_and_knows_no_rules_before_learning(store: Fingerprints) -> None:
-    save(store, "drawings", PICTURES[:10])
-
-    assert apply(store, PICTURES[5:12], [[]] * 7, [[]] * 7).missing == PICTURES[10:12]
+def test_apply_knows_no_rules_before_learning_and_tags_no_picture_it_has_not_read(store: Fingerprints) -> None:
+    save(store, "drawings")
     assert apply(store, PICTURES[:2], [[], []], [[], []]).add == [[], []]
+    learn_category(request(), store)
+    first, second = [PICTURES[index] for index in range(COUNT) if SHOWS_HOUSE[index]][:2]
+    store.remove_others([picture.sha256 for picture in PICTURES if picture != second])  # its fingerprint is gone
+
+    result = apply(store, [first, second], [[], []], [[], []])
+
+    assert result.add == [["general:house"], []]
 
 
 def test_a_tag_that_is_no_longer_ready_loses_its_rule(store: Fingerprints) -> None:

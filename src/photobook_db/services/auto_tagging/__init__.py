@@ -15,30 +15,14 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from photobook_db.services.auto_tagging._availability import (  # noqa: F401
         HardwareCheck,
-        Machine,
         StartupCheck,
         Suitability,
-        check_hardware,
         this_machine,
     )
-    from photobook_db.services.auto_tagging._fingerprints import (  # noqa: F401
-        FINGERPRINTS_FILE_NAME,
-        Fingerprints,
-        ModelChoice,
-        Picture,
-    )
-    from photobook_db.services.auto_tagging._learning_requests import (  # noqa: F401
-        ApplyRequest,
-        ApplyResult,
-        LearnRequest,
-        LearnResult,
-        TagItems,
-        TagResult,
-    )
-    from photobook_db.services.auto_tagging._service import AutoTagging, CategoryState, TooFewExamples  # noqa: F401
+    from photobook_db.services.auto_tagging._fingerprints import FINGERPRINTS_FILE_NAME, Fingerprints  # noqa: F401
+    from photobook_db.services.auto_tagging._service import AutoTagging, CategoryState  # noqa: F401
     from photobook_db.services.auto_tagging._settings import (  # noqa: F401
         AUTO_TAG_MODES,
-        CATEGORY_NAMESPACE,
         DEFAULT_NEVER,
         DEFAULT_NUMBERS,
         MIN_ACCURACY_LIMITS,
@@ -48,22 +32,15 @@ if TYPE_CHECKING:
         CategorySettings,
         ModelNumbers,
     )
-    from photobook_db.services.auto_tagging._tagger_process import (  # noqa: F401
-        IDLE_LIFETIME_SECONDS,
-        TaggerFailed,
-        TaggerProcess,
-        tagger_command,
-    )
+    from photobook_db.services.auto_tagging._tagger_process import TaggerProcess, tagger_command  # noqa: F401
 
-# By module of this package
+# By module of this package: what the server uses of it
 _NAMES = {
-    "_availability": ["HardwareCheck", "Machine", "StartupCheck", "Suitability", "check_hardware", "this_machine"],
-    "_fingerprints": ["FINGERPRINTS_FILE_NAME", "Fingerprints", "ModelChoice", "Picture"],
-    "_learning_requests": ["ApplyRequest", "ApplyResult", "LearnRequest", "LearnResult", "TagItems", "TagResult"],
-    "_service": ["AutoTagging", "CategoryState", "TooFewExamples"],
+    "_availability": ["HardwareCheck", "StartupCheck", "Suitability", "this_machine"],
+    "_fingerprints": ["FINGERPRINTS_FILE_NAME", "Fingerprints"],
+    "_service": ["AutoTagging", "CategoryState"],
     "_settings": [
         "AUTO_TAG_MODES",
-        "CATEGORY_NAMESPACE",
         "DEFAULT_NEVER",
         "DEFAULT_NUMBERS",
         "MIN_ACCURACY_LIMITS",
@@ -73,7 +50,7 @@ _NAMES = {
         "CategorySettings",
         "ModelNumbers",
     ],
-    "_tagger_process": ["IDLE_LIFETIME_SECONDS", "TaggerFailed", "TaggerProcess", "tagger_command"],
+    "_tagger_process": ["TaggerProcess", "tagger_command"],
 }
 _MODULE_OF = {name: module for module, names in _NAMES.items() for name in names}
 

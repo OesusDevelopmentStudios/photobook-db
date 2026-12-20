@@ -5,11 +5,11 @@
 {% from "_buttons.html" import back_button %}
 {% block title %}Turn off{% endblock %}
 {% block heading %}{{ heading }}{% endblock %}
-{% block back %}{{ back_button(cancel_path, "Back") }}{% endblock %}
+{% block back %}{{ back_button(cancel_path, "Back to Tagging") }}{% endblock %}
 {% block content %}
 <p>{{ count | photos_and_videos }} {{ "has" if count == 1 else "have" }} automatic tags.</p>
 <p class="hint">Removing them takes every tag the tagger added, ratings and restricted tags too, so restricted users may
-    then see some of these items. Tags a human kept stay, and the tagger still never adds a tag a human removed.</p>
+    then see some of these items. Tags a human kept stay.</p>
 
 <form method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">

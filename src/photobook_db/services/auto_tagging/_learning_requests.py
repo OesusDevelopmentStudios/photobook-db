@@ -52,7 +52,6 @@ class TagResult:
 @dataclass(frozen=True)
 class LearnResult:
     model: str | None  # the one used; None while there is nothing to learn
-    rankings: dict[str, float] = field(default_factory=dict)  # of a comparison made now, by model
     missing: dict[str, list[Picture]] = field(default_factory=dict)  # by model: read these first, then ask again
     tags: dict[str, TagResult] = field(default_factory=dict)  # each learned tag's own test
     add: dict[str, list[int]] = field(default_factory=dict)  # by tag: items it would add the tag to
@@ -65,7 +64,6 @@ class LearnResult:
     def from_json(cls, data: dict[str, Any]) -> "LearnResult":
         return cls(
             data["model"],
-            data["rankings"],
             {model: [Picture(**picture) for picture in pictures] for model, pictures in data["missing"].items()},
             {tag: TagResult(**result) for tag, result in data["tags"].items()},
             data["add"],
@@ -96,11 +94,10 @@ class ApplyRequest:
 class ApplyResult:
     add: list[list[str]]  # for each picture
     take_back: list[list[str]]
-    missing: list[Picture]  # without a fingerprint by the model: read these first
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "ApplyResult":
-        return cls(data["add"], data["take_back"], [Picture(**picture) for picture in data["missing"]])
+        return cls(data["add"], data["take_back"])

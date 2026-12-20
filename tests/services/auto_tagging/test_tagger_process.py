@@ -13,9 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from photobook_db.services.auto_tagging import Fingerprints, Picture, TaggerFailed, TaggerProcess, tagger_command
+from photobook_db.services.auto_tagging import Fingerprints, TaggerProcess, tagger_command
 from photobook_db.services.auto_tagging import _process, _tagger_process
+from photobook_db.services.auto_tagging._fingerprints import Picture
 from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
+from photobook_db.services.auto_tagging._tagger_process import TaggerFailed
 
 from ...helpers import wait_until
 

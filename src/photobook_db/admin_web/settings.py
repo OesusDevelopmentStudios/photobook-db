@@ -17,12 +17,14 @@ from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web._theme import PLASMA_ACCENT_COLORS
-from photobook_db.admin_web.tagging import (
+from photobook_db.admin_web._tagging import (
+    LABELS,
     MODEL_KINDS,
     AutomaticTagsAnswer,
     field_message,
     is_not_possible,
     live_context,
+    restore_page,
     tagger,
     tagging_settings,
     turning_off_page,
@@ -253,13 +255,20 @@ def save_tagging_numbers(
 def restore_tagging_defaults_page(request: Request, session: AdminPage) -> HTMLResponse:
     """Asks first."""
     tagging_settings(request)
-    context = {
-        "session": session,
-        "default_numbers": DEFAULT_NUMBERS,
-        "model_kinds": MODEL_KINDS,
-        "back_path": "/admin/settings?section=tagging",
-    }
-    return templates.TemplateResponse(request, "tagging_settings_restore.html", context)
+    defaults = [(LABELS["cores"], "1", False)]
+    for model, numbers in DEFAULT_NUMBERS.items():
+        shown = f"{numbers.min_examples} human examples, right at least {numbers.min_accuracy}%"
+        defaults.append((MODEL_KINDS[model], shown, False))
+    return restore_page(
+        request,
+        session,
+        "Restore Defaults",
+        "Restore the tagging defaults?",
+        defaults,
+        "The main switch and every category's settings stay.",
+        action="/admin/settings/tagging/restore",
+        back=("/admin/settings?section=tagging", "the settings"),
+    )
 
 
 @router.post("/tagging/restore")

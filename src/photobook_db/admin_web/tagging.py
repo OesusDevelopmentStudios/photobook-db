@@ -6,7 +6,7 @@ picture model and terms and what the tagger did there. The parts the tagger chan
 for the page's script to keep them up to date; Settings → Tagging uses them too, for This computer."""
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
@@ -14,37 +14,28 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
+from photobook_db.admin_web._tagging import (
+    LABELS,
+    AutomaticTagsAnswer,
+    field_message,
+    is_not_possible,
+    live_context,
+    restore_page,
+    tagger,
+    tagging_settings,
+    turning_off_page,
+)
 from photobook_db.admin_web._templates import templates
 from photobook_db.admin_web.namespaces import tags_path
-from photobook_db.services.auto_tagging import (
-    AUTO_TAG_MODES,
-    CATEGORY_NAMESPACE,
-    DEFAULT_NEVER,
-    AutoTagging,
-    AutoTaggingSettings,
-    CategorySettings,
-    CategoryState,
-    HardwareCheck,
-    Suitability,
-)
-from photobook_db.services.tags import TagName
+from photobook_db.services.auto_tagging import AUTO_TAG_MODES, DEFAULT_NEVER, CategorySettings, CategoryState
+from photobook_db.services.tags import CATEGORY_NAMESPACE, TagName
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/tagging")
 
 PAGE_PATH = "/admin/tagging"
-MODEL_KINDS = {"drawings": "Drawings", "photos": "Photos"}
-MODEL_NAMES = {"drawings": "WD ViT Tagger v3", "photos": "DINOv2 small"}
 # Learning shows what the tagger would add and adds nothing; tagging adds, and keeps learning
 MODE_NAMES = {"off": "Off", "learning": "Preview", "tagging": "On"}
-TERM_LISTS = {"skip": "Skip items with", "never": "Never add"}
-_FIELD_LABELS = {
-    "cores": "CPU cores",
-    "min_examples": "Human examples",
-    "min_accuracy": "Right at least",
-    "mode": "Mode",
-    "model": "Picture model",
-}
 
 
 @dataclass(frozen=True)
@@ -62,10 +53,6 @@ class TagRow:
     accuracy: float | None  # in its own test; None: not learned yet
     additions: int | None  # items it would add the tag to, or added it to; None: not ready
     state: str
-
-
-# When turning off with automatic tags left: the answer to the question
-AutomaticTagsAnswer = Literal["", "keep", "remove"]  # "": not asked yet
 
 
 @dataclass(frozen=True)
@@ -181,13 +168,19 @@ def save_category(
 def restore_category_page(request: Request, session: AdminPage, category: str) -> HTMLResponse:
     """Asks first."""
     tag = _category(request, category)
-    context = {
-        "session": session,
-        "category": tag,
-        "default_never": DEFAULT_NEVER,
-        "back_path": category_path(category),
-    }
-    return templates.TemplateResponse(request, "tagging_restore.html", context)
+    defaults = [(LABELS["model"], "Automatic", False), (LABELS["skip"], "nothing", False)]
+    defaults.append((LABELS["never"], " ".join(DEFAULT_NEVER), True))
+    return restore_page(
+        request,
+        session,
+        f"Restore Defaults of {tag.name}",
+        f"Restore the defaults of {tag.name}?",
+        defaults,
+        "Its mode and the automatic tags stay.",
+        action="/admin/tagging/restore",
+        back=(category_path(category), tag.name),
+        fields={"category": tag.name},
+    )
 
 
 @router.post("/restore")
@@ -197,82 +190,8 @@ def restore_category(request: Request, _session: AdminForm, category: Annotated[
     return RedirectResponse(f"{category_path(category)}&saved=true", status_code=303)
 
 
-def turning_off_page(
-    request: Request,
-    session: AdminSession,
-    heading: str,
-    count: int,
-    action: str,
-    fields: dict[str, str],
-    texts: dict[str, str],
-    cancel_path: str,
-) -> HTMLResponse:
-    """Asks whether to keep or remove the automatic tags of so many items, and sends the form again with the answer.
-    texts: fields of several lines."""
-    context = {
-        "session": session,
-        "heading": heading,
-        "count": count,
-        "action": action,
-        "fields": fields,
-        "texts": texts,
-        "cancel_path": cancel_path,
-    }
-    return templates.TemplateResponse(request, "tagging_off.html", context)
-
-
 def category_path(category: str) -> str:
     return f"{PAGE_PATH}?{urlencode({'category': category})}"
-
-
-def tagger(request: Request) -> AutoTagging:
-    """Tagging exists only in the auto-tagging edition."""
-    found: AutoTagging | None = request.app.state.auto_tagger
-    if found is None:
-        raise PageError(404, "This edition of photobook-db has no auto tagging.")
-
-    return found
-
-
-def tagging_settings(request: Request) -> AutoTaggingSettings:
-    tagger(request)
-    return request.app.state.auto_tagging
-
-
-def is_not_possible(hardware: HardwareCheck | None) -> bool:
-    return hardware is not None and hardware.suitability == Suitability.NOT_POSSIBLE
-
-
-def live_context(request: Request) -> dict[str, object]:
-    """What the parts the tagger changes need, on the pages and alone."""
-    settings = tagging_settings(request)
-    return {
-        "hardware": settings.hardware(),
-        "is_on": settings.is_on(),
-        "model_kinds": MODEL_KINDS,
-        "model_names": MODEL_NAMES,
-    }
-
-
-def field_message(problem: Problem, term_lines: dict[str, list[int]] | None = None) -> str:
-    """Names the field as the pages do, and a term by its line."""
-    errors = problem.extra.get("errors", []) if problem.code == "validation_error" else []
-    if not errors:
-        return problem_message(problem)
-
-    return " ".join(
-        f"{_field_label(error['field'], term_lines or {})}: {error['message'].rstrip('.')}." for error in errors
-    )
-
-
-def _field_label(field: str, term_lines: dict[str, list[int]]) -> str:
-    first, _, rest = field.partition(".")
-    if first in TERM_LISTS:
-        return f"{TERM_LISTS[first]}, line {term_lines[first][int(rest)]}" if rest else TERM_LISTS[first]
-    if first in MODEL_KINDS and rest:
-        return f"{MODEL_KINDS[first]}, {_FIELD_LABELS[rest]}"
-
-    return _FIELD_LABELS.get(field, field)
 
 
 def _terms(text: str) -> list[tuple[int, str]]:

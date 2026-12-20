@@ -33,31 +33,31 @@ def learn_category(request: LearnRequest, store: Fingerprints) -> LearnResult:
     first, when due; the rules learned replace the category's rules in the file."""
     counts = numpy.array(request.human_tag_counts, numpy.int64)
     examples = {tag: _examples(items) for tag, items in request.tags.items()}
-    model, rankings = request.model, {}
+    model = request.model
     if model is None:
-        choice, compared_now, missing = _chosen_model(request, counts, examples, store)
+        choice, missing = _chosen_model(request, counts, examples, store)
         if choice is None:  # also while pictures must be read for the comparison
             return LearnResult(None, missing=missing)
 
-        model, rankings = choice.model, choice.rankings if compared_now else {}
+        model = choice.model
 
     min_examples, min_accuracy = request.numbers[model]
     learnable = {tag: one for tag, one in examples.items() if len(one.yes) >= min_examples}
     key = MODELS[model].key
     if not learnable:
         store.save_rules(request.category, key, {})
-        return LearnResult(model, rankings)
+        return LearnResult(model)
 
     missing_pictures = store.missing(key, request.pictures)
     if missing_pictures:
-        return LearnResult(model, rankings, {model: missing_pictures})
+        return LearnResult(model, {model: missing_pictures})
 
     vectors = _matrix(store, key, request.pictures)
     tags = list(learnable)
     learned = learn(
         counts, dict(enumerate(learnable.values())), lambda places: vectors[places], min_accuracy / 100
     )
-    result = LearnResult(model, rankings)
+    result = LearnResult(model)
     rules: dict[str, StoredRule] = {}
     for index, tag in enumerate(tags):
         one, items = learned[index], learnable[tag]
@@ -77,51 +77,49 @@ def learn_category(request: LearnRequest, store: Fingerprints) -> LearnResult:
 
 
 def apply_rules(request: ApplyRequest, store: Fingerprints) -> ApplyResult:
-    """With the category's rules of its last learning; none if it learned nothing yet."""
+    """With the category's rules of its last learning; none if it learned nothing yet. A picture without a fingerprint
+    by the model gets none either: the server sends only those it has read."""
     key = MODELS[request.model].key
-    missing = store.missing(key, request.pictures)
-    if missing:
-        return ApplyResult([], [], missing)
-
     rules = store.rules(request.category, key)
     add: list[list[str]] = [[] for _ in request.pictures]
     take_back: list[list[str]] = [[] for _ in request.pictures]
-    if not rules or not request.pictures:
-        return ApplyResult(add, take_back, [])
+    found = store.vectors(key, request.pictures) if rules else {}
+    places = [place for place, picture in enumerate(request.pictures) if picture in found]
+    if not places:
+        return ApplyResult(add, take_back)
 
-    vectors = _matrix(store, key, request.pictures)
+    vectors = _stacked(found, [request.pictures[place] for place in places])
     for tag, stored in rules.items():
         rule = Rule(numpy.frombuffer(stored.weights, "<f4"), stored.bias, stored.add_from, stored.take_back_below)
-        for place, score in enumerate(scores(vectors, rule)):
+        for place, score in zip(places, scores(vectors, rule)):
             if score >= rule.add_from and tag not in request.tags[place]:
                 add[place].append(tag)
             elif score < rule.take_back_below and tag in request.automatic[place]:
                 take_back[place].append(tag)
 
-    return ApplyResult(add, take_back, [])
+    return ApplyResult(add, take_back)
 
 
 def _chosen_model(
     request: LearnRequest, counts: NDArray[numpy.int64], examples: dict[str, TagExamples], store: Fingerprints
-) -> tuple[ModelChoice | None, bool, dict[str, list[Picture]]]:
-    """The category's model, whether it was compared now, and the pictures to read with each model before the
-    comparison can be made. The one chosen before stays until a comparison is due; None while no tag has the lowest
-    number of examples."""
+) -> tuple[ModelChoice | None, dict[str, list[Picture]]]:
+    """The category's model, and the pictures to read with each model before the comparison can be made. The one
+    chosen before stays until a comparison is due; None while no tag has the lowest number of examples."""
     before = store.model_choice(request.category)
     tagged = _tagged(counts)
     if before is not None and not comparison_is_due(tagged, before.tagged_items):
-        return before, False, {}
+        return before, {}
 
     lowest = min(min_examples for min_examples, _percent in request.numbers.values())
     candidates = dict(enumerate(one for one in examples.values() if len(one.yes) >= lowest))
     if not candidates:
-        return before, False, {}
+        return before, {}
 
     items = items_to_compare(counts, candidates)
     compared = [request.pictures[item] for item in items]
     missing = {name: pictures for name in MODELS if (pictures := store.missing(MODELS[name].key, compared))}
     if missing:
-        return None, False, missing
+        return None, missing
 
     def loader(name: str) -> Callable[[Indices], Floats]:
         return lambda places: _matrix(store, MODELS[name].key, [request.pictures[place] for place in places])
@@ -129,7 +127,7 @@ def _chosen_model(
     rankings = rank_models(items, counts, candidates, {name: loader(name) for name in MODELS})
     choice = ModelChoice(better_model(rankings, None if before is None else before.model), tagged, rankings)
     store.save_model_choice(request.category, choice)
-    return choice, True, {}
+    return choice, {}
 
 
 def _examples(items: TagItems) -> TagExamples:
@@ -142,7 +140,10 @@ def _tagged(counts: NDArray[numpy.int64]) -> int:
 
 def _matrix(store: Fingerprints, key: str, pictures: list[Picture]) -> Floats:
     """In the pictures' order; each of them must have a fingerprint."""
-    found = store.vectors(key, pictures)
+    return _stacked(store.vectors(key, pictures), pictures)
+
+
+def _stacked(found: dict[Picture, bytes], pictures: list[Picture]) -> Floats:
     return numpy.stack([numpy.frombuffer(found[picture], "<f2") for picture in pictures]).astype(numpy.float32)
 
 

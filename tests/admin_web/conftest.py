@@ -15,14 +15,8 @@ from httpx2 import Response
 
 from photobook_db import admin_web
 from photobook_db.services.auth import Role
-from photobook_db.services.auto_tagging import (
-    AutoTaggingSettings,
-    CategoryState,
-    HardwareCheck,
-    Machine,
-    Suitability,
-)
-from photobook_db.services.auto_tagging._availability import GIB
+from photobook_db.services.auto_tagging import AutoTaggingSettings, CategoryState, HardwareCheck, Suitability
+from photobook_db.services.auto_tagging._availability import GIB, Machine
 from photobook_db.services.tags import TagName, TagsService
 
 from ..helpers import PASSWORD

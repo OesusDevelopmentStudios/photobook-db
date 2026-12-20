@@ -16,7 +16,7 @@
 {% if not_possible %}
 <p class="error" role="alert">Not possible on this computer: {{ hardware.shortfalls | join("; ") }}.</p>
 {% elif block is none %}
-<p>No values in <a href="{{ categories_path }}">category</a>.</p>
+<p>No categories yet: add values to the <a href="{{ categories_path }}">category</a> namespace.</p>
 {% else %}
 {% set category = block.settings.category %}
 {# The script shows the chosen category at once; without it, Show does. #}
@@ -41,13 +41,13 @@
     {% endif %}
     {{ category_progress(block, is_on) }}
     <fieldset class="choices">
-        <legend>Mode</legend>
+        <legend>{{ tagging_labels.mode }}</legend>
         {% for mode, name in mode_names.items() %}
         <label><input type="radio" name="mode" value="{{ mode }}"{% if mode == block.form.mode %} checked{% endif %}>
             {{ name }}</label>
         {% endfor %}
     </fieldset>
-    <label>Picture model
+    <label>{{ tagging_labels.model }}
         <span class="field-with-note">
             <select name="model">
                 <option value=""{% if block.form.model == "" %} selected{% endif %}>Automatic</option>
@@ -59,10 +59,10 @@
             {{ model_now(block, model_kinds, model_names) }}
         </span>
     </label>
-    <label>Skip items with
+    <label>{{ tagging_labels.skip }}
         <textarea name="skip" rows="2" spellcheck="false">{{ block.form.skip }}</textarea>
     </label>
-    <label>Never add
+    <label>{{ tagging_labels.never }}
         <textarea name="never" rows="2" spellcheck="false">{{ block.form.never }}</textarea>
     </label>
     <button type="submit">Save</button>

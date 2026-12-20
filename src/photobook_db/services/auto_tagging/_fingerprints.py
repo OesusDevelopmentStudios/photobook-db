@@ -58,28 +58,24 @@ class Fingerprints:
     def prepare(self) -> None:
         """Makes the file, or replaces one that is damaged or of another format; once, when the server starts."""
         try:
-            if self._is_usable():
-                self._prepare_learned()
-                return
+            usable = self._is_usable()
         except sqlite3.DatabaseError as error:
             _logger.warning("The fingerprints in %s are damaged (%s); they are made again", self._path, error)
+            usable = False
 
-        for suffix in ("", "-wal", "-shm"):
-            self._path.with_name(f"{self._path.name}{suffix}").unlink(missing_ok=True)
+        if not usable:
+            for suffix in ("", "-wal", "-shm"):
+                self._path.with_name(f"{self._path.name}{suffix}").unlink(missing_ok=True)
 
         with self._connection() as connection:
-            connection.execute("PRAGMA journal_mode = WAL")
+            if not usable:
+                connection.execute("PRAGMA journal_mode = WAL")
+                connection.execute(f"PRAGMA user_version = {_FORMAT}")
+            # Each one if missing: a file may be from before the tables of what was learned
             connection.execute(
-                "CREATE TABLE fingerprint (sha256 BLOB NOT NULL, model TEXT NOT NULL, revision INTEGER NOT NULL, "
-                "vector BLOB NOT NULL, PRIMARY KEY (sha256, model)) WITHOUT ROWID"
+                "CREATE TABLE IF NOT EXISTS fingerprint (sha256 BLOB NOT NULL, model TEXT NOT NULL, "
+                "revision INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (sha256, model)) WITHOUT ROWID"
             )
-            connection.execute(f"PRAGMA user_version = {_FORMAT}")
-
-        self._prepare_learned()
-
-    def _prepare_learned(self) -> None:
-        """Also in a file from before they were kept: its fingerprints took hours to make."""
-        with self._connection() as connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS model_choice (category TEXT PRIMARY KEY, model TEXT NOT NULL, "
                 "tagged_items INTEGER NOT NULL, rankings TEXT NOT NULL)"

@@ -14,36 +14,30 @@ import pytest
 from sqlalchemy import text
 
 from photobook_db.db import Database
-from photobook_db.services.auto_tagging import (
+from photobook_db.services.auto_tagging import AutoTagging, CategoryState, Fingerprints, HardwareCheck, Suitability
+from photobook_db.services.auto_tagging import _service
+from photobook_db.services.auto_tagging._availability import GIB, Machine
+from photobook_db.services.auto_tagging._fingerprints import ModelChoice, Picture, StoredRule
+from photobook_db.services.auto_tagging._learning_requests import (
     ApplyRequest,
     ApplyResult,
-    AutoTagging,
-    CategoryState,
-    Fingerprints,
-    HardwareCheck,
     LearnRequest,
     LearnResult,
-    Machine,
-    ModelChoice,
-    Picture,
-    Suitability,
-    TaggerFailed,
     TagResult,
-    TooFewExamples,
 )
-from photobook_db.services.auto_tagging import _service
-from photobook_db.services.auto_tagging._availability import GIB
-from photobook_db.services.auto_tagging._fingerprints import StoredRule
 from photobook_db.services.auto_tagging._models import MODELS
 from photobook_db.services.auto_tagging._service import (
     LEARN_AFTER_CHANGES_SECONDS,
     LEARN_AT_MOST_EVERY_SECONDS,
     RETRY_AFTER_FAILURE_SECONDS,
+    TooFewExamples,
 )
+from photobook_db.services.auto_tagging._tagger_process import TaggerFailed
 from photobook_db.services.media import AutomaticChanges
 from photobook_db.services.tags import TagName
 
 from ..media.origins_library import TAGGED, Library
+from .settings_changes import change_cores, change_numbers
 
 SUITABLE = HardwareCheck(Suitability.SUITABLE, Machine("x86_64", True, 4, 4 * GIB, GIB), {}, [])
 READY = TagResult(80, 0.95, 0.5, True)
@@ -60,7 +54,7 @@ class FakeTagger:
         self.unreadable: set[str] = set()  # sha256
         self.learned: Callable[[LearnRequest], LearnResult] = lambda request: LearnResult(request.model)
         self.applied: Callable[[ApplyRequest], ApplyResult] = lambda request: ApplyResult(
-            [[] for _ in request.pictures], [[] for _ in request.pictures], []
+            [[] for _ in request.pictures], [[] for _ in request.pictures]
         )
         self.fails = False
         self.stopped = False
@@ -83,8 +77,8 @@ class FakeTagger:
         return LearnResult(request.model, missing={model: missing}) if missing else self.learned(request)
 
     def apply(self, request: ApplyRequest) -> ApplyResult:
-        missing = self.store.missing(MODELS[request.model].key, request.pictures)
-        return ApplyResult([], [], missing) if missing else self.applied(request)
+        assert not self.store.missing(MODELS[request.model].key, request.pictures)  # the server sends what it read
+        return self.applied(request)
 
     def end_if_idle(self) -> None:
         pass
@@ -172,7 +166,7 @@ def adding(tag: str, *places: int) -> Callable[[LearnRequest], LearnResult]:
 
 def applying(tag: str) -> Callable[[ApplyRequest], ApplyResult]:
     """Adds the tag to every picture."""
-    return lambda request: ApplyResult([[tag] for _ in request.pictures], [[] for _ in request.pictures], [])
+    return lambda request: ApplyResult([[tag] for _ in request.pictures], [[] for _ in request.pictures])
 
 
 # When it works
@@ -334,7 +328,7 @@ def test_learning_only_shows_what_it_would_add(setup: Setup) -> None:
 
 def test_asks_to_learn_the_tags_of_the_learned_kinds_from_its_items(setup: Setup) -> None:
     library = setup.library
-    library.auto_tagging.change_numbers("drawings", 20, 90)
+    change_numbers(library.auto_tagging, "drawings", 20, 90)
     skipped = library.add_media("white", ("general:sketch",)).id
     items = [
         library.add_media(f"#{index * 9:02x}6060", (
@@ -368,7 +362,7 @@ def test_asks_to_learn_the_tags_of_the_learned_kinds_from_its_items(setup: Setup
 
 def test_a_tag_a_human_kept_teaches_as_a_humans_tag(setup: Setup) -> None:
     library = setup.library
-    library.auto_tagging.change_numbers("drawings", 20, 90)
+    change_numbers(library.auto_tagging, "drawings", 20, 90)
     items = [library.add_media(f"#{index * 9:02x}6060", ("general:house",)).id for index in range(21)]
     library.give(items[0], "auto", "general:house")
     library.give(items[1], "kept", "general:house")
@@ -385,7 +379,7 @@ def test_a_tag_a_human_kept_teaches_as_a_humans_tag(setup: Setup) -> None:
 
 def test_blocked_tags_are_its_clear_noes(setup: Setup) -> None:
     library = setup.library
-    library.auto_tagging.change_numbers("drawings", 20, 90)
+    change_numbers(library.auto_tagging, "drawings", 20, 90)
     items = [library.add_media(f"#{index * 9:02x}6060", ("general:house",)).id for index in range(21)]
     library.give(items[0], "auto", "general:house")
     library.change(items[0], remove=("general:house",))
@@ -471,7 +465,7 @@ def test_the_taggers_own_changes_do_not_make_it_learn_again(setup: Setup) -> Non
     learned_once(setup)
     lacks = setup.library.add_media("blue", ("general:summer",)).id
     setup.tagger.learned = adding("general:house", 1)
-    setup.library.auto_tagging.change_numbers("drawings", 60, 90)  # learns again at once, adding house
+    change_numbers(setup.library.auto_tagging, "drawings", 60, 90)  # learns again at once, adding house
     setup.run()
     assert setup.library.origins(lacks)["general:house"] == "auto"
     setup.tagger.learn_requests.clear()
@@ -484,7 +478,7 @@ def test_the_taggers_own_changes_do_not_make_it_learn_again(setup: Setup) -> Non
 def test_a_settings_change_is_learned_at_once(setup: Setup) -> None:
     learned_once(setup)
 
-    setup.library.auto_tagging.change_numbers("drawings", 80, 90)
+    change_numbers(setup.library.auto_tagging, "drawings", 80, 90)
 
     assert setup.run() > 0
     assert setup.tagger.learn_requests[0].numbers["drawings"] == (80, 90)
@@ -693,7 +687,7 @@ def test_the_tagger_starts_with_one_core_when_there_is_work(setup: Setup) -> Non
 def test_a_new_number_of_cores_starts_a_new_tagger(setup: Setup) -> None:
     learned_once(setup)
 
-    setup.library.auto_tagging.change_cores(2)
+    change_cores(setup.library.auto_tagging, 2)
     setup.run()
 
     assert setup.started_with == [1, 2]
@@ -775,7 +769,7 @@ def test_a_new_category_with_a_gone_ones_name_starts_afresh(setup: Setup, gone: 
 
 def test_tags_with_a_third_of_the_examples_needed_are_kept_with_what_they_lack(setup: Setup) -> None:
     library = setup.library
-    library.auto_tagging.change_numbers("drawings", 21, 90)  # a third: 7
+    change_numbers(library.auto_tagging, "drawings", 21, 90)  # a third: 7
     items = []
     for index in range(21):
         tags = ("general:tree", *(("general:house",) if index < 7 else ()), *(("general:barn",) if index < 7 else ()))
@@ -790,8 +784,8 @@ def test_tags_with_a_third_of_the_examples_needed_are_kept_with_what_they_lack(s
 
 def test_under_automatic_before_a_model_is_chosen_they_lack_what_the_first_comparison_needs(setup: Setup) -> None:
     library = setup.library
-    library.auto_tagging.change_numbers("drawings", 21, 90)
-    library.auto_tagging.change_numbers("photos", 30, 90)
+    change_numbers(library.auto_tagging, "drawings", 21, 90)
+    change_numbers(library.auto_tagging, "photos", 30, 90)
     for index in range(7):
         library.add_media(f"#{index * 12:02x}4080", ("general:house",))
     setup.turn_on(model=None)

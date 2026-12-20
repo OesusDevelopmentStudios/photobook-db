@@ -15,15 +15,15 @@ from photobook_db.services.auto_tagging import (
     AutoTaggingSettings,
     CategorySettings,
     HardwareCheck,
-    Machine,
     ModelNumbers,
     Suitability,
 )
-from photobook_db.services.auto_tagging._availability import GIB
+from photobook_db.services.auto_tagging._availability import GIB, Machine
 from photobook_db.services.tags import TagName
 
 from ...helpers import raised_problem
 from ..media.origins_library import Library
+from .settings_changes import change_cores, change_numbers
 
 SCRAPS = TagName("category", "scraps")  # a category of the admin's, with a name no code knows
 
@@ -57,20 +57,25 @@ def test_each_model_has_its_own_numbers(library: Library) -> None:
     settings = library.auto_tagging
     assert (settings.numbers("drawings"), settings.numbers("photos")) == (ModelNumbers(60, 90), ModelNumbers(100, 90))
 
-    settings.change_numbers("drawings", 40, 85)
-    settings.change_numbers("photos", 150, 95)
+    change_numbers(settings, "drawings", 40, 85)
+    change_numbers(settings, "photos", 150, 95)
 
     assert (settings.numbers("drawings"), settings.numbers("photos")) == (ModelNumbers(40, 85), ModelNumbers(150, 95))
 
 
 @pytest.mark.parametrize(
     ("min_examples", "min_accuracy", "field"),
-    [(19, 90, "min_examples"), (10_001, 90, "min_examples"), (60, 49, "min_accuracy"), (60, 100, "min_accuracy")],
+    [
+        (19, 90, "drawings.min_examples"),
+        (10_001, 90, "drawings.min_examples"),
+        (60, 49, "drawings.min_accuracy"),
+        (60, 100, "drawings.min_accuracy"),
+    ],
 )
 def test_numbers_out_of_their_limits_are_refused(
     library: Library, min_examples: int, min_accuracy: int, field: str
 ) -> None:
-    problem = raised_problem(lambda: library.auto_tagging.change_numbers("drawings", min_examples, min_accuracy))
+    problem = raised_problem(lambda: change_numbers(library.auto_tagging, "drawings", min_examples, min_accuracy))
 
     assert (problem.code, problem.extra["errors"][0]["field"]) == ("validation_error", field)
     assert library.auto_tagging.numbers("drawings") == ModelNumbers(60, 90)
@@ -78,13 +83,13 @@ def test_numbers_out_of_their_limits_are_refused(
 
 @pytest.mark.parametrize(("min_examples", "min_accuracy"), [(20, 50), (10_000, 99)])
 def test_the_limits_themselves_are_allowed(library: Library, min_examples: int, min_accuracy: int) -> None:
-    library.auto_tagging.change_numbers("drawings", min_examples, min_accuracy)
+    change_numbers(library.auto_tagging, "drawings", min_examples, min_accuracy)
 
     assert library.auto_tagging.numbers("drawings") == ModelNumbers(min_examples, min_accuracy)
 
 
 def test_an_unknown_model_has_no_numbers(library: Library) -> None:
-    problem = raised_problem(lambda: library.auto_tagging.change_numbers("paintings", 60, 90))
+    problem = raised_problem(lambda: change_numbers(library.auto_tagging, "paintings", 60, 90))
 
     assert problem.extra["errors"][0]["field"] == "model"
 
@@ -93,7 +98,7 @@ def test_a_category_under_automatic_is_compared_first_at_the_lowest_minimum(libr
     settings = library.auto_tagging
     assert settings.lowest_min_examples() == 60
 
-    settings.change_numbers("drawings", 150, 90)
+    change_numbers(settings, "drawings", 150, 90)
 
     assert settings.lowest_min_examples() == 100
 
@@ -160,7 +165,7 @@ def test_a_tag_that_is_no_category_is_not_found(library: Library, tag: TagName) 
 def test_restoring_the_defaults_resets_the_numbers_but_not_the_switch_or_the_categories(library: Library) -> None:
     settings = library.auto_tagging
     settings.turn(False)
-    settings.change_numbers("photos", 150, 95)
+    change_numbers(settings, "photos", 150, 95)
     settings.change_category(SCRAPS, "tagging", "drawings", ["general:sketch"], [])
 
     settings.restore_defaults()
@@ -254,20 +259,20 @@ def test_the_tagger_has_one_core_unless_the_admin_gives_it_more(library: Library
     settings = settings_on(library, 8)
     assert (settings.cores(), settings.max_cores()) == (1, 4)
 
-    settings.change_cores(4)
+    change_cores(settings, 4)
 
     assert settings.cores() == 4
 
 
 @pytest.mark.parametrize("cores", [0, 5])
 def test_at_most_half_of_the_computers_cores(library: Library, cores: int) -> None:
-    problem = raised_problem(lambda: settings_on(library, 9).change_cores(cores))
+    problem = raised_problem(lambda: change_cores(settings_on(library, 9), cores))
 
     assert problem.extra["errors"][0]["field"] == "cores"
 
 
 def test_a_computer_with_fewer_cores_now_gets_what_it_has(library: Library) -> None:
-    settings_on(library, 8).change_cores(4)
+    change_cores(settings_on(library, 8), 4)
 
     assert settings_on(library, 4).cores() == 2
     assert settings_on(library, 1).max_cores() == 1
@@ -284,7 +289,7 @@ def test_before_the_check_the_limit_is_half_of_this_processs_cores(
 
 def test_restoring_the_defaults_gives_one_core_again(library: Library) -> None:
     settings = settings_on(library, 8)
-    settings.change_cores(3)
+    change_cores(settings, 3)
 
     settings.restore_defaults()
 

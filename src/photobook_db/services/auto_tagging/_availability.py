@@ -71,7 +71,7 @@ class StartupCheck:
         self._start_tagger = start_tagger
         self._forced = forced
         self._result: HardwareCheck | None = None
-        self._taggers: list[TaggerProcess] = []
+        self._tagger: TaggerProcess | None = None  # check_hardware() starts one
         self._stopping = False
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -88,8 +88,8 @@ class StartupCheck:
         """Ends its tagger process, if it still runs."""
         with self._lock:
             self._stopping = True
-            taggers = list(self._taggers)
-        for tagger in taggers:
+            tagger = self._tagger
+        if tagger is not None:
             tagger.stop()
         if self._thread is not None:
             self._thread.join()
@@ -110,9 +110,8 @@ class StartupCheck:
             if self._stopping:
                 raise TaggerFailed("The server stops")
 
-            tagger = self._start_tagger(fingerprints_file)
-            self._taggers.append(tagger)
-            return tagger
+            self._tagger = self._start_tagger(fingerprints_file)
+            return self._tagger
 
 
 def _described(check: HardwareCheck) -> str:

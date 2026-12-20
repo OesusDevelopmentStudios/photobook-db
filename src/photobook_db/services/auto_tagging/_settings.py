@@ -109,28 +109,17 @@ class AutoTaggingSettings:
         cores = hardware.machine.cores if hardware is not None else len(os.sched_getaffinity(0))
         return max(1, cores // 2)
 
-    def change_cores(self, cores: int) -> None:
-        """Raises 422 validation_error for fewer than one or more than max_cores()."""
-        _check_within("cores", cores, (1, self.max_cores()))
-        self._settings.set(CORES_SETTING, cores)
-        self._changed()
-
     def lowest_min_examples(self) -> int:
         """For a category under Automatic before its first comparison: the examples that make the comparison due."""
         return min(self.numbers(model).min_examples for model in PICTURE_MODELS)
 
-    def change_numbers(self, model: str, min_examples: int, min_accuracy: int) -> None:
-        """Raises 422 validation_error for an unknown model or a number out of its limits."""
-        _check_numbers(model, ModelNumbers(min_examples, min_accuracy))
-        self._store_numbers({model: ModelNumbers(min_examples, min_accuracy)})
-        self._changed()
-
     def change_numbers_and_cores(self, numbers: dict[str, ModelNumbers], cores: int) -> None:
-        """All of them or none, as the web admin's form saves them. Raises 422 validation_error naming the first field
-        out of its limits: `cores`, or a model's, e.g. `drawings.min_examples`."""
+        """All of them or none, as the web admin's form saves them; a model left out keeps its numbers. Raises 422
+        validation_error naming the first field out of its limits: `cores`, or a model's, e.g. `drawings.min_examples`,
+        or `model` for an unknown one. The cores: at most max_cores()."""
         _check_within("cores", cores, (1, self.max_cores()))
         for model, model_numbers in numbers.items():
-            _check_numbers(model, model_numbers, field_prefix=f"{model}.")
+            _check_numbers(model, model_numbers)
 
         self._store_numbers(numbers)
         self._settings.set(CORES_SETTING, cores)
@@ -295,12 +284,12 @@ def _replace_terms(session: Session, category_id: int, terms: dict[str, list[str
         session.add_all(AutoTagTerm(category_tag_id=category_id, kind=kind, term=term) for term in kind_terms)
 
 
-def _check_numbers(model: str, numbers: ModelNumbers, field_prefix: str = "") -> None:
+def _check_numbers(model: str, numbers: ModelNumbers) -> None:
     if model not in PICTURE_MODELS:
         raise validation_error("model", f"One of {', '.join(PICTURE_MODELS)}")
 
-    _check_within(f"{field_prefix}min_examples", numbers.min_examples, MIN_EXAMPLES_LIMITS)
-    _check_within(f"{field_prefix}min_accuracy", numbers.min_accuracy, MIN_ACCURACY_LIMITS)
+    _check_within(f"{model}.min_examples", numbers.min_examples, MIN_EXAMPLES_LIMITS)
+    _check_within(f"{model}.min_accuracy", numbers.min_accuracy, MIN_ACCURACY_LIMITS)
 
 
 def _check_within(field: str, value: int, limits: tuple[int, int]) -> None:

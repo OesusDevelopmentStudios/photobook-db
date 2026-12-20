@@ -29,8 +29,8 @@
 {% if "tagging" in sections and not not_possible %}
 {% set searchable = searchable + [
     ("tagging", "tagging-computer", "This computer", "hardware speed seconds picture suitable recommended check"),
-    ("tagging", "tagging-cores", "CPU cores", "processor threads tagger speed load"),
-    ("tagging", "tagging-numbers", "Human examples and Right at least",
+    ("tagging", "tagging-cores", tagging_labels.cores, "processor threads tagger speed load"),
+    ("tagging", "tagging-numbers", tagging_labels.min_examples + " and " + tagging_labels.min_accuracy,
      "model drawings photos accuracy minimum restore defaults"),
 ] %}
 {% endif %}
@@ -184,7 +184,7 @@
                 <dd>{{ computer(hardware, model_kinds) }}</dd>
             </dl>
             <div class="setting" id="tagging-cores">
-                <label>CPU cores
+                <label>{{ tagging_labels.cores }}
                     <select name="cores">
                         {% for cores in range(1, max_cores + 1) %}
                         <option{% if cores == tagging_form.cores %} selected{% endif %}>{{ cores }}</option>
@@ -193,7 +193,8 @@
                 </label>
             </div>
             <table class="setting" id="tagging-numbers">
-                <tr><th>Picture model</th><th>Human examples</th><th>Right at least (%)</th></tr>
+                <tr><th>{{ tagging_labels.model }}</th><th>{{ tagging_labels.min_examples }}</th>
+                    <th>{{ tagging_labels.min_accuracy }} (%)</th></tr>
                 {% for model, numbers in tagging_form.numbers.items() %}
                 <tr>
                     <td>{{ model_kinds[model] }}: {{ model_names[model] }}</td>

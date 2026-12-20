@@ -9,9 +9,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from photobook_db.services.access import AccessService, Restrictions
-from photobook_db.services.auto_tagging import CATEGORY_NAMESPACE, AutoTaggingSettings
-from photobook_db.services.media import MediaService
+from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.jobs import JobInfo, Relayout
+from photobook_db.services.media import MediaService
 from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.search import (
     renamed_in_term,
@@ -22,6 +22,7 @@ from photobook_db.services.search import (
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
+    CATEGORY_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     META_NAMESPACE,
     Implication,
