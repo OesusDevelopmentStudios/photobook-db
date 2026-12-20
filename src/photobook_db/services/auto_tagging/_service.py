@@ -134,6 +134,8 @@ class AutoTagging:
         self._gone: set[TagName] = set()  # categories renamed, merged or deleted since the last step
         self._new: set[int] = set()  # media to tag at once: new, back, or with a new file
         self._changed: set[int] = set()  # media whose human tags changed
+        # By category and model: media whose pictures the tagger's last answer asked for, not read yet
+        self._to_read: dict[TagName, dict[str, list[int]]] = {}
         self._unreadable: set[Picture] = set()  # tried again after a restart
         self._failed_at: float | None = None
         self._wake = threading.Event()
@@ -232,6 +234,7 @@ class AutoTagging:
         with self._lock:
             for state in self._states.values():
                 state.learned_at = None
+            self._to_read.clear()  # the model may be another now
 
         self._wake.set()
 
@@ -247,6 +250,7 @@ class AutoTagging:
             gone, self._gone = self._gone, set()
             for category in gone:
                 self._states.pop(category, None)
+                self._to_read.pop(category, None)
         if gone:
             self._fingerprints.forget_categories(str(category) for category in gone)
 
@@ -325,13 +329,20 @@ class AutoTagging:
         category = settings.category
         state = self._state(category)
         rules = self._settings.tagger_rules(category)
+        if self._read_on(category, rules):
+            return
+
         items = self._readable(self._media.tagging_items(category), rules)
         human_examples, request = self._learn_request(settings, items, rules)
         result = self._current_tagger().learn(request)
         state.pictures, state.model = len(items), result.model
         if result.missing:
-            state.unread = len(set().union(*result.missing.values()))
-            self._read(result.missing, items)
+            media_ids = {_picture(item): item.id for item in items}
+            with self._lock:
+                self._to_read[category] = {
+                    model: [media_ids[picture] for picture in pictures] for model, pictures in result.missing.items()
+                }
+            self._read_on(category, rules)
             return
 
         state.unread, state.tags = 0, result.tags
@@ -346,6 +357,31 @@ class AutoTagging:
 
         changes = self._changes(items, _by_item(result.add, len(items)), _by_item(result.take_back, len(items)))
         self._apply(changes, rules)
+
+    def _read_on(self, category: TagName, rules: CategoryRules) -> bool:
+        """The next part of the pictures the tagger's last answer asked for, without asking it again: a large category's
+        question is large. Gives whether any were left."""
+        with self._lock:
+            to_read = self._to_read.pop(category, {})
+            rest = {model: media_ids[READ_IN_ONE_STEP:] for model, media_ids in to_read.items()}
+            rest = {model: media_ids for model, media_ids in rest.items() if media_ids}
+            if rest:
+                self._to_read[category] = rest
+        if not to_read:
+            return False
+
+        self._state(category).unread = len(set().union(*rest.values()))
+        parts = {model: set(media_ids[:READ_IN_ONE_STEP]) for model, media_ids in to_read.items()}
+        # As they are now: one may have left the category, got another file or been read meanwhile
+        items = self._readable(self._media.tagging_items(category, list(set().union(*parts.values()))), rules)
+        missing = {
+            model: self._fingerprints.missing(
+                MODELS[model].key, [_picture(item) for item in items if item.id in media_ids]
+            )
+            for model, media_ids in parts.items()
+        }
+        self._read(missing, items)
+        return True
 
     def _changes(
         self, items: list[TaggingItem], added: list[list[str]], taken_back: list[list[str]]

@@ -16,6 +16,8 @@ from pathlib import Path
 FINGERPRINTS_FILE_NAME = "autotag.sqlite3"  # in the data folder
 _FORMAT = 1  # grows when the table or what a fingerprint holds changes; a file of another format is replaced
 _BUSY_TIMEOUT_SECONDS = 5.0
+_LOOKED_UP_AT_MOST = 900  # pictures; for more, all of the model's fingerprints are read (SQLite before 3.32 takes at
+# most 999 values in a statement)
 
 _logger = logging.getLogger(__name__)
 
@@ -96,19 +98,29 @@ class Fingerprints:
 
     def missing(self, model: str, pictures: Iterable[Picture]) -> list[Picture]:
         """Those without a fingerprint of their revision by that model, in the order given."""
+        pictures = list(pictures)
         with self._connection() as connection:
-            rows = connection.execute("SELECT sha256, revision FROM fingerprint WHERE model = ?", (model,))
-            present = {Picture(sha256.hex(), revision) for sha256, revision in rows}
+            present = self._found(connection, model, set(pictures), "x''")  # without the vectors
 
         return [picture for picture in pictures if picture not in present]
 
     def vectors(self, model: str, pictures: Iterable[Picture]) -> dict[Picture, bytes]:
         """Those that have one."""
-        wanted = set(pictures)
         with self._connection() as connection:
-            rows = connection.execute("SELECT sha256, revision, vector FROM fingerprint WHERE model = ?", (model,))
-            found = ((Picture(sha256.hex(), revision), vector) for sha256, revision, vector in rows)
-            return {picture: vector for picture, vector in found if picture in wanted}
+            return self._found(connection, model, set(pictures), "vector")
+
+    @staticmethod
+    def _found(connection: sqlite3.Connection, model: str, pictures: set[Picture], column: str) -> dict[Picture, bytes]:
+        """A few are looked up one by one: all of a model's fingerprints may be hundreds of megabytes. For many, reading
+        all of them is quicker."""
+        query = f"SELECT sha256, revision, {column} FROM fingerprint WHERE model = ?"
+        hashes = {bytes.fromhex(picture.sha256) for picture in pictures}
+        if len(hashes) <= _LOOKED_UP_AT_MOST:
+            rows = connection.execute(f"{query} AND sha256 IN ({', '.join('?' * len(hashes))})", (model, *hashes))
+        else:
+            rows = connection.execute(query, (model,))
+        found = ((Picture(sha256.hex(), revision), one) for sha256, revision, one in rows)
+        return {picture: one for picture, one in found if picture in pictures}
 
     def model_choice(self, category: str) -> ModelChoice | None:
         with self._connection() as connection:

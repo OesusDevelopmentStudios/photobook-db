@@ -226,7 +226,7 @@ def test_reads_what_it_lacks_in_small_parts_then_learns(setup: Setup) -> None:
 
     assert setup.auto_tagging.step()  # reads the first part
     assert setup.tagger.read_requests == [("drawings", READ_AT_ONCE)] * (READ_IN_ONE_STEP // READ_AT_ONCE)
-    assert setup.auto_tagging.state(TAGGED).unread == len(items)
+    assert setup.auto_tagging.state(TAGGED).unread == len(items) - READ_IN_ONE_STEP
 
     setup.run()
 
@@ -234,6 +234,73 @@ def test_reads_what_it_lacks_in_small_parts_then_learns(setup: Setup) -> None:
     assert len(read(setup.fingerprints, "drawings", pictures)) == len(items)
     state = setup.auto_tagging.state(TAGGED)
     assert (state.pictures, state.unread, state.learned_at) == (len(items), 0, setup.clock.now)
+
+
+def reading_five(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> list[Picture]:
+    """Two of them at each step; after the first step."""
+    monkeypatch.setattr(_service, "READ_IN_ONE_STEP", 2)
+    items = [setup.library.add_media(f"#{index * 40:02x}4080", ("general:house",)) for index in range(5)]
+    setup.turn_on()
+    setup.auto_tagging.step()
+    return [Picture(item.sha256, 0) for item in items]
+
+
+def test_while_it_reads_it_does_not_ask_the_tagger_again(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    reading_five(setup, monkeypatch)
+    unread = [setup.auto_tagging.state(TAGGED).unread]
+
+    for _ in range(2):
+        assert setup.auto_tagging.step()
+        unread.append(setup.auto_tagging.state(TAGGED).unread)
+    asked_while_reading = len(setup.tagger.learn_requests)
+    setup.run()
+
+    assert (unread, asked_while_reading) == ([3, 1, 0], 1)
+    assert len(setup.tagger.learn_requests) == 2
+    assert setup.auto_tagging.state(TAGGED).learned_at == setup.clock.now
+
+
+def test_an_item_added_while_it_reads_is_read_before_it_learns(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    pictures = reading_five(setup, monkeypatch)
+
+    added = setup.library.add_media(f"#{5 * 40:02x}4080", ("general:house",))
+    setup.run()
+
+    assert setup.tagger.learn_requests[-1].pictures == [*pictures, Picture(added.sha256, 0)]
+    assert setup.auto_tagging.state(TAGGED).learned_at == setup.clock.now
+
+
+def test_a_picture_read_meanwhile_is_not_read_again(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    pictures = reading_five(setup, monkeypatch)
+    save(setup.fingerprints, "drawings", pictures[2:4])  # as when they were tagged as new items
+    setup.tagger.read_requests.clear()
+
+    setup.run()
+
+    assert setup.tagger.read_requests == [("drawings", 1)]
+
+
+def test_a_settings_change_while_it_reads_asks_the_tagger_again(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    reading_five(setup, monkeypatch)
+
+    setup.turn_on(model="photos")
+    setup.auto_tagging.step()
+
+    assert [request.model for request in setup.tagger.learn_requests] == ["drawings", "photos"]
+    assert setup.tagger.read_requests[-1] == ("photos", 2)
+
+
+def test_each_model_reads_only_the_pictures_asked_of_it(setup: Setup) -> None:
+    for colour in ("red", "blue", "green"):
+        setup.library.add_media(colour, ("general:house",))
+    setup.turn_on(model=None)
+    setup.tagger.learn = lambda request: LearnResult(
+        None, missing={"drawings": request.pictures[:1], "photos": request.pictures[1:]}
+    )
+
+    setup.auto_tagging.step()
+
+    assert sorted(setup.tagger.read_requests) == [("drawings", 1), ("photos", 2)]
 
 
 def test_tagging_adds_what_it_learned_and_takes_back_its_own(setup: Setup) -> None:

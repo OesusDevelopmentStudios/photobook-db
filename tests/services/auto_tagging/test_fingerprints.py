@@ -3,13 +3,15 @@
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from photobook_db.services.auto_tagging import Fingerprints, ModelChoice, Picture
+from photobook_db.services.auto_tagging import _fingerprints
 from photobook_db.services.auto_tagging._fingerprints import StoredRule
 
-HOUSE, TREE = Picture("a1" * 32, 0), Picture("b2" * 32, 0)
+HOUSE, TREE, BARN = Picture("a1" * 32, 0), Picture("b2" * 32, 0), Picture("c3" * 32, 0)
 TURNED_HOUSE = Picture(HOUSE.sha256, 1)
 
 
@@ -25,20 +27,48 @@ def fingerprints(path: Path) -> Fingerprints:
     return prepared
 
 
+@pytest.fixture(params=["looked up", "all read"])
+def both_ways(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A few pictures are looked up one by one; for many, all of the model's fingerprints are read."""
+    if request.param == "all read":
+        monkeypatch.setattr(_fingerprints, "_LOOKED_UP_AT_MOST", 0)
+
+
+@pytest.mark.usefixtures("both_ways")
 def test_says_which_pictures_have_none(fingerprints: Fingerprints) -> None:
-    fingerprints.save("drawings-1", [(HOUSE, b"house")])
+    fingerprints.save("drawings-1", [(HOUSE, b"house"), (BARN, b"barn")])
 
     assert fingerprints.missing("drawings-1", [TREE, HOUSE]) == [TREE]
     assert fingerprints.missing("photos-1", [TREE, HOUSE]) == [TREE, HOUSE]  # each model makes its own
     assert fingerprints.vectors("drawings-1", [TREE, HOUSE]) == {HOUSE: b"house"}
 
 
+@pytest.mark.usefixtures("both_ways")
 def test_a_changed_file_needs_a_new_one(fingerprints: Fingerprints) -> None:
     fingerprints.save("drawings-1", [(HOUSE, b"house")])
 
     assert fingerprints.missing("drawings-1", [TURNED_HOUSE]) == [TURNED_HOUSE]
     fingerprints.save("drawings-1", [(TURNED_HOUSE, b"turned")])
     assert fingerprints.vectors("drawings-1", [HOUSE, TURNED_HOUSE]) == {TURNED_HOUSE: b"turned"}
+
+
+def test_more_pictures_than_sqlite_takes_values_in_one_statement(
+    fingerprints: Fingerprints, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fingerprints.save("drawings-1", [(HOUSE, b"house"), (TREE, b"tree")])
+    connect = sqlite3.connect
+
+    def connect_with_a_low_limit(*arguments: Any, **options: Any) -> sqlite3.Connection:
+        connection = connect(*arguments, **options)
+        connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 3)
+        return connection
+
+    monkeypatch.setattr(_fingerprints.sqlite3, "connect", connect_with_a_low_limit)
+    monkeypatch.setattr(_fingerprints, "_LOOKED_UP_AT_MOST", 2)  # with the model, as many values as SQLite takes
+
+    assert fingerprints.missing("drawings-1", [HOUSE, BARN]) == [BARN]
+    assert fingerprints.missing("drawings-1", [HOUSE, TREE, BARN]) == [BARN]
+    assert fingerprints.vectors("drawings-1", [HOUSE, TREE, BARN]) == {HOUSE: b"house", TREE: b"tree"}
 
 
 def test_drops_those_of_files_that_are_gone(fingerprints: Fingerprints) -> None:
