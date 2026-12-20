@@ -3,7 +3,8 @@
 Every photo and video in photobook-db is described by its tags. You add them in the Photobook app; the server
 arranges the files in folders by some of them and keeps the vocabulary. As the admin, you manage that vocabulary in
 the web admin under **Namespaces**: add, rename, merge and delete tags, give tags an owner, and say which tags imply
-others.
+others. In the auto-tagging edition the server also adds tags by itself, as it learned them: see
+[Auto tagging](auto-tagging.md).
 
 ## Namespaces
 

@@ -8,7 +8,9 @@ The server runs in a container with Podman; the container image brings everythin
 
 ## What you need
 
-- A Linux computer with systemd. The container image is for amd64 and arm64 (a 64-bit Raspberry Pi OS).
+- A Linux computer with systemd. The container image is for amd64 and arm64 (a 64-bit Raspberry Pi OS). The
+  auto-tagging edition is for both too, but needs a faster computer: on a Raspberry Pi it is not recommended
+  ([Auto tagging](auto-tagging.md)).
 - **Podman 4.6 or newer**.
 - A name or address under which your other devices reach it, e.g. `raspberrypi.local`.
 

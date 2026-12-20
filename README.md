@@ -24,6 +24,12 @@ Pi.
 
 How namespaces, owners and implications work, and how the admin manages them: [Tags](docs/tags.md).
 
+## Auto tagging
+
+The auto-tagging edition learns from the tags people give and tags the other photos and videos of a category by
+itself, on the server's computer, without any network access. It needs a faster computer than the standard edition,
+and is not recommended on a Raspberry Pi: [Auto tagging](docs/auto-tagging.md).
+
 ## Development
 
 Needs Python 3.12 or newer. Development instructions and rules are available in [CONTRIBUTING.md](CONTRIBUTING.md).

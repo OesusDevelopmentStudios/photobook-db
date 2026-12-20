@@ -14,8 +14,8 @@
 Description=photobook-db photo and video library server
 
 [Container]
-# The released image for amd64 and arm64. For an image you built yourself, use localhost/photobook-db:latest
-# and remove AutoUpdate.
+# The released image for amd64 and arm64; latest-autotag for the edition that tags photos and videos by itself
+# (docs/auto-tagging.md). For an image you built yourself, use localhost/photobook-db:latest and remove AutoUpdate.
 Image=ghcr.io/oesusdevelopmentstudios/photobook-db:latest
 AutoUpdate=registry
 ContainerName=photobook-db

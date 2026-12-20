@@ -14,7 +14,8 @@ The install script does all of this for you. It asks where things go, each with 
 curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh
 ```
 
-Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.3.2` for a fixed release.
+Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.3.3` for a fixed release, or
+`| sh -s -- --auto-tagging` for the edition that tags photos and videos by itself ([Auto tagging](auto-tagging.md)).
 
 The script also adds a small helper next to the container. With it, the web admin changes the server's port and
 folders and installs updates: see [Server Management](#server-management).
@@ -25,7 +26,20 @@ running the script later with `--replace` adds it.
 ## What you need
 
 - **Podman 4.6 or newer**, with systemd. Fedora, Ubuntu 24.04 and Debian 13 have it.
-- About 230 MB for the container image (with FFmpeg, for videos), and room for your photos and videos.
+- About 230 MB for the container image (with FFmpeg, for videos), and room for your photos and videos. The
+  auto-tagging edition, which tags photos and videos by itself, needs about 500 MB and a faster computer:
+
+| | Standard | Auto tagging: minimum | Auto tagging: recommended |
+|---|---|---|---|
+| Processor | 64-bit Intel, AMD or ARM | Intel or AMD with AVX2 (most since 2013–2015); ARM with dot product (ARMv8.2) | a desktop or server processor of the last 5 years |
+| Cores | 1 | 4 | 6 or more |
+| Memory | 1 GB | 4 GB (below 2 GB it is not possible) | 8 GB |
+| Extra disk space | – | 1 GB | 1 GB |
+| Graphics card | not used | not needed, not used | not needed, not used |
+| One picture, one core | – | at most 5 seconds | about 1 second a drawing, 0.1 seconds a photo |
+| First reading of 10,000 pictures, one core | – | drawings up to 14 hours | drawings about 3 hours, photos about 15 minutes; with 4 cores, drawings about 1 hour 15 minutes |
+
+Auto tagging is not recommended on a Raspberry Pi and similar small boards: see [Auto tagging](auto-tagging.md).
 
 ## 1. Install Podman
 
@@ -104,6 +118,8 @@ EOF
 - **Other devices too**, e.g. the app on a laptop: `PublishPort=8737:8737`. If the computer has a firewall,
   open the port, e.g. on Fedora:
   `sudo firewall-cmd --add-port=8737/tcp --permanent && sudo firewall-cmd --reload`.
+- **Auto tagging**, on a computer that has what it needs (above):
+  `Image=ghcr.io/oesusdevelopmentstudios/photobook-db:latest-autotag`. See [Auto tagging](auto-tagging.md).
 
 ## 4. Start it
 
