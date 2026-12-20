@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "photobook-db",
-    "version": "0.3.3.dev0"
+    "version": "0.3.3rc1"
   },
   "paths": {
     "/api/v1/server/info": {
