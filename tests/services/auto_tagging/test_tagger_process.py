@@ -240,6 +240,31 @@ def test_without_the_lock_it_loads_no_model_whatever_it_is_asked(tmp_path: Path)
     assert (process.returncode, process.stderr) == (0, "")
 
 
+def test_stopping_while_the_process_ends_by_itself(tmp_path: Path) -> None:
+    """The requesting thread lets go of a process that ended just while stop() looks at it."""
+    killed: list[bool] = []
+
+    class Ended:
+        def kill(self) -> None:
+            killed.append(True)
+
+    class Vanishing(TaggerProcess):
+        looks = 0
+
+        @property
+        def _process(self) -> Ended | None:
+            self.looks += 1
+            return Ended() if self.looks == 1 else None
+
+        @_process.setter
+        def _process(self, _value: object) -> None:
+            pass
+
+    Vanishing([sys.executable, str(FAKE_TAGGER), str(tmp_path / "autotag.sqlite3")]).stop()
+
+    assert killed == [True]
+
+
 def test_the_command_runs_the_installed_process(tmp_path: Path, fingerprints: Fingerprints) -> None:
     """Without models it starts, locks itself, and fails only once it needs one."""
     tagger = TaggerProcess(tagger_command(tmp_path / "no-models", tmp_path / "autotag.sqlite3", cores=1))

@@ -168,6 +168,25 @@ def test_an_item_that_changes_its_category_loses_the_taggers_tags_without_blocks
     assert library.blocks(item) == set()
 
 
+def test_a_category_that_comes_with_a_tag_by_implication_counts_too(library: Library) -> None:
+    item = library.add_media("red", ("general:house",)).id
+    library.give(item, "auto", "general:house")
+    library.imply("general:camera", "category:photo")
+
+    library.change(item, add=("general:camera",))
+
+    assert library.origins(item) == {"general:camera": "user"}
+
+
+def test_a_category_that_comes_with_an_implication_the_admin_adds_counts_too(library: Library) -> None:
+    item = library.add_media("red", ("general:house", "general:camera")).id
+    library.give(item, "auto", "general:house")
+
+    library.tag_admin.add_implication(TagName("general", "camera"), "category:photo", None)
+
+    assert library.origins(item) == {"general:camera": "user"}
+
+
 def test_a_renamed_category_keeps_the_taggers_tags(library: Library) -> None:
     item = library.add_media("red", ("general:house",)).id
     library.give(item, "auto", "general:house")

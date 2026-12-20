@@ -445,15 +445,17 @@ class AutoTagging:
                     self._unreadable.update(picture for picture, _path in batch if picture.sha256 in failed)
 
     def _thumbnail(self, item: TaggingItem) -> Path | None:
-        """Made again if missing."""
+        """Made again if missing, from where the file is now: it may have moved since the items were read."""
         try:
-            return self._previews.thumbnail_file(
-                self._storage.absolute_path(item.storage_path),
-                item.sha256,
-                THUMBNAIL_SIZE,
-                item.revision,
-                item.video_duration_ms,
-            )
+            path = self._previews.thumbnail_path(item.sha256, THUMBNAIL_SIZE, item.revision)
+            if path.exists():
+                return path
+
+            with self._storage.changing_files():
+                source = self._storage.absolute_path(self._media.get_media(item.id).storage_path)
+                return self._previews.thumbnail_file(
+                    source, item.sha256, THUMBNAIL_SIZE, item.revision, item.video_duration_ms
+                )
         except (OSError, Problem) as error:
             _logger.warning("No picture of %s for the tagger: %s", item.storage_path, error)
             return None

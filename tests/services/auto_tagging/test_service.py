@@ -6,6 +6,7 @@ The media, tags and settings are real."""
 
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -337,6 +338,23 @@ def test_a_picture_it_cannot_read_is_left_out(setup: Setup) -> None:
     setup.run()
 
     assert setup.tagger.learn_requests[-1].pictures == [Picture(readable.sha256, 0)]
+
+
+def test_a_missing_thumbnail_is_made_from_where_the_file_is_now(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    item = setup.library.add_media("red", ("general:house",))
+    setup.library.previews.delete_thumbnails(item.sha256)
+    media = setup.library.media
+    read_before_it_moved = media.tagging_items
+    monkeypatch.setattr(
+        media,
+        "tagging_items",
+        lambda *arguments: [replace(one, storage_path="gone/red.jpg") for one in read_before_it_moved(*arguments)],
+    )
+    setup.turn_on()
+
+    setup.run()
+
+    assert setup.tagger.learn_requests[-1].pictures == [Picture(item.sha256, 0)]
 
 
 # When it learns again

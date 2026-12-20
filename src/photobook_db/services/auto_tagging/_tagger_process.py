@@ -85,8 +85,9 @@ class TaggerProcess:
         """For good, at once, also in the middle of a request: what it had not answered is done again another time."""
         with self._starting:
             self._stopped = True
-            if self._process is not None:
-                self._process.kill()
+            process = self._process  # once: the requesting thread may let go of one that ended by itself
+            if process is not None:
+                process.kill()
 
         with self._requesting:  # a request in progress fails now
             if self._process is not None:
