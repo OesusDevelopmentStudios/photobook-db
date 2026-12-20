@@ -26,15 +26,16 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]  # amd64, and arm64 on the processor itself rather than emulated
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - name: Build the standard edition
-        run: docker build --target standard --tag photobook-db .
+        run: docker build --file Containerfile --target standard --tag photobook-db .
       - name: Build the auto-tagging edition
-        run: docker build --target autotag --tag photobook-db:autotag .
+        run: docker build --file Containerfile --target autotag --tag photobook-db:autotag .
       - name: Run the models
         run: tools/check_autotag_image.sh photobook-db:autotag
         env:
