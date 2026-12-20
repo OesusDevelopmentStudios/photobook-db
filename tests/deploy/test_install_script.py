@@ -491,6 +491,24 @@ def test_refuses_auto_tagging_before_it_existed(machine: Machine, version: str) 
     assert not machine.unit_file.exists()
 
 
+def test_a_release_before_auto_tagging_does_not_ask(machine: Machine) -> None:
+    code, shown = install_answering(machine, ["", "", "", "", "n"], "--version", "0.3.2")  # no answer for auto tagging
+
+    assert code == 0, shown
+    assert "Tag photos and videos automatically?" not in shown
+    assert image_lines(machine) == [f"Image={IMAGE}:0.3.2"]
+
+
+def test_an_auto_tagging_unit_gets_the_standard_edition_of_a_release_before_auto_tagging(machine: Machine) -> None:
+    assert install(machine, "--yes", "--auto-tagging").returncode == 0
+
+    result = install(machine, "--yes", "--replace", "--version", "0.3.2")
+
+    assert result.returncode == 0, result.stderr
+    assert image_lines(machine) == [f"Image={IMAGE}:0.3.2"]
+    assert "photobook-db 0.3.2 has no auto tagging: the server gets the standard edition." in result.stdout
+
+
 @pytest.mark.parametrize(("answer", "tag"), [("y", "latest-autotag"), ("", "latest")])
 def test_asks_whether_to_tag_automatically(machine: Machine, answer: str, tag: str) -> None:
     code, shown = install_answering(machine, ["", "", "", "", "n", answer])
@@ -602,6 +620,20 @@ def test_the_units_edition_stays_whatever_the_computer_lacks(machine: Machine) -
     assert image_lines(machine)[0] == f"Image={IMAGE}:latest-autotag"
 
 
+def test_an_auto_tagging_unit_under_2_gb_stays_but_is_told_it_tags_nothing(machine: Machine) -> None:
+    assert install(machine, "--yes", "--auto-tagging").returncode == 0
+    machine.set_hardware(memory_kb=GIB_KB)
+
+    result = install(machine, "--yes", "--replace")
+
+    assert result.returncode == 0, result.stderr
+    assert image_lines(machine) == [f"Image={IMAGE}:latest-autotag", "AutoUpdate=registry"]  # not forced by itself
+    told = "Auto tagging is not possible on this computer; the server tags nothing without --force-auto-tagging:\n"
+    assert told + "  Memory: 1.0 GB, at least 2.0 GB\n" in result.stdout
+    assert "not recommended" not in result.stdout
+    assert "Tagging page" not in result.stdout
+
+
 def test_a_forced_unit_stays_forced_and_is_not_refused(machine: Machine) -> None:
     machine.set_hardware(memory_kb=GIB_KB)
     assert install(machine, "--yes", "--force-auto-tagging").returncode == 0
@@ -610,6 +642,8 @@ def test_a_forced_unit_stays_forced_and_is_not_refused(machine: Machine) -> None
 
     assert result.returncode == 0, result.stderr
     assert image_lines(machine) == [f"Image={IMAGE}:latest-autotag", "AutoUpdate=registry", FORCE_LINE]
+    assert "tags nothing" not in result.stdout
+    assert "Tagging page" in result.stdout
 
 
 def test_switches_to_the_standard_edition_and_back(machine: Machine) -> None:

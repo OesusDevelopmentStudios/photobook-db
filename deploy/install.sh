@@ -303,7 +303,14 @@ elif [ "$boot" = no ] && [ "$linger" = yes ]; then
     [ "$change_linger" = disable-linger ] || wanted_by=graphical-session.target
 fi
 
-# The edition. One the unit has already stays the default, whatever this computer lacks: the admin chose it.
+# The edition. One the unit has already stays the default, whatever this computer lacks: the admin chose it. A release
+# from before auto tagging has only the standard one.
+if [ -n "$version" ] && ! has_auto_tagging "$version"; then
+    [ "$auto_tagging" != yes ] || fail "auto tagging comes with photobook-db $AUTO_TAGGING_SINCE; $version has none"
+    [ "$default_auto_tagging" = no ] \
+        || echo "photobook-db $version has no auto tagging: the server gets the standard edition."
+    auto_tagging=no
+fi
 shortfalls=$(auto_tagging_shortfalls "$database")
 possible=yes
 [ "$(memory_kb)" -ge "$LEAST_MEMORY_KB" ] || possible=no
@@ -315,14 +322,15 @@ if [ "$possible" = no ] && [ "$force_auto_tagging" = no ] && [ "$default_auto_ta
         printf '%s\n' "$shortfalls" | sed 's/^/  /'
     fi
     auto_tagging=no
+elif [ "$possible" = no ] && [ "$force_auto_tagging" = no ] && [ "$existing_forced" = no ] \
+    && [ "$auto_tagging" != no ]; then
+    echo "Auto tagging is not possible on this computer; the server tags nothing without --force-auto-tagging:"
+    printf '%s\n' "$shortfalls" | sed 's/^/  /'
 elif [ -n "$shortfalls" ] && [ "$auto_tagging" != no ]; then
     echo "Auto tagging is not recommended on this computer; it may work, but slowly:"
     printf '%s\n' "$shortfalls" | sed 's/^/  /'
 fi
 [ -n "$auto_tagging" ] || auto_tagging=$(ask_yes_no "Tag photos and videos automatically?" "$default_auto_tagging")
-if [ "$auto_tagging" = yes ] && [ -n "$version" ] && ! has_auto_tagging "$version"; then
-    fail "auto tagging comes with photobook-db $AUTO_TAGGING_SINCE; $version has none"
-fi
 forced=no
 if [ "$auto_tagging" = yes ] && { [ "$force_auto_tagging" = yes ] || [ "$existing_forced" = yes ]; }; then
     forced=yes
@@ -449,7 +457,7 @@ else
     echo "Log in to the web admin at http://localhost:$port/admin"
 fi
 echo "Then connect the desktop app to http://localhost:$port"
-if [ "$auto_tagging" = yes ]; then
+if [ "$auto_tagging" = yes ] && { [ "$possible" = yes ] || [ "$forced" = yes ]; }; then
     echo "Auto tagging starts per category, on the web admin's Tagging page."
 fi
 if [ "$wanted_by" = graphical-session.target ]; then
