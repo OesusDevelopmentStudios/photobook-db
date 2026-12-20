@@ -1,15 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The lock cannot be undone, so each test locks a Python process of its own."""
+"""The lock cannot be undone, so each test tries it in a Python process of its own."""
 
 import subprocess
 import sys
 
 import pytest
-
-from photobook_db.services.auto_tagging import _network_lock
-from photobook_db.services.auto_tagging._network_lock import NetworkLockFailed, refuse_network
 
 LOCK = "from photobook_db.services.auto_tagging._network_lock import refuse_network; refuse_network()\n"
 
@@ -55,15 +52,31 @@ def test_files_and_pipes_still_work() -> None:
     assert (result.returncode, result.stderr) == (0, "")
 
 
-def test_an_unknown_processor_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_network_lock.platform, "machine", lambda: "riscv64")
+# Also these in a process of their own: if the change did not hold, the lock would stay on the test's process.
+REFUSED = (
+    "\ntry:\n"
+    "    _network_lock.refuse_network()\n"
+    "except _network_lock.NetworkLockFailed as failure:\n"
+    "    print(failure)\n"
+    "import socket; socket.socket().close(); print('still opens sockets')\n"
+)
 
-    with pytest.raises(NetworkLockFailed, match="riscv64"):
-        refuse_network()
+
+def refused(change: str) -> str:
+    """What refuse_network() says after the change, and that the process may still open sockets."""
+    code = "from photobook_db.services.auto_tagging import _network_lock\n" + change + REFUSED
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert (result.returncode, result.stderr) == (0, "")
+    return result.stdout
 
 
-def test_a_lock_without_effect_is_noticed(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_network_lock, "_install", lambda _program: None)
+def test_an_unknown_processor_is_refused() -> None:
+    said = refused("_network_lock.platform.machine = lambda: 'riscv64'")
 
-    with pytest.raises(NetworkLockFailed, match="still opens sockets"):
-        refuse_network()
+    assert said == "no network lock for the processor riscv64\nstill opens sockets\n"
+
+
+def test_a_lock_without_effect_is_noticed() -> None:
+    said = refused("_network_lock._install = lambda program: None")
+
+    assert said == "the kernel accepted the network lock but still opens sockets\nstill opens sockets\n"

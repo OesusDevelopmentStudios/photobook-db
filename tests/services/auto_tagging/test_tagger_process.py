@@ -19,6 +19,8 @@ from photobook_db.services.auto_tagging import Fingerprints, Picture, TaggerFail
 from photobook_db.services.auto_tagging import _process, _tagger_process
 from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
 
+from ...helpers import wait_until
+
 FAKE_TAGGER = Path(__file__).with_name("fake_tagger.py")
 
 
@@ -182,7 +184,11 @@ def test_one_that_hangs_is_ended(
     assert not tagger.running
 
 
-def test_stopping_the_server_does_not_wait_for_a_picture(tagger: TaggerProcess, pictures: Pictures) -> None:
+def test_stopping_the_server_does_not_wait_for_a_picture(tmp_path: Path, pictures: Pictures) -> None:
+    """At normal priority: at the lowest, a busy computer gives the killed process no time to end."""
+    tagger = TaggerProcess(
+        [sys.executable, str(FAKE_TAGGER), str(tmp_path / "autotag.sqlite3"), NORMAL_PRIORITY]
+    )
     failures: list[str] = []
 
     def work() -> None:
@@ -191,17 +197,17 @@ def test_stopping_the_server_does_not_wait_for_a_picture(tagger: TaggerProcess, 
         except TaggerFailed as failure:
             failures.append(str(failure))
 
-    worker = threading.Thread(target=work)
+    worker = threading.Thread(target=work, daemon=True)  # so that a stop that waits fails, not hangs
     worker.start()
-    while not tagger.running:
-        time.sleep(0.01)
+    wait_until(lambda: tagger.running, 60, "tagger process")
 
     time.sleep(0.3)  # in the middle of the picture
     started_at = time.monotonic()
     tagger.stop()
-    worker.join()
+    worker.join(60)
 
-    assert time.monotonic() - started_at < 3
+    assert not worker.is_alive()
+    assert time.monotonic() - started_at < 30  # the picture takes 60
     assert failures == ["The tagger is stopped"]
     assert not tagger.running
     with pytest.raises(TaggerFailed, match="stopped"):  # and it stays so
@@ -266,8 +272,11 @@ def test_stopping_while_the_process_ends_by_itself(tmp_path: Path) -> None:
 
 
 def test_the_command_runs_the_installed_process(tmp_path: Path, fingerprints: Fingerprints) -> None:
-    """Without models it starts, locks itself, and fails only once it needs one."""
-    tagger = TaggerProcess(tagger_command(tmp_path / "no-models", tmp_path / "autotag.sqlite3", cores=1))
+    """Without models it starts, locks itself, and fails only once it needs one. At normal priority: at the lowest, a
+    busy computer may give it no time to end, and it is killed."""
+    tagger = TaggerProcess(
+        tagger_command(tmp_path / "no-models", tmp_path / "autotag.sqlite3", cores=1, normal_priority=True)
+    )
 
     with pytest.raises(TaggerFailed, match="ended with code 1"):
         tagger.fingerprint("drawings", [(Picture("a1" * 32, 0), tmp_path / "house.webp")])

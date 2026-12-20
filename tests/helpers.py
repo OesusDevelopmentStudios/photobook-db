@@ -133,3 +133,12 @@ def wait_for_job(jobs: JobsService, job_id: int) -> JobInfo:
         time.sleep(0.01)
 
     raise AssertionError(f"Job {job_id} did not finish in time")
+
+
+def wait_until(condition: Callable[[], object], seconds: float, what: str) -> None:
+    """Fails rather than hangs: against a hang only, so the time may be generous for a computer busy with other
+    tests."""
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, f"no {what} within {seconds:.0f} seconds"
+        time.sleep(0.01)

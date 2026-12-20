@@ -23,7 +23,7 @@ from photobook_db.services.auto_tagging import FINGERPRINTS_FILE_NAME, TaggerPro
 from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
 from photobook_db.utils.time import utc_now
 
-from .helpers import PASSWORD, raised_problem
+from .helpers import PASSWORD, raised_problem, wait_until
 
 
 def test_creating_the_app_touches_no_files(config: Config) -> None:
@@ -167,9 +167,7 @@ def test_the_auto_tagging_edition_checks_the_computer_and_starts_the_tagger(
     monkeypatch.setattr(app_module, "TaggerProcess", Started)
     with TestClient(create_app(replace(config, auto_tagging_models=tmp_path / "no-models"))) as client:
         state = client.app.state
-        deadline = time.monotonic() + 60
-        while state.auto_tagging.hardware() is None and time.monotonic() < deadline:
-            time.sleep(0.1)
+        wait_until(lambda: state.auto_tagging.hardware() is not None, 120, "hardware check")  # it starts within 60
 
         assert state.auto_tagger is not None
         assert state.auto_tagging.hardware().suitability == "not_possible"

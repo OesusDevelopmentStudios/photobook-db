@@ -6,9 +6,7 @@
 import logging
 import os
 import platform
-import sys
 import threading
-import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -28,32 +26,35 @@ from photobook_db.services.auto_tagging import (
     this_machine,
 )
 from photobook_db.services.auto_tagging._availability import GIB, judged, timed
-from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
 
-from ...helpers import raised_problem
+from ...helpers import raised_problem, wait_until
 from ..media.origins_library import Library
 
-FAKE_TAGGER = Path(__file__).with_name("fake_tagger.py")
 GOOD = Machine("x86_64", has_instructions=True, cores=4, memory=4 * GIB, free_disk=1 * GIB)  # the minimum exactly
 FAST = {"drawings": 5.0, "photos": 0.1}
 
 
-# Only against a hang: on a computer busy with other tests even starting Python can take long
-STARTUP_CHECK_WAIT = 300  # seconds
+class Instant:
+    """In place of the tagger process, which test_tagger_process.py tries: reads every picture at once, so that a busy
+    computer cannot make the check's result another. Keeps its fingerprints file."""
 
+    def __init__(self, fingerprints_file: Path) -> None:
+        self.fingerprints_file = fingerprints_file
+        self.prepared = fingerprints_file.exists()
+        self.stopped = False
 
-def fake_tagger(fingerprints_file: Path) -> TaggerProcess:
-    """As the server starts it for the check: at normal priority."""
-    return TaggerProcess([sys.executable, str(FAKE_TAGGER), str(fingerprints_file), NORMAL_PRIORITY])
+    def fingerprint(self, model: str, pictures: list) -> set[str]:
+        return set()
+
+    def stop(self) -> None:
+        self.stopped = True
 
 
 def wait_for(check: StartupCheck) -> HardwareCheck:
-    deadline = time.monotonic() + STARTUP_CHECK_WAIT
-    while check.result() is None:
-        assert time.monotonic() < deadline
-        time.sleep(0.05)
-
-    return check.result()
+    wait_until(lambda: check.result() is not None, 60, "result of the check")
+    result = check.result()
+    assert result is not None
+    return result
 
 
 # The three results
@@ -209,18 +210,20 @@ def test_a_picture_the_model_cannot_read_fails_the_check(tmp_path: Path) -> None
         timed(Stopwatch(reads=False), tmp_path)
 
 
-def test_the_check_uses_a_fingerprints_file_of_its_own(tmp_path: Path) -> None:
-    files: list[Path] = []
+def test_the_check_uses_a_fingerprints_file_of_its_own() -> None:
+    taggers: list[Instant] = []
 
-    def start(fingerprints_file: Path) -> TaggerProcess:
-        files.append(fingerprints_file)
-        return fake_tagger(fingerprints_file)
+    def start(fingerprints_file: Path) -> Instant:
+        taggers.append(Instant(fingerprints_file))
+        return taggers[-1]
 
     check = check_hardware(GOOD, start)
 
     assert check.suitability == Suitability.SUITABLE
     assert set(check.seconds_per_picture) == {"drawings", "photos"}
-    assert not files[0].exists()  # gone with its temporary folder
+    [tagger] = taggers
+    assert tagger.prepared and tagger.stopped
+    assert not tagger.fingerprints_file.exists()  # gone with its temporary folder
 
 
 def test_models_that_cannot_be_loaded_make_it_not_possible(tmp_path: Path) -> None:
@@ -238,14 +241,14 @@ def test_with_too_little_memory_no_model_is_loaded() -> None:
 
 
 def test_forced_with_too_little_memory_the_models_are_timed() -> None:
-    check = check_hardware(replace(GOOD, memory=GIB), fake_tagger, forced=True)
+    check = check_hardware(replace(GOOD, memory=GIB), Instant, forced=True)
 
     assert check.suitability == Suitability.NOT_RECOMMENDED
     assert set(check.seconds_per_picture) == {"drawings", "photos"}
 
 
 def test_the_check_at_the_start_may_be_forced() -> None:
-    startup = StartupCheck(lambda: replace(GOOD, memory=GIB), fake_tagger, forced=True)
+    startup = StartupCheck(lambda: replace(GOOD, memory=GIB), Instant, forced=True)
 
     startup.start()
     result = wait_for(startup)
@@ -299,7 +302,7 @@ def library(database: Database, tmp_path: Path) -> Library:
 
 def test_the_check_at_the_start_runs_in_the_background_and_is_logged(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
-    check = StartupCheck(lambda: replace(GOOD, cores=2), fake_tagger)
+    check = StartupCheck(lambda: replace(GOOD, cores=2), Instant)
     assert check.result() is None
 
     check.start()
@@ -308,17 +311,18 @@ def test_the_check_at_the_start_runs_in_the_background_and_is_logged(caplog: pyt
 
     assert result.suitability == Suitability.NOT_RECOMMENDED
     [message] = [record.message for record in caplog.records if record.message.startswith("Auto tagging")]
-    assert message.startswith("Auto tagging: not recommended; Cores: 2 of 4; ")
-    assert "; per picture drawings " in message  # a busy computer may add that the fake models are too slow
+    assert message.startswith("Auto tagging: not recommended; Cores: 2 of 4; per picture drawings ")
 
 
 class Hanging:
     """A tagger process that answers only when it is stopped."""
 
     def __init__(self) -> None:
+        self.asked = threading.Event()
         self.stopped = threading.Event()
 
     def fingerprint(self, model: str, pictures: list) -> set[str]:
+        self.asked.set()
         self.stopped.wait()
         raise TaggerFailed("stopped")
 
@@ -330,7 +334,7 @@ def test_a_server_that_stops_ends_the_check_without_waiting() -> None:
     hanging = Hanging()
     check = StartupCheck(lambda: GOOD, lambda _file: hanging)
     check.start()
-    time.sleep(0.2)
+    assert hanging.asked.wait(60)
 
     stopping = threading.Thread(target=check.stop, daemon=True)  # so that a stop that waits fails, not hangs
     stopping.start()

@@ -20,13 +20,14 @@ STARTUP_WAIT=300  # seconds; the check loads both models and times three picture
 echo "== Tests inside the image"
 # The image's own user installs the test tools for itself; the server is installed already. The tests are mounted
 # read-only and without :z, which would relabel the files for SELinux; label=disable lets the container read them.
+# Four workers, as many as the CI machines have cores: each may load the real models.
 "$engine" run --rm --security-opt label=disable -e HOME=/tmp \
     -v "$repository/tests:/opt/photobook-db/tests:ro" "$image" sh -ec '
         python3 -c "import tomllib
 for requirement in tomllib.load(open(\"pyproject.toml\", \"rb\"))[\"project\"][\"optional-dependencies\"][\"dev\"]:
     print(requirement)" > /tmp/dev-requirements.txt
         pip install --quiet --user --no-warn-script-location -r /tmp/dev-requirements.txt
-        python3 -m pytest -p no:cacheprovider tests/services/auto_tagging'
+        python3 -m pytest -p no:cacheprovider -n 4 tests/services/auto_tagging'
 
 echo "== The server's hardware check"
 container=$("$engine" run -d "$image")
