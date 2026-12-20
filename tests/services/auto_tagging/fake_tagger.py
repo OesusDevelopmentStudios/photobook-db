@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from photobook_db.services.auto_tagging._process import run
+from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY, run
 
 
 class FakeModel:
@@ -36,4 +36,4 @@ class FakeModel:
 
 
 if __name__ == "__main__":
-    run(FakeModel, Path(sys.argv[1]))
+    run(FakeModel, Path(sys.argv[1]), NORMAL_PRIORITY not in sys.argv)

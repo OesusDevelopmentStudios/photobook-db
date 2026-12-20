@@ -28,6 +28,7 @@ from photobook_db.services.auto_tagging import (
     this_machine,
 )
 from photobook_db.services.auto_tagging._availability import GIB, judged, timed
+from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
 
 from ...helpers import raised_problem
 from ..media.origins_library import Library
@@ -37,13 +38,13 @@ GOOD = Machine("x86_64", has_instructions=True, cores=4, memory=4 * GIB, free_di
 FAST = {"drawings": 5.0, "photos": 0.1}
 
 
-# Only against a hang: the tagger process runs at the lowest priority, so on a computer busy with other tests it gets
-# its turn late (on a CI machine with 4 cores it once missed 30 seconds)
+# Only against a hang: on a computer busy with other tests even starting Python can take long
 STARTUP_CHECK_WAIT = 300  # seconds
 
 
 def fake_tagger(fingerprints_file: Path) -> TaggerProcess:
-    return TaggerProcess([sys.executable, str(FAKE_TAGGER), str(fingerprints_file)])
+    """As the server starts it for the check: at normal priority."""
+    return TaggerProcess([sys.executable, str(FAKE_TAGGER), str(fingerprints_file), NORMAL_PRIORITY])
 
 
 def wait_for(check: StartupCheck) -> HardwareCheck:

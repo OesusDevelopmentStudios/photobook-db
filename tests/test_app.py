@@ -13,12 +13,14 @@ from fastapi.testclient import TestClient
 from PIL import Image as PillowImage
 from sqlalchemy import select
 
+from photobook_db import app as app_module
 from photobook_db.app import create_app
 from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, open_database
 from photobook_db.db.models import FileMove, ImportFailure, Media, Namespace
 from photobook_db.services.auth import Role
-from photobook_db.services.auto_tagging import FINGERPRINTS_FILE_NAME
+from photobook_db.services.auto_tagging import FINGERPRINTS_FILE_NAME, TaggerProcess
+from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
 from photobook_db.utils.time import utc_now
 
 from .helpers import PASSWORD, raised_problem
@@ -150,10 +152,19 @@ def test_the_standard_edition_has_no_tagger(client: TestClient) -> None:
 
 
 def test_the_auto_tagging_edition_checks_the_computer_and_starts_the_tagger(
-    config: Config, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    config: Config, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without its models here, the check says not possible: auto tagging cannot be turned on."""
+    """Without its models here, the check says not possible: auto tagging cannot be turned on. The check times the
+    computer at normal priority."""
     caplog.set_level(logging.INFO)
+    started: list[list[str]] = []
+
+    class Started(TaggerProcess):
+        def __init__(self, command: list[str]) -> None:
+            started.append(command)
+            super().__init__(command)
+
+    monkeypatch.setattr(app_module, "TaggerProcess", Started)
     with TestClient(create_app(replace(config, auto_tagging_models=tmp_path / "no-models"))) as client:
         state = client.app.state
         deadline = time.monotonic() + 60
@@ -166,3 +177,4 @@ def test_the_auto_tagging_edition_checks_the_computer_and_starts_the_tagger(
 
     assert (config.data_dir / FINGERPRINTS_FILE_NAME).exists()  # prepared by the tagger's thread
     assert any(record.message.startswith("Auto tagging: not possible") for record in caplog.records)
+    assert [NORMAL_PRIORITY in command for command in started] == [True]  # the thread had no work: no tagger

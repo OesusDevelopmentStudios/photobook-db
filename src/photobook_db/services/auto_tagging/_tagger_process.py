@@ -14,6 +14,7 @@ from typing import Any
 
 from photobook_db.services.auto_tagging._fingerprints import Picture
 from photobook_db.services.auto_tagging._learning_requests import ApplyRequest, ApplyResult, LearnRequest, LearnResult
+from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
 
 START_TIMEOUT_SECONDS = 60.0
 PICTURE_TIMEOUT_SECONDS = 120.0  # also for loading the model, on a slow computer under load
@@ -26,10 +27,14 @@ class TaggerFailed(Exception):
     """The message says why, for the log and the admin. The next request starts the process again."""
 
 
-def tagger_command(models_folder: Path, fingerprints_file: Path, cores: int) -> list[str]:
+def tagger_command(
+    models_folder: Path, fingerprints_file: Path, cores: int, normal_priority: bool = False
+) -> list[str]:
+    """normal_priority: for the hardware check."""
     # -I: only installed code, whatever folder the server was started in
     module = "photobook_db.services.auto_tagging._process"
-    return [sys.executable, "-I", "-m", module, str(models_folder), str(fingerprints_file), str(cores)]
+    command = [sys.executable, "-I", "-m", module, str(models_folder), str(fingerprints_file), str(cores)]
+    return [*command, NORMAL_PRIORITY] if normal_priority else command
 
 
 class TaggerProcess:

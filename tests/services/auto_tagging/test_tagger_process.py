@@ -3,7 +3,9 @@
 
 """TaggerProcess with the real process and a fake model (fake_tagger.py)."""
 
+import io
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -14,7 +16,8 @@ from pathlib import Path
 import pytest
 
 from photobook_db.services.auto_tagging import Fingerprints, Picture, TaggerFailed, TaggerProcess, tagger_command
-from photobook_db.services.auto_tagging import _tagger_process
+from photobook_db.services.auto_tagging import _process, _tagger_process
+from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
 
 FAKE_TAGGER = Path(__file__).with_name("fake_tagger.py")
 
@@ -99,6 +102,47 @@ def test_it_gives_way_to_everything_else_and_reports_nothing(
     tagger.fingerprint("drawings", [state])
 
     assert fingerprints.vectors("drawings-1", [state[0]]) == {state[0]: b"19 True 1"}
+
+
+def test_for_the_hardware_check_it_keeps_the_normal_priority(
+    tmp_path: Path, fingerprints: Fingerprints, pictures: Pictures
+) -> None:
+    tagger = TaggerProcess([sys.executable, str(FAKE_TAGGER), str(tmp_path / "autotag.sqlite3"), NORMAL_PRIORITY])
+    [state] = pictures.of("state")
+
+    try:
+        tagger.fingerprint("drawings", [state])
+    finally:
+        tagger.stop()
+
+    assert fingerprints.vectors("drawings-1", [state[0]]) == {state[0]: f"{os.nice(0)} False 1".encode()}
+
+
+def test_it_says_it_is_ready_before_it_gives_way(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """So that a busy computer cannot make its start time out. Run here, in the test's own process."""
+    done: list[object] = []
+    monkeypatch.setattr(_process, "_answers_only", lambda: None)
+    monkeypatch.setattr(_process, "refuse_network", lambda: None)  # never in the test's own process
+    monkeypatch.setattr(_process, "_write", lambda _answers, answer: done.append(answer))
+    monkeypatch.setattr(_process, "_run_behind_everything_else", lambda: done.append("gives way"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+
+    _process.run(lambda _name: None, tmp_path / "autotag.sqlite3")
+
+    assert done == [{"ready": True}, "gives way"]
+
+
+@pytest.mark.parametrize("options, lowest", [([], True), ([NORMAL_PRIORITY], False)])
+def test_the_command_line_chooses_the_priority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, options: list[str], lowest: bool
+) -> None:
+    started: list[bool] = []
+    monkeypatch.setattr(_process, "run", lambda _load, _file, lowest_priority: started.append(lowest_priority))
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "1")  # main() sets it: put back afterwards
+
+    _process.main([str(tmp_path / "models"), str(tmp_path / "autotag.sqlite3"), "1", *options])
+
+    assert started == [lowest]
 
 
 def test_it_ends_when_idle_and_starts_again(tagger: TaggerProcess, pictures: Pictures, clock: Clock) -> None:

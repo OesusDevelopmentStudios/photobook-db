@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 """The tagger process: started by TaggerProcess, it reads requests from stdin and answers on stdout, one line of JSON
-each. It runs at the lowest priority, without a network, and never opens the library's database."""
+each. It runs at the lowest priority (but for the hardware check), without a network, and never opens the library's
+database."""
 
 import json
 import logging
@@ -18,6 +19,7 @@ from photobook_db.services.auto_tagging._models import MODELS, PictureModel, loa
 from photobook_db.services.auto_tagging._network_lock import NetworkLockFailed, refuse_network
 
 _LOWEST_PRIORITY = 19
+NORMAL_PRIORITY = "--normal-priority"  # for the hardware check: it times the computer, not the moment's load
 
 _logger = logging.getLogger(__name__)
 
@@ -25,10 +27,11 @@ _logger = logging.getLogger(__name__)
 def main(arguments: list[str]) -> None:
     models_folder, fingerprints_file, cores = Path(arguments[0]), Path(arguments[1]), int(arguments[2])
     os.environ["OPENBLAS_NUM_THREADS"] = str(cores)  # read by NumPy when it is imported
-    run(lambda name: load_picture_model(models_folder, name, cores), fingerprints_file)
+    lowest_priority = NORMAL_PRIORITY not in arguments
+    run(lambda name: load_picture_model(models_folder, name, cores), fingerprints_file, lowest_priority)
 
 
-def run(load_model: Callable[[str], PictureModel], fingerprints_file: Path) -> None:
+def run(load_model: Callable[[str], PictureModel], fingerprints_file: Path, lowest_priority: bool = True) -> None:
     """Until stdin ends, which it also does when the server is gone."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)-9s tagger: %(message)s")
     answers = _answers_only()
@@ -38,8 +41,9 @@ def run(load_model: Callable[[str], PictureModel], fingerprints_file: Path) -> N
         _write(answers, {"refused": f"The tagger does not run without its network lock: {failure}"})
         return
 
-    _run_behind_everything_else()
-    _write(answers, {"ready": True})
+    _write(answers, {"ready": True})  # before it gives way: a busy computer must not make the start time out
+    if lowest_priority:
+        _run_behind_everything_else()
     worker = _Worker(load_model, Fingerprints(fingerprints_file))
     for line in sys.stdin:
         _write(answers, worker.answer(json.loads(line)))

@@ -152,7 +152,7 @@ def _hardware_check(config: Config, cores: Callable[[], int]) -> StartupCheck:
     models = config.auto_tagging_models
     return StartupCheck(
         lambda: this_machine(config.data_dir),
-        lambda file: TaggerProcess(tagger_command(models, file, cores())),
+        lambda file: TaggerProcess(tagger_command(models, file, cores(), normal_priority=True)),
         config.auto_tagging_forced,
     )
 
