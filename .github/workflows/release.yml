@@ -56,6 +56,37 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
 
+      # The same tags with -autotag: 0.3.3-autotag, 0.3-autotag, latest-autotag
+      - id: meta-autotag
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          flavor: suffix=-autotag,onlatest=true
+
+      # Both editions are built before either is published: a failed build publishes nothing, so no version is left
+      # without its auto-tagging edition. The builds stay in the builder's cache, which the publishing steps reuse. The
+      # auto-tagging edition reuses the standard one's stages; the models are made once, on this amd64 machine, for both.
+      - name: Build the standard edition
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Containerfile
+          target: standard
+          platforms: linux/amd64,linux/arm64
+          push: false
+
+      - name: Build the auto-tagging edition
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Containerfile
+          target: autotag
+          platforms: linux/amd64,linux/arm64
+          push: false
+
       - name: Publish the standard edition
         uses: docker/build-push-action@v7
         with:
@@ -67,17 +98,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}  # also links the package to this repository on GitHub
 
-      # The same tags with -autotag: 0.3.3-autotag, 0.3-autotag, latest-autotag
-      - id: meta-autotag
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.IMAGE }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-          flavor: suffix=-autotag,onlatest=true
-
-      # Reuses the stages the standard edition built; the models are made once, on this amd64 machine, for both
       - name: Publish the auto-tagging edition
         uses: docker/build-push-action@v7
         with:

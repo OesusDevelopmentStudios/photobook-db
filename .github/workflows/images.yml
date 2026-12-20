@@ -12,8 +12,11 @@ on:
     branches: [master]
     paths:
       - Containerfile
+      - .containerignore
       - pyproject.toml
       - "tools/**"
+      - "deploy/host/**"  # in the image
+      - "src/photobook_db/*.py"  # the server's start, which the check waits for
       - "src/photobook_db/services/auto_tagging/**"
       - "tests/services/auto_tagging/**"
       - .github/workflows/images.yml
