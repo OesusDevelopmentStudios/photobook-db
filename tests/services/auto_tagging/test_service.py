@@ -663,6 +663,19 @@ def test_tags_with_a_third_of_the_examples_needed_are_kept_with_what_they_lack(s
     assert setup.auto_tagging.state(TAGGED).too_few == {"general:house": TooFewExamples(7, 14)}
 
 
+def test_under_automatic_before_a_model_is_chosen_they_lack_what_the_first_comparison_needs(setup: Setup) -> None:
+    library = setup.library
+    library.auto_tagging.change_numbers("drawings", 21, 90)
+    library.auto_tagging.change_numbers("photos", 30, 90)
+    for index in range(7):
+        library.add_media(f"#{index * 12:02x}4080", ("general:house",))
+    setup.turn_on(model=None)
+
+    setup.run()
+
+    assert setup.auto_tagging.state(TAGGED).too_few == {"general:house": TooFewExamples(7, 14)}
+
+
 @pytest.mark.parametrize(
     "turning_off",
     [

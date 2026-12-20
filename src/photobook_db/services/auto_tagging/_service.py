@@ -315,7 +315,9 @@ class AutoTagging:
 
         state.unread, state.tags = 0, result.tags
         state.additions = {tag: len(places) for tag, places in result.add.items()}
-        if result.model is not None:
+        if result.model is None:  # under Automatic, before the first comparison
+            state.too_few = _too_few(human_examples, self._settings.lowest_min_examples())
+        else:
             state.too_few = _too_few(human_examples, self._settings.numbers(result.model).min_examples)
         state.learned_at, state.changed_at = self._clock(), None
         if settings.mode != "tagging":
