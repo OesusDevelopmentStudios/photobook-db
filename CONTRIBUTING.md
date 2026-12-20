@@ -39,6 +39,9 @@ podman build -t photobook-db:autotag --target autotag .
 
 `tools/prepare_models.py` makes the models, from downloads at a fixed revision with a fixed checksum.
 
+`tools/check_autotag_image.sh photobook-db:autotag` runs the auto-tagging tests inside the image, where the real models
+are, and then prints how fast the server's own hardware check found them. CI runs it on amd64 and arm64.
+
 ### Running your changes in the auto-tagging edition
 
 onnxruntime, which runs the picture models, is not yet available for the newest Python, so the virtual environment may
@@ -106,7 +109,7 @@ src/photobook_db/
 ├── services/       one package per service, each with a single responsibility
 └── utils/          small helpers shared by several services
 tests/              mirrors src/photobook_db/: tests/api/v1/test_server.py tests api/v1/server.py
-tools/              scripts for building the container images; not part of the server
+tools/              scripts for building and checking the container images; not part of the server
 ```
 
 **Routers and admin pages are thin.** They validate the input, call a service and turn the result

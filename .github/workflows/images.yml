@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+#
+# Both editions of the container image, built on an amd64 and an ARM machine without publishing them; the auto-tagging
+# edition then runs its real models there. Runs when what makes the images changes, by hand, and in the release
+# workflow before it publishes anything.
+
+name: Images
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - Containerfile
+      - pyproject.toml
+      - "tools/**"
+      - "src/photobook_db/services/auto_tagging/**"
+      - "tests/services/auto_tagging/**"
+      - .github/workflows/images.yml
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]  # amd64, and arm64 on the processor itself rather than emulated
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the standard edition
+        run: docker build --target standard --tag photobook-db .
+      - name: Build the auto-tagging edition
+        run: docker build --target autotag --tag photobook-db:autotag .
+      - name: Run the models
+        run: tools/check_autotag_image.sh photobook-db:autotag
+        env:
+          CONTAINER_ENGINE: docker
