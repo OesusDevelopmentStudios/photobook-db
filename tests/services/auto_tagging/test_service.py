@@ -10,12 +10,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import text
 
 from photobook_db.db import Database
 from photobook_db.services.auto_tagging import (
     ApplyRequest,
     ApplyResult,
     AutoTagging,
+    CategoryState,
     Fingerprints,
     HardwareCheck,
     LearnRequest,
@@ -28,8 +30,9 @@ from photobook_db.services.auto_tagging import (
     TagResult,
     TooFewExamples,
 )
-from photobook_db.services.auto_tagging._availability import GIB
 from photobook_db.services.auto_tagging import _service
+from photobook_db.services.auto_tagging._availability import GIB
+from photobook_db.services.auto_tagging._fingerprints import StoredRule
 from photobook_db.services.auto_tagging._models import MODELS
 from photobook_db.services.auto_tagging._service import (
     LEARN_AFTER_CHANGES_SECONDS,
@@ -573,6 +576,25 @@ def test_the_thread_prepares_the_fingerprints_file_and_stops_the_tagger(setup: S
     assert setup.tagger.stopped
 
 
+def test_at_its_start_it_drops_what_belongs_to_files_and_categories_that_went(setup: Setup) -> None:
+    kept = setup.library.add_media("red")
+    in_trash = setup.library.add_media("blue")  # deleted, but it may come back
+    with setup.library.database.engine.begin() as connection:
+        connection.execute(text("INSERT INTO deletion (id, user_id, created_at) VALUES (7, NULL, datetime('now'))"))
+        connection.execute(text("UPDATE media SET deletion_id = 7 WHERE id = :id"), {"id": in_trash.id})
+    pictures = [Picture(kept.sha256, 0), Picture(in_trash.sha256, 0), Picture("c3" * 32, 0)]
+    save(setup.fingerprints, "drawings", pictures)
+    for category in (str(TAGGED), "category:gone-while-it-did-not-run"):
+        setup.fingerprints.save_model_choice(category, ModelChoice("drawings", 1, {}))
+
+    setup.auto_tagging.start()
+    setup.auto_tagging.stop()
+
+    assert read(setup.fingerprints, "drawings", pictures) == set(pictures[:2])
+    assert setup.fingerprints.model_choice("category:gone-while-it-did-not-run") is None
+    assert setup.fingerprints.model_choice(str(TAGGED)) is not None
+
+
 # Cores
 
 
@@ -646,6 +668,26 @@ def test_files_stay_when_the_tagger_changes_no_namespace_of_the_path_template(se
 
 
 # What the web admin asks of it
+
+
+def merged_into_another(library: Library) -> None:
+    library.tags.create_tag(TagName("category", "drawing"))
+    library.rename(str(TAGGED), "category:drawing")  # a category is renamed only into one that exists
+
+
+@pytest.mark.parametrize("gone", [lambda library: library.tag_admin.delete_tag(TAGGED, None), merged_into_another])
+def test_a_new_category_with_a_gone_ones_name_starts_afresh(setup: Setup, gone: Callable[[Library], object]) -> None:
+    learned_once(setup)
+    setup.fingerprints.save_model_choice(str(TAGGED), ModelChoice("drawings", 1, {}))
+    setup.fingerprints.save_rules(str(TAGGED), MODELS["drawings"].key, {"general:house": StoredRule(b"", 0, 0.5, 0.1)})
+    gone(setup.library)
+    setup.library.tags.create_tag(TAGGED)
+
+    setup.auto_tagging.step()
+
+    assert setup.auto_tagging.state(TAGGED) == CategoryState()
+    assert setup.fingerprints.model_choice(str(TAGGED)) is None
+    assert setup.fingerprints.rules(str(TAGGED), MODELS["drawings"].key) == {}
 
 
 def test_tags_with_a_third_of_the_examples_needed_are_kept_with_what_they_lack(setup: Setup) -> None:

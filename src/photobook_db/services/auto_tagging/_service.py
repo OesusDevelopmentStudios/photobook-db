@@ -131,6 +131,7 @@ class AutoTagging:
         self._lock = threading.Lock()  # for what the listeners and the web admin's requests touch
         self._changing_tags = threading.Lock()  # the tagger's changes and their removal: one at a time
         self._states: dict[TagName, CategoryState] = {}
+        self._gone: set[TagName] = set()  # categories renamed, merged or deleted since the last step
         self._new: set[int] = set()  # media to tag at once: new, back, or with a new file
         self._changed: set[int] = set()  # media whose human tags changed
         self._unreadable: set[Picture] = set()  # tried again after a restart
@@ -140,6 +141,7 @@ class AutoTagging:
         self._thread: threading.Thread | None = None
         media.add_listener(self._notice)
         settings.add_listener(self._settings_changed)
+        settings.add_gone_listener(self._category_gone)
 
     def start(self) -> None:
         """The fingerprints file is prepared in the thread: checking a large one takes a moment."""
@@ -168,6 +170,7 @@ class AutoTagging:
             self._end_tagger_if_idle()
             return False
 
+        self._forget_gone()
         categories = [one for one in self._settings.categories() if one.mode != "off"]
         self._note_changes()
         try:
@@ -190,6 +193,9 @@ class AutoTagging:
     def _run(self) -> None:
         try:
             self._fingerprints.prepare()
+            self._fingerprints.remove_others(self._media.all_sha256())  # of files deleted for good
+            # Of categories that went while it did not run, e.g. in the standard edition
+            self._fingerprints.forget_categories_except(str(one.category) for one in self._settings.categories())
         except Exception:
             _logger.exception("Auto tagging does not run: its fingerprints file cannot be used")
             return
@@ -228,6 +234,21 @@ class AutoTagging:
                 state.learned_at = None
 
         self._wake.set()
+
+    def _category_gone(self, category: TagName) -> None:
+        with self._lock:
+            self._gone.add(category)
+
+        self._wake.set()
+
+    def _forget_gone(self) -> None:
+        """What it learned of categories renamed, merged or deleted: a new one of an old name starts afresh."""
+        with self._lock:
+            gone, self._gone = self._gone, set()
+            for category in gone:
+                self._states.pop(category, None)
+        if gone:
+            self._fingerprints.forget_categories(str(category) for category in gone)
 
     def _note_changes(self) -> None:
         with self._lock:

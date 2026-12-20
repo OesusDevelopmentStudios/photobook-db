@@ -167,6 +167,8 @@ class TagAdmin:
         namesakes = self._tags.has_namesakes(tag)
         self._rewrite_terms(lambda term: without_tag_in_term(term, tag, namespace_names, namesakes))
         changed_ids = self._media.replace_tag(tag, None)
+        if tag.namespace == CATEGORY_NAMESPACE:
+            self._auto_tagging.category_gone(tag)
         return self._relayout_if_needed(changed_ids, {tag.namespace}, user_id)
 
     def add_implication(self, tag: TagName, implied_text: str, user_id: int | None) -> JobInfo | None:
@@ -247,6 +249,8 @@ class TagAdmin:
             self._auto_tagging.follow_category_rename(old_tag, new_tag)
 
         changed_ids = self._media.replace_tag(old_tag, new_tag)
+        if old_tag.namespace == CATEGORY_NAMESPACE:
+            self._auto_tagging.category_gone(old_tag)
         implied = implied_tags([new_tag], self._tags.implications())
         namespaces |= {old_tag.namespace, new_tag.namespace, *(tag.namespace for tag in implied)}
         return changed_ids

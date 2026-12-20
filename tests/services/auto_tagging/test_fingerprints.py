@@ -49,6 +49,25 @@ def test_drops_those_of_files_that_are_gone(fingerprints: Fingerprints) -> None:
     assert fingerprints.missing("drawings-1", [HOUSE, TREE]) == [HOUSE]
 
 
+def test_forgets_what_was_learned_of_categories(fingerprints: Fingerprints) -> None:
+    rule = StoredRule(b"\0\0\0\0", 0.0, 0.5, 0.1)
+    for category in ("category:artwork", "category:merged", "category:other"):
+        fingerprints.save_model_choice(category, ModelChoice("drawings", 10, {}))
+        fingerprints.save_rules(category, "drawings-1", {"general:house": rule})
+
+    fingerprints.forget_categories(["category:merged"])
+    merged = fingerprints.model_choice("category:merged"), fingerprints.rules("category:merged", "drawings-1")
+    other = fingerprints.model_choice("category:other")
+    fingerprints.forget_categories_except(["category:artwork"])
+
+    assert merged == (None, {})
+    assert other == ModelChoice("drawings", 10, {})
+    assert fingerprints.model_choice("category:other") is None
+    assert fingerprints.rules("category:other", "drawings-1") == {}
+    assert fingerprints.model_choice("category:artwork") == ModelChoice("drawings", 10, {})
+    assert fingerprints.rules("category:artwork", "drawings-1") == {"general:house": rule}
+
+
 def test_they_outlast_a_restart(fingerprints: Fingerprints, path: Path) -> None:
     fingerprints.save("drawings-1", [(HOUSE, b"house")])
 

@@ -559,6 +559,11 @@ class MediaService:
         with self._database.session() as session:
             return list(session.scalars(select(Media.id).order_by(Media.id)))
 
+    def all_sha256(self) -> list[str]:
+        """Of every stored file, deleted ones too: they may come back."""
+        with self._database.session() as session:
+            return list(session.scalars(select(Media.sha256)))
+
     def move_file_to_layout(self, media_id: int) -> bool:
         """False if the file was there already. Raises 404 not_found, or OSError if moving fails; the file then stays
         where the database says."""

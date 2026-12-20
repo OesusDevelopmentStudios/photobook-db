@@ -61,10 +61,20 @@ class AutoTaggingSettings:
         self._access = access
         self._hardware = hardware
         self._listeners: list[Callable[[], None]] = []
+        self._gone_listeners: list[Callable[[TagName], None]] = []
 
     def add_listener(self, listener: Callable[[], None]) -> None:
         """Called after any change; it must return at once."""
         self._listeners.append(listener)
+
+    def add_gone_listener(self, listener: Callable[[TagName], None]) -> None:
+        """Called with each category renamed, merged or deleted, once its tag is gone; it must return at once."""
+        self._gone_listeners.append(listener)
+
+    def category_gone(self, category: TagName) -> None:
+        """For the tag admin, after the category's tag went."""
+        for listener in self._gone_listeners:
+            listener(category)
 
     def _changed(self) -> None:
         for listener in self._listeners:

@@ -148,6 +148,21 @@ class Fingerprints:
                 ],
             )
 
+    def forget_categories(self, categories: Iterable[str]) -> None:
+        """Their model choice and rules: they were renamed, merged or deleted."""
+        self._forget("IN", categories)
+
+    def forget_categories_except(self, kept: Iterable[str]) -> None:
+        """The model choice and rules of all other categories."""
+        self._forget("NOT IN", kept)
+
+    def _forget(self, operator: str, categories: Iterable[str]) -> None:
+        names = json.dumps(list(categories))
+        with self._connection() as connection:
+            for table in ("model_choice", "learned_rule"):
+                query = f"DELETE FROM {table} WHERE category {operator} (SELECT value FROM json_each(?))"
+                connection.execute(query, (names,))
+
     def remove_others(self, kept: Iterable[str]) -> int:
         """Drops the fingerprints of every file but these (by SHA-256), e.g. of media deleted for good. Gives how
         many."""
