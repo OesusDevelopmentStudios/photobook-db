@@ -134,9 +134,26 @@ def save_category(
     never: Annotated[str, Form()] = "",
     automatic_tags: Annotated[AutomaticTagsAnswer, Form()] = "",
 ) -> Response:
-    """Turning a category off asks first whether to remove its automatic tags, if it has any."""
+    """Turning a category off asks first whether to remove its automatic tags, if it has any; after checking the rest,
+    so that the answer is not asked for again."""
     tag = _category(request, category)
-    turning_off = mode == "off" and tagging_settings(request).category(tag).mode != "off"
+    settings = tagging_settings(request)
+    skip_lines, never_lines = _terms(skip), _terms(never)
+    skip_terms, never_terms = [term for _, term in skip_lines], [term for _, term in never_lines]
+
+    def refused(problem: Problem) -> HTMLResponse:
+        line_numbers = {"skip": [line for line, _ in skip_lines], "never": [line for line, _ in never_lines]}
+        typed = CategoryForm(mode, model, skip, never)
+        return _page(
+            request, session, category, typed, field_message(problem, line_numbers), status_code=problem.status
+        )
+
+    try:
+        settings.check_category(tag, mode, model or None, skip_terms, never_terms)
+    except Problem as problem:
+        return refused(problem)
+
+    turning_off = mode == "off" and settings.category(tag).mode != "off"
     count = tagger(request).items_with_automatic_tags(tag) if turning_off and not automatic_tags else 0
     if count:
         return turning_off_page(
@@ -150,17 +167,10 @@ def save_category(
             cancel_path=category_path(category),
         )
 
-    skip_lines, never_lines = _terms(skip), _terms(never)
     try:
-        tagging_settings(request).change_category(
-            tag, mode, model or None, [term for _, term in skip_lines], [term for _, term in never_lines]
-        )
-    except Problem as problem:
-        line_numbers = {"skip": [line for line, _ in skip_lines], "never": [line for line, _ in never_lines]}
-        typed = CategoryForm(mode, model, skip, never)
-        return _page(
-            request, session, category, typed, field_message(problem, line_numbers), status_code=problem.status
-        )
+        settings.change_category(tag, mode, model or None, skip_terms, never_terms)
+    except Problem as problem:  # e.g. the category deleted meanwhile
+        return refused(problem)
 
     if turning_off and automatic_tags == "remove":
         tagger(request).remove_automatic_tags(tag)

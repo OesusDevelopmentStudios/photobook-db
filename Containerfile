@@ -53,7 +53,7 @@ FROM --platform=$BUILDPLATFORM docker.io/library/python:3.14-slim-trixie AS mode
 # onnxruntime would report its use to Microsoft
 ENV ORT_DISABLE_TELEMETRY=1
 RUN pip install --no-cache-dir onnx==1.23.2 onnxruntime==1.32.0
-COPY tools/prepare_models.py /build/
+COPY tools/prepare_models.py tools/LICENSE-Apache-2.0.txt /build/
 RUN python /build/prepare_models.py /models
 
 # --- The server, the same in both editions

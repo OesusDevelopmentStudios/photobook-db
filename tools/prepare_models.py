@@ -97,9 +97,12 @@ def prepare_drawings_model(original: Path, target: Path) -> None:
         quantize_dynamic(cut, target, weight_type=QuantType.QUInt8, op_types_to_quantize=["MatMul", "Gemm"])
 
 
-def main(folder: Path, license_text: Path = Path("/usr/share/common-licenses/Apache-2.0")) -> None:
+LICENSE_TEXT = Path(__file__).with_name("LICENSE-Apache-2.0.txt")  # beside the script, in the image too
+
+
+def main(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(license_text, folder / "LICENSE-Apache-2.0.txt")
+    shutil.copyfile(LICENSE_TEXT, folder / LICENSE_TEXT.name)
     (folder / "NOTICE.txt").write_text(NOTICE, encoding="utf-8")
     download(PHOTOS, folder / "photos.onnx")
     with tempfile.TemporaryDirectory() as temporary:

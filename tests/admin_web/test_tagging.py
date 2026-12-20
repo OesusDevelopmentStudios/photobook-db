@@ -303,7 +303,10 @@ def test_the_progress_address_serves_the_pages_live_parts_alone(edition: Edition
     edition.tagger.states[SCRAPS] = CategoryState(model="photos", pictures=100, unread=40)
     page = page_of(edition, SCRAPS)
     address = f"/admin/tagging/progress?category={SCRAPS.name}"
-    assert f'<script src="/admin/static/tagging.js" data-progress-url="{address}" defer></script>' in page
+    assert (
+        f'<script src="/admin/static/tagging.js" data-progress-url="{address}"\n'
+        f'        data-page-url="/admin/tagging?category={SCRAPS.name}" defer></script>'
+    ) in page
 
     response = edition.browser.get(address)
 
@@ -329,6 +332,13 @@ def test_the_progress_address_needs_a_login(edition: Edition) -> None:
 
     assert response.status_code == 303
     assert response.headers["location"].startswith("/admin/login")
+
+
+def test_a_refused_form_gives_the_script_the_pages_own_address(edition: Edition) -> None:
+    response = save(edition, SCRAPS, mode="learning", skip="no such tag")
+
+    assert response.status_code == 422
+    assert f'data-page-url="/admin/tagging?category={SCRAPS.name}"' in response.text  # not the form's: no POST again
 
 
 def test_the_script_is_served(edition: Edition) -> None:
@@ -473,6 +483,18 @@ def test_a_refused_answer_removes_nothing(edition: Edition) -> None:
     assert "Skip items with, line 1" in response.text
     assert edition.settings.category(SCRAPS).mode == "tagging"
     assert edition.tagger.removed == []
+
+
+def test_wrong_terms_are_refused_before_the_question(edition: Edition) -> None:
+    edition.settings.change_category(SCRAPS, "tagging", None, [], [])
+    edition.tagger.automatic[SCRAPS] = 3
+
+    response = save(edition, SCRAPS, mode="off", skip="general:sketch\nno such tag")
+
+    assert response.status_code == 422
+    assert "Skip items with, line 2" in response.text
+    assert f"Turn {SCRAPS.name} off?" not in response.text
+    assert edition.settings.category(SCRAPS).mode == "tagging"
 
 
 def test_an_unknown_answer_is_refused(edition: Edition) -> None:

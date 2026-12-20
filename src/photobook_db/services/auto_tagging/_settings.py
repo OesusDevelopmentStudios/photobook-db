@@ -153,20 +153,8 @@ class AutoTaggingSettings:
     def change_category(
         self, category: TagName, mode: str, model: str | None, skip: list[str], never: list[str]
     ) -> CategorySettings:
-        """Raises 404 not_found for a tag that is no category, 422 validation_error naming the field (and the line of a
-        term, which is checked as a restricted tag is), or 409 auto_tagging_not_possible for a mode other than off."""
-        self._check_category(category)
-        if mode not in AUTO_TAG_MODES:
-            raise validation_error("mode", f"One of {', '.join(AUTO_TAG_MODES)}")
-        if mode != "off":
-            self._check_possible()
-        if model is not None and model not in PICTURE_MODELS:
-            raise validation_error("model", f"One of {', '.join(PICTURE_MODELS)}, or none for automatic")
-
-        terms = {
-            "skip": self._access.checked_restricted_tags(skip, "skip"),
-            "never": self._access.checked_restricted_tags(never, "never"),
-        }
+        """Raises as check_category() does."""
+        terms = self._checked_terms(category, mode, model, skip, never)
         with self._database.session() as session:
             category_id = _tag_id(session, category)
             session.merge(AutoTagCategory(category_tag_id=category_id, mode=mode, model=model))
@@ -175,6 +163,31 @@ class AutoTaggingSettings:
 
         self._changed()
         return self._category_settings(category)
+
+    def check_category(
+        self, category: TagName, mode: str, model: str | None, skip: list[str], never: list[str]
+    ) -> None:
+        """Whether change_category() would take these, without changing anything. Raises 404 not_found for a tag that is
+        no category, 422 validation_error naming the field (and the line of a term, which is checked as a restricted tag
+        is), or 409 auto_tagging_not_possible for a mode other than off."""
+        self._checked_terms(category, mode, model, skip, never)
+
+    def _checked_terms(
+        self, category: TagName, mode: str, model: str | None, skip: list[str], never: list[str]
+    ) -> dict[str, list[str]]:
+        """By kind, as they are saved."""
+        self._check_category(category)
+        if mode not in AUTO_TAG_MODES:
+            raise validation_error("mode", f"One of {', '.join(AUTO_TAG_MODES)}")
+        if mode != "off":
+            self._check_possible()
+        if model is not None and model not in PICTURE_MODELS:
+            raise validation_error("model", f"One of {', '.join(PICTURE_MODELS)}, or none for automatic")
+
+        return {
+            "skip": self._access.checked_restricted_tags(skip, "skip"),
+            "never": self._access.checked_restricted_tags(never, "never"),
+        }
 
     def tagger_rules(self, category: TagName) -> CategoryRules:
         """What the tagger follows there now. Raises 404 not_found for a tag that is no category."""

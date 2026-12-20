@@ -75,13 +75,28 @@ def test_not_possible_shows_the_reason_and_nothing_else(edition: Edition) -> Non
     assert "tagging.js" not in page
 
 
+@pytest.mark.parametrize("section", ["tagging", "general"])
+def test_where_it_is_not_possible_the_search_knows_only_the_reason(edition: Edition, section: str) -> None:
+    edition.hardware = HardwareCheck(Suitability.NOT_POSSIBLE, MACHINE, {}, ["no models"])
+
+    page = edition.browser.get(f"/admin/settings?section={section}").text
+
+    indexed = [setting_id for key, setting_id, _keywords, _label in search_index(page) if key == "tagging"]
+    assert indexed == ["tagging-switch"]
+    if section == "tagging":
+        assert re.findall(r'class="(?:[\w-]+ )?setting" id="([\w-]+)"', page) == indexed
+
+
 # This computer
 
 
 def test_the_computer_updates_itself(edition: Edition) -> None:
     page = section_of(edition)
 
-    assert '<script src="/admin/static/tagging.js" data-progress-url="/admin/tagging/progress" defer></script>' in page
+    assert (
+        '<script src="/admin/static/tagging.js" data-progress-url="/admin/tagging/progress"\n'
+        '        data-page-url="/admin/settings?section=tagging" defer></script>'
+    ) in page
     assert "Drawings 1.3 s per picture · Photos 0.11 s per picture" in live_parts(page)["live-computer"]
     assert set(live_parts(page)) == {"live-computer"}
 

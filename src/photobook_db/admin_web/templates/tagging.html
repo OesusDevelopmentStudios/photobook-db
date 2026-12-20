@@ -6,7 +6,9 @@
 {% block heading %}Tagging{% endblock %}
 {% block head %}
 {%- if block is not none and not not_possible %}
-<script src="/admin/static/tagging.js" data-progress-url="/admin/tagging/progress?{{ {'category': block.settings.category.name} | urlencode }}" defer></script>
+{%- set query = {'category': block.settings.category.name} | urlencode %}
+<script src="/admin/static/tagging.js" data-progress-url="/admin/tagging/progress?{{ query }}"
+        data-page-url="/admin/tagging?{{ query }}" defer></script>
 {%- endif %}
 {%- endblock %}
 

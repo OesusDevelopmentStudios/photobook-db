@@ -355,7 +355,6 @@ def _tagging_context(request: Request, form: TaggingForm | None) -> dict[str, ob
     settings = tagging_settings(request)
     stored = TaggingForm(settings.cores(), {model: settings.numbers(model) for model in PICTURE_MODELS})
     return live_context(request) | {
-        "not_possible": is_not_possible(settings.hardware()),
         "max_cores": settings.max_cores(),
         "tagging_form": form or stored,
         "min_examples_limits": MIN_EXAMPLES_LIMITS,
@@ -438,6 +437,8 @@ def _page(
         "server_form": server_form or _stored_server_form(server_management),
         "sent": sent,
     }
+    if "tagging" in context["sections"]:  # the search of every section knows its settings
+        context["not_possible"] = is_not_possible(tagging_settings(request).hardware())
     if section == "tagging":
         context |= _tagging_context(request, tagging_form)
     return templates.TemplateResponse(request, "settings.html", context, status_code=status_code)

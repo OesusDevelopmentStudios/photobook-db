@@ -7,7 +7,8 @@
 {% block heading %}Settings{% endblock %}
 {% block head %}<script src="/admin/static/settings-search.js" defer></script>
 {%- if section == "tagging" and not not_possible %}
-<script src="/admin/static/tagging.js" data-progress-url="/admin/tagging/progress" defer></script>
+<script src="/admin/static/tagging.js" data-progress-url="/admin/tagging/progress"
+        data-page-url="/admin/settings?section=tagging" defer></script>
 {%- endif %}
 {%- endblock %}
 {# Every setting: its section, the id it has there, its label and words to find it by, in the sidebar's order (the
@@ -23,6 +24,10 @@
 {% if "tagging" in sections %}
 {% set searchable = searchable + [
     ("tagging", "tagging-switch", "Auto tagging", "on off automatic tags tagger switch"),
+] %}
+{% endif %}
+{% if "tagging" in sections and not not_possible %}
+{% set searchable = searchable + [
     ("tagging", "tagging-computer", "This computer", "hardware speed seconds picture suitable recommended check"),
     ("tagging", "tagging-cores", "CPU cores", "processor threads tagger speed load"),
     ("tagging", "tagging-numbers", "Human examples and Right at least",

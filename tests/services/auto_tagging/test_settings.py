@@ -128,19 +128,33 @@ def test_a_categorys_settings_are_saved_as_restricted_tags_are_written(library: 
         ({"skip": [f"general:tag_{index}" for index in range(MAX_TERMS + 1)]}, "skip"),
     ],
 )
-def test_a_wrong_setting_names_its_field_and_changes_nothing(library: Library, change: dict, field: str) -> None:
+@pytest.mark.parametrize("method", ["change_category", "check_category"])
+def test_a_wrong_setting_names_its_field_and_changes_nothing(
+    library: Library, change: dict, field: str, method: str
+) -> None:
     settings = {"mode": "tagging", "model": None, "skip": [], "never": ["rating:*"], **change}
 
-    problem = raised_problem(lambda: library.auto_tagging.change_category(SCRAPS, **settings))
+    problem = raised_problem(lambda: getattr(library.auto_tagging, method)(SCRAPS, **settings))
 
     assert problem.extra["errors"][0]["field"] == field
     assert category(library, "scraps").mode == "off"
+
+
+def test_checking_a_categorys_settings_changes_nothing(library: Library) -> None:
+    heard: list[bool] = []
+    library.auto_tagging.add_listener(lambda: heard.append(True))
+
+    library.auto_tagging.check_category(SCRAPS, "tagging", "photos", ["general:sketch"], [])
+
+    scraps = category(library, "scraps")
+    assert (scraps.mode, scraps.model, scraps.skip, heard) == ("off", None, [], [])
 
 
 @pytest.mark.parametrize("tag", [TagName("category", "unknown"), TagName("general", "photo")])
 def test_a_tag_that_is_no_category_is_not_found(library: Library, tag: TagName) -> None:
     assert raised_problem(lambda: library.auto_tagging.category(tag)).status == 404
     assert raised_problem(lambda: library.auto_tagging.change_category(tag, "off", None, [], [])).status == 404
+    assert raised_problem(lambda: library.auto_tagging.check_category(tag, "off", None, [], [])).status == 404
 
 
 def test_restoring_the_defaults_resets_the_numbers_but_not_the_switch_or_the_categories(library: Library) -> None:

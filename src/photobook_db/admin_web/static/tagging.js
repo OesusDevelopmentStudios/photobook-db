@@ -6,12 +6,15 @@
 // - The parts the tagger changes stay up to date: every few seconds the server renders them again (the script tag's
 //   data-progress-url), and each one marked data-live takes the place of the element with its id. The forms are never
 //   touched, so nothing typed is lost.
+// - When the check of the computer ends with Not possible, the page is loaded again from its address (data-page-url),
+//   not reloaded: it may be the answer to a form, which the browser would offer to send again.
 
 "use strict";
 
 (function () {
     const PERIOD_MS = 5000;
     const progressUrl = document.currentScript?.dataset.progressUrl;
+    const pageUrl = document.currentScript?.dataset.pageUrl;
     let timer = null; // null while a request is under way, and after stopping
 
     const picker = document.querySelector(".category-picker");
@@ -20,7 +23,7 @@
         picker.querySelector("select").addEventListener("change", () => picker.submit());
     }
 
-    if (!progressUrl || !document.querySelector("[data-live]")) {
+    if (!progressUrl || !pageUrl || !document.querySelector("[data-live]")) {
         return;
     }
 
@@ -50,7 +53,7 @@
         const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
         const computer = fresh.getElementById("live-computer");
         if (computer?.dataset.suitability === "not_possible") {
-            window.location.reload(); // the page then shows only the reason
+            window.location.replace(pageUrl); // which then shows only the reason
             return;
         }
 
