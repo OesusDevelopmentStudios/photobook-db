@@ -29,6 +29,7 @@ from photobook_db.services.auto_tagging import (
     TooFewExamples,
 )
 from photobook_db.services.auto_tagging._availability import GIB
+from photobook_db.services.auto_tagging import _service
 from photobook_db.services.auto_tagging._models import MODELS
 from photobook_db.services.auto_tagging._service import (
     LEARN_AFTER_CHANGES_SECONDS,
@@ -421,6 +422,37 @@ def test_a_new_item_gets_the_learned_tags_at_once(setup: Setup) -> None:
     setup.auto_tagging.step()
 
     assert setup.library.origins(new) == {"general:kid": "auto", "general:summer": "user"}
+
+
+def test_more_new_items_than_it_reads_in_one_step_get_the_tags_a_part_in_each_step(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_service, "READ_IN_ONE_STEP", 2)
+    learned_once(setup)
+    setup.tagger.applied = applying("general:kid")
+    setup.library.tags.create_tag(TagName("general", "kid"))
+    new = [setup.library.add_media(f"#{number * 40:02x}2040", ("general:summer",)).id for number in range(5)]
+
+    setup.auto_tagging.step()
+    tagged_in_one_step = [setup.library.origins(item).get("general:kid") for item in new]
+    setup.run()
+
+    assert tagged_in_one_step == ["auto", "auto", None, None, None]
+    assert [setup.library.origins(item).get("general:kid") for item in new] == ["auto"] * 5
+
+
+def test_a_new_item_it_cannot_read_is_left_out(setup: Setup) -> None:
+    learned_once(setup)
+    setup.tagger.applied = applying("general:kid")
+    setup.library.tags.create_tag(TagName("general", "kid"))
+    unreadable = setup.library.add_media("blue", ("general:summer",))
+    readable = setup.library.add_media("green", ("general:summer",)).id
+    setup.tagger.unreadable = {unreadable.sha256}
+
+    setup.run()
+
+    assert setup.library.origins(unreadable.id) == {"general:summer": "user"}
+    assert setup.library.origins(readable) == {"general:kid": "auto", "general:summer": "user"}
 
 
 def test_an_item_with_a_new_file_is_read_again_and_tagged(setup: Setup) -> None:

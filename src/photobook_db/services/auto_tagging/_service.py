@@ -277,7 +277,11 @@ class AutoTagging:
                     self._new.update(new)  # all of them again, after the pause
                 raise
 
-            items = [item for item in items if _picture(item) not in self._unreadable]
+            # A step reads only a part: the rest wait for the next steps, which come at once
+            still_unread = set(self._fingerprints.missing(MODELS[model].key, [_picture(item) for item in items]))
+            with self._lock:
+                self._new.update(item.id for item in items if _picture(item) in still_unread)
+            items = [item for item in items if _picture(item) not in still_unread | self._unreadable]
             result = self._current_tagger().apply(
                 ApplyRequest(
                     str(settings.category),
