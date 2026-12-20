@@ -288,13 +288,7 @@ class AutoTagging:
                 )
             )
             if settings.mode == "tagging":
-                names = self._existing({text for texts in (*result.add, *result.take_back) for text in texts})
-                changes = [
-                    AutomaticChange(item.id, _tags(added, names), _tags(taken_back, names))
-                    for item, added, taken_back in zip(items, result.add, result.take_back)
-                    if added or taken_back
-                ]
-                self._apply(changes, rules)
+                self._apply(self._changes(items, result.add, result.take_back), rules)
 
         return worked
 
@@ -307,7 +301,7 @@ class AutoTagging:
         state = self._state(category)
         rules = self._settings.tagger_rules(category)
         items = self._readable(self._media.tagging_items(category), rules)
-        names, human_examples, request = self._learn_request(settings, items, rules)
+        human_examples, request = self._learn_request(settings, items, rules)
         result = self._current_tagger().learn(request)
         state.pictures, state.model = len(items), result.model
         if result.missing:
@@ -323,19 +317,20 @@ class AutoTagging:
         if settings.mode != "tagging":
             return
 
-        added: dict[int, list[TagName]] = {}
-        taken_back: dict[int, list[TagName]] = {}
-        for found, wanted in ((result.add, added), (result.take_back, taken_back)):
-            for tag, places in found.items():
-                for place in places:
-                    wanted.setdefault(items[place].id, []).append(names[tag])
-
-        changes = [
-            AutomaticChange(item.id, added.get(item.id, []), taken_back.get(item.id, []))
-            for item in items
-            if item.id in added or item.id in taken_back
-        ]
+        changes = self._changes(items, _by_item(result.add, len(items)), _by_item(result.take_back, len(items)))
         self._apply(changes, rules)
+
+    def _changes(
+        self, items: list[TaggingItem], added: list[list[str]], taken_back: list[list[str]]
+    ) -> list[AutomaticChange]:
+        """The tagger's answer, item by item, with the tags that still exist: an admin may rename, merge or delete one
+        while the tagger works."""
+        names = self._existing({text for texts in (*added, *taken_back) for text in texts})
+        changes = [
+            AutomaticChange(item.id, _tags(adding, names), _tags(taking_back, names))
+            for item, adding, taking_back in zip(items, added, taken_back)
+        ]
+        return [change for change in changes if change.added or change.taken_back]
 
     def _apply(self, changes: list[AutomaticChange], rules: CategoryRules) -> None:
         """Not if the admin turned auto tagging or the category off meanwhile: their tags may be removed just now."""
@@ -370,7 +365,7 @@ class AutoTagging:
 
     def _learn_request(
         self, settings: CategorySettings, items: list[TaggingItem], rules: CategoryRules
-    ) -> tuple[dict[str, TagName], dict[str, int], LearnRequest]:
+    ) -> tuple[dict[str, int], LearnRequest]:
         """Only the tags of the learned kinds, with at least the lowest number of examples. Also gives the human
         examples of every tag of those kinds."""
         not_learned = _NOT_LEARNED | self._storage.path_template_namespaces()
@@ -401,7 +396,7 @@ class AutoTagging:
             {str(tag): examples for tag, examples in found.items() if len(examples.yes) >= lowest},
         )
         human_examples = {str(tag): len(examples.yes) for tag, examples in found.items()}
-        return {str(tag): tag for tag in found}, human_examples, request
+        return human_examples, request
 
     def _read(self, missing: dict[str, list[Picture]], items: list[TaggingItem]) -> None:
         """A part of it: so many with each model, in small requests. A picture that cannot be read is left out until
@@ -459,7 +454,7 @@ class AutoTagging:
             self._tagger.end_if_idle()
 
     def _existing(self, texts: set[str]) -> dict[str, TagName]:
-        """The tags rules learned before name, if they still exist: an admin may have deleted one since."""
+        """Those of the names that are tags still."""
         names = {}
         for text in texts:
             try:
@@ -490,6 +485,16 @@ def _picture(item: TaggingItem) -> Picture:
 
 def _tags(texts: list[str], names: dict[str, TagName]) -> list[TagName]:
     return [names[text] for text in texts if text in names]
+
+
+def _by_item(places_by_tag: dict[str, list[int]], count: int) -> list[list[str]]:
+    """Each item's tags, from the places of each tag's items, as learning gives them."""
+    tags: list[list[str]] = [[] for _ in range(count)]
+    for tag, places in places_by_tag.items():
+        for place in places:
+            tags[place].append(tag)
+
+    return tags
 
 
 def _too_few(human_examples: dict[str, int], min_examples: int) -> dict[str, TooFewExamples]:

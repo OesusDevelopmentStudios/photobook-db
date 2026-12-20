@@ -460,6 +460,26 @@ def test_a_tag_deleted_since_the_learning_is_not_made_again(setup: Setup) -> Non
     assert not setup.library.tags.tag_exists(TagName("general", "gone"))
 
 
+def test_a_tag_renamed_while_it_learns_is_not_made_again(setup: Setup) -> None:
+    library = setup.library
+    library.add_media("red", ("general:house",))
+    item = library.add_media("green", ("general:barn",)).id
+    learned = adding("general:house", 1)
+
+    def learning_while_renamed(request: LearnRequest) -> LearnResult:
+        if library.tags.tag_exists(TagName("general", "house")):
+            library.rename("general:house", "general:home")
+        return learned(request)
+
+    setup.tagger.learned = learning_while_renamed
+    setup.turn_on()
+
+    setup.run()
+
+    assert library.origins(item) == {"general:barn": "user"}
+    assert not library.tags.tag_exists(TagName("general", "house"))
+
+
 @pytest.mark.parametrize("mode", ["learning", "off"])
 def test_a_new_item_gets_no_tags_unless_its_category_is_tagging(setup: Setup, mode: str) -> None:
     learned_once(setup)
