@@ -17,8 +17,11 @@ jobs:
   checks:
     uses: ./.github/workflows/ci.yml
 
+  images:  # both editions built and their models run, on amd64 and on an ARM machine
+    uses: ./.github/workflows/images.yml
+
   image:
-    needs: checks
+    needs: [checks, images]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -26,11 +29,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # A pre-release is written as Python has it in pyproject.toml (0.3.3rc1) and as semver has it in the tag
+      # (v0.3.3-rc1), which the image tags follow. A pre-release never moves latest or X.Y.
       - name: Check that the tag matches the version in pyproject.toml
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::The tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
+          tag=v$(echo "$version" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+)(a|b|rc)([0-9]+)$/\1-\2\3/')
+          if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match version $version in pyproject.toml, which needs $tag"
             exit 1
           fi
 
@@ -50,11 +56,35 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
 
-      - uses: docker/build-push-action@v7
+      - name: Publish the standard edition
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: Containerfile
+          target: standard
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}  # also links the package to this repository on GitHub
+
+      # The same tags with -autotag: 0.3.3-autotag, 0.3-autotag, latest-autotag
+      - id: meta-autotag
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          flavor: suffix=-autotag,onlatest=true
+
+      # Reuses the stages the standard edition built; the models are made once, on this amd64 machine, for both
+      - name: Publish the auto-tagging edition
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Containerfile
+          target: autotag
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta-autotag.outputs.tags }}
+          labels: ${{ steps.meta-autotag.outputs.labels }}
