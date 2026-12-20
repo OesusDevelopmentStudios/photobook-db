@@ -4,14 +4,15 @@
 """What the media service tells and gives the tagger: events, a category's items, and the tags an item loses when
 its category changes."""
 
+import sqlite3
 from pathlib import Path
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from photobook_db.db import Database
 from photobook_db.services.access import Restrictions
-from photobook_db.services.media import AutomaticChange
+from photobook_db.services.media import AutomaticChange, _service
 from photobook_db.services.tags import TagName
 
 from .origins_library import TAGGED, Library
@@ -130,6 +131,27 @@ def test_the_categories_of_items(library: Library) -> None:
     assert library.media.categories_of([drawing, photo, without]) == {
         drawing: TAGGED, photo: TagName("category", "photo")
     }
+
+
+def test_more_items_than_sqlite_takes_values_in_one_statement(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SQLite takes 32,766 values in one statement unless built with more: here 8, for a category of 12."""
+    first, *items = [library.add_media(f"#{number * 20:02x}8040").id for number in range(12)]
+    items.append(first)
+    later = "(SELECT datetime(max(imported_at), '+1 day') FROM media)"
+    with library.database.engine.begin() as connection:  # imported again: the import order is not the ids' order
+        connection.execute(text(f"UPDATE media SET imported_at = {later} WHERE id = :id"), {"id": first})
+    monkeypatch.setattr(_service, "_IDS_AT_ONCE", 3)
+    engine = library.database.engine
+    event.listen(
+        engine, "connect", lambda connection, _record: connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 8)
+    )
+    engine.dispose()  # the connections made so far have the usual limit
+
+    assert [item.id for item in library.media.tagging_items(TAGGED)] == items
+    assert [item.id for item in library.media.tagging_items(TAGGED, items[::-1])] == items
+    assert library.media.categories_of(items) == dict.fromkeys(items, TAGGED)
 
 
 # A changed category

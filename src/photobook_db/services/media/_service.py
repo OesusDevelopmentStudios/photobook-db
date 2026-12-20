@@ -101,6 +101,8 @@ class MediaRecord:
 
 _ORIGIN_STRENGTH = ("user", "kept", "auto")  # in a merge, an item that had both tags keeps the first of their origins
 _TAGGER_BATCH = 50  # items per transaction: the tagger's changes never hold up the users' for long
+# Ids in one IN (...): SQLite takes 32,766 values in one statement unless built with more
+_IDS_AT_ONCE = 10_000
 
 # The gap between neighbours in an album: most moves change one row, and the album is renumbered when a gap runs out.
 POSITION_STEP = 1024
@@ -641,17 +643,22 @@ class MediaService:
 
     def tagging_items(self, category: TagName, media_ids: Collection[int] | None = None) -> list[TaggingItem]:
         """The category's items that are not deleted, all or those of `media_ids`, in the order they were imported."""
-        category_id = tag_id_query(is_tag(category)).scalar_subquery()
-        of_category = select(media_tag.c.media_id).where(media_tag.c.tag_id == category_id)
-        query = select(Media).where(Media.id.in_(of_category), NOT_DELETED).order_by(Media.imported_at, Media.id)
-        if media_ids is not None:
-            query = query.where(Media.id.in_(list(media_ids)))
+        of_category = select(Media.id).where(Media.id.in_(_media_of_category(category)), NOT_DELETED)
+        if media_ids is None:
+            queries = [of_category]
+        else:
+            queries = [of_category.where(Media.id.in_(chunk)) for chunk in _chunks(media_ids)]
 
+        rows: list[Media] = []
+        tags: dict[int, list[tuple[TagName, str]]] = {}
+        blocks: dict[int, set[TagName]] = {}
         with self._database.session() as session:
-            rows = session.scalars(query).all()
-            tags = _tags_with_origins_of(session, [media.id for media in rows])
-            blocks = _blocks_of(session, [media.id for media in rows])
+            for ids in queries:
+                rows += session.scalars(select(Media).where(Media.id.in_(ids))).all()
+                tags |= _tags_with_origins_of(session, ids)
+                blocks |= _blocks_of(session, ids)
 
+        rows.sort(key=lambda media: (media.imported_at, media.id))
         return [
             TaggingItem(
                 media.id,
@@ -672,10 +679,14 @@ class MediaService:
             .join(Tag, Tag.id == media_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
             .join(Media, Media.id == media_tag.c.media_id)
-            .where(Namespace.name == CATEGORY_NAMESPACE, media_tag.c.media_id.in_(list(media_ids)), NOT_DELETED)
+            .where(Namespace.name == CATEGORY_NAMESPACE, NOT_DELETED)
         )
         with self._database.session() as session:
-            return {media_id: TagName(CATEGORY_NAMESPACE, name) for media_id, name in session.execute(query)}
+            return {
+                media_id: TagName(CATEGORY_NAMESPACE, name)
+                for chunk in _chunks(media_ids)
+                for media_id, name in session.execute(query.where(media_tag.c.media_id.in_(chunk)))
+            }
 
     def _rules(
         self, session: Session, check: TagChangeCheck, by: Changer, merged: tuple[TagName, TagName] | None = None
@@ -705,10 +716,10 @@ class MediaService:
     ) -> list[_TagChange]:
         rules = self._rules(session, _no_check, "tagger")
         media_ids = [wanted.media_id for wanted in batch]
-        category_id = tag_id_query(is_tag(category.category)).scalar_subquery()
-        of_category = select(media_tag.c.media_id).where(media_tag.c.tag_id == category_id)
         present = set(session.scalars(
-            select(Media.id).where(Media.id.in_(media_ids), Media.id.in_(of_category), NOT_DELETED)
+            select(Media.id).where(
+                Media.id.in_(media_ids), Media.id.in_(_media_of_category(category.category)), NOT_DELETED
+            )
         ))
         current_tags = _tags_with_origins_of(session, media_ids)
         blocks = _blocks_of(session, media_ids)
@@ -1024,8 +1035,19 @@ def _with_automatic_tags(category: TagName | None) -> Select[tuple[int]]:
     if category is None:
         return query
 
+    return query.where(links.media_id.in_(_media_of_category(category)))
+
+
+def _media_of_category(category: TagName) -> Select[tuple[int]]:
+    """The ids of the media with that category tag, deleted ones too."""
     category_id = tag_id_query(is_tag(category)).scalar_subquery()
-    return query.where(links.media_id.in_(select(links.media_id).where(links.tag_id == category_id)))
+    return select(media_tag.c.media_id).where(media_tag.c.tag_id == category_id)
+
+
+def _chunks(media_ids: Collection[int]) -> list[list[int]]:
+    """So many that each fits into one statement."""
+    ordered = sorted(media_ids)
+    return [ordered[start:start + _IDS_AT_ONCE] for start in range(0, len(ordered), _IDS_AT_ONCE)]
 
 
 def _automatic_changes(changes: list[_TagChange]) -> AutomaticChanges:
@@ -1092,7 +1114,7 @@ def _save_blocks(session: Session, changes: list[_TagChange], tag_ids: dict[TagN
         session.execute(delete(table).where(is_block), unblocked)
 
 
-def _blocks_of(session: Session, media_ids: list[int]) -> dict[int, set[TagName]]:
+def _blocks_of(session: Session, media_ids: list[int] | Select[tuple[int]]) -> dict[int, set[TagName]]:
     table = AutoTagBlock.__table__
     rows = session.execute(
         with_owner(
