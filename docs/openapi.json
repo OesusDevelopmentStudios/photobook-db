@@ -2485,7 +2485,7 @@
               }
             ],
             "title": "Allowed Values",
-            "description": "The only names its tags may have, e.g. the rating values; null: any",
+            "description": "The only names its tags may have, of those you may give; ratings the most open first. null: any",
             "examples": [
               [
                 "public",
@@ -2533,6 +2533,22 @@
             "maxLength": 1024,
             "title": "Password"
           },
+          "max_rating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Rating",
+            "description": "The highest rating the user sees; null: every rating",
+            "examples": [
+              "public"
+            ]
+          },
           "restricted_tags": {
             "items": {
               "type": "string"
@@ -2540,7 +2556,7 @@
             "type": "array",
             "maxItems": 100,
             "title": "Restricted Tags",
-            "description": "Tags, e.g. rating:private, or '*' at the end for many, e.g. character:*; not for admins",
+            "description": "Tags, e.g. general:draft, or '*' at the end for many, e.g. character:*; no ratings",
             "default": []
           },
           "may_delete_media": {
@@ -2885,6 +2901,18 @@
           "role": {
             "$ref": "#/components/schemas/Role"
           },
+          "max_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Rating",
+            "description": "Sees this rating and the more open ones; null: every rating"
+          },
           "restricted_tags": {
             "items": {
               "type": "string"
@@ -2914,6 +2942,7 @@
           "id",
           "username",
           "role",
+          "max_rating",
           "restricted_tags",
           "restrictions_active",
           "may_delete_media",

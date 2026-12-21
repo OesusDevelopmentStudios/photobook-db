@@ -21,6 +21,7 @@ router = APIRouter(prefix="/users")
 @dataclass(frozen=True)
 class UserForm:
     username: str = ""
+    max_rating: str = ""  # empty: every rating
     restricted_tags: str = ""  # one tag per line
     may_delete_media: bool = False
 
@@ -32,7 +33,7 @@ def users_page(request: Request, session: AdminPage, search: str = "", deleted: 
     users = [user for user in _auth(request).list_users() if wanted in user.username]
     context = {
         "session": session,
-        "users": [(user, access.restricted_tags(user.id)) for user in users],
+        "users": [(user, access.limits(user.id)) for user in users],
         "search": search,
         "deleted": deleted,
     }
@@ -51,6 +52,7 @@ def create_user(
     username: Annotated[str, Form()],
     password: Annotated[str, Form()],
     password_repeated: Annotated[str, Form()],
+    max_rating: Annotated[str, Form()] = "",
     restricted_tags: Annotated[str, Form()] = "",
     may_delete_media: Annotated[bool, Form()] = False,
 ) -> Response:
@@ -61,10 +63,10 @@ def create_user(
             username,
             password,
             may_delete_media=may_delete_media,
-            restricted_tags=_access(request).checked_restricted_tags(tags),
+            limits=_access(request).checked_limits(tags, max_rating or None),
         )
     except Problem as problem:
-        form = UserForm(username, restricted_tags, may_delete_media)
+        form = UserForm(username, max_rating, restricted_tags, may_delete_media)
         return _new_user_page(request, session, form, _message(problem, tags), problem.status)
 
     return RedirectResponse(f"/admin/users/{user.id}?saved=true", status_code=303)
@@ -73,7 +75,10 @@ def create_user(
 @router.get("/{user_id}", response_class=HTMLResponse)
 def user_page(request: Request, session: AdminPage, user_id: Int64, saved: bool = False) -> HTMLResponse:
     user = _existing_user(request, user_id)
-    form = UserForm(user.username, "\n".join(_access(request).restricted_tags(user.id)), user.may_delete_media)
+    limits = _access(request).limits(user.id)
+    form = UserForm(
+        user.username, limits.max_rating or "", "\n".join(limits.restricted_tags), user.may_delete_media
+    )
     return _user_page(request, session, user, form, saved=saved)
 
 
@@ -83,13 +88,14 @@ def update_user(
     session: AdminForm,
     user_id: Int64,
     username: Annotated[str, Form()],
+    max_rating: Annotated[str, Form()] = "",
     restricted_tags: Annotated[str, Form()] = "",
     may_delete_media: Annotated[bool, Form()] = False,
     password: Annotated[str, Form()] = "",
     password_repeated: Annotated[str, Form()] = "",
 ) -> Response:
     user = _existing_user(request, user_id)
-    restricted = user.role == Role.USER  # the admin account has neither restricted tags nor the delete permission
+    restricted = user.role == Role.USER  # the admin account has neither limits nor the delete permission
     tags = _lines(restricted_tags)
     try:
         _check_passwords_match(password, password_repeated)
@@ -100,10 +106,10 @@ def update_user(
             username=username,
             password=password or None,
             may_delete_media=may_delete_media if restricted else None,
-            restricted_tags=_access(request).checked_restricted_tags(tags) if restricted else None,
+            limits=_access(request).checked_limits(tags, max_rating or None) if restricted else None,
         )
     except Problem as problem:
-        form = UserForm(username, restricted_tags, may_delete_media)
+        form = UserForm(username, max_rating, restricted_tags, may_delete_media)
         return _user_page(request, session, user, form, _message(problem, tags), problem.status)
 
     return RedirectResponse(f"/admin/users/{user.id}?saved=true", status_code=303)
@@ -143,6 +149,10 @@ def _access(request: Request) -> AccessService:
     return request.app.state.access
 
 
+def _ratings(request: Request) -> list[str]:
+    return [rating.name for rating in request.app.state.tags.ratings()]
+
+
 def _existing_user(request: Request, user_id: int) -> UserInfo:
     try:
         return _auth(request).get_user(user_id)
@@ -172,7 +182,13 @@ def _message(problem: Problem, tags: list[str]) -> str:
 def _new_user_page(
     request: Request, session: AdminSession, form: UserForm, error: str | None = None, status_code: int = 200
 ) -> HTMLResponse:
-    context = {"session": session, "form": form, "error": error, "password_min_length": PASSWORD_MIN_LENGTH}
+    context = {
+        "session": session,
+        "form": form,
+        "ratings": _ratings(request),
+        "error": error,
+        "password_min_length": PASSWORD_MIN_LENGTH,
+    }
     return templates.TemplateResponse(request, "user_new.html", context, status_code=status_code)
 
 
@@ -189,6 +205,7 @@ def _user_page(
         "session": session,
         "user": user,
         "form": form,
+        "ratings": _ratings(request),
         "devices": _auth(request).list_tokens(user.id),
         "error": error,
         "saved": saved,

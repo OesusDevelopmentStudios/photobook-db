@@ -156,7 +156,7 @@ class TagAdmin:
     def delete_tag(self, tag: TagName, user_id: int | None) -> JobInfo | None:
         """The tags a deleted owner owned stay, without owner (merged into the tag of that name, if there is one), and
         a term naming the owner names them instead. The items of a deleted rating get rating_after() instead. Returns
-        the job that moves the affected files, if any. Raises 404 not_found, 409 last_rating or 422
+        the job that moves the affected files, if any. Raises 404 not_found, 409 last_rating or rating_in_use, or 422
         namespace_read_only."""
         self._check_admin_may_change(tag.namespace)
         self._check_exists(tag)
@@ -167,7 +167,7 @@ class TagAdmin:
         next_rating = None
         if tag.namespace == RATING_NAMESPACE:
             next_rating, stricter = self.rating_after(tag)
-            if stricter:  # with its restrictions, so that nobody sees more
+            if stricter:
                 return self.rename_tag(tag, str(next_rating), user_id)[1]
 
         namesakes = self._tags.has_namesakes(tag)
@@ -261,6 +261,9 @@ class TagAdmin:
         """The changed items' ids; adds the namespaces in which they may have changed."""
         namespace_names = self._tags.namespace_names()
         namesakes = self._tags.has_namesakes(old_tag)
+        if old_tag.namespace == RATING_NAMESPACE and self._tags.tag_exists(new_tag):
+            self._access.follow_rating_merge(old_tag, new_tag)
+
         self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names, namesakes))
         if old_tag.namespace == CATEGORY_NAMESPACE:
             if not self._tags.tag_exists(new_tag):

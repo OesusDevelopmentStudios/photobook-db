@@ -10,7 +10,7 @@ import pytest
 
 from photobook_db.db import Database
 from photobook_db.services.access import AccessService, Restrictions
-from photobook_db.services.auth import AuthService, Role
+from photobook_db.services.auth import AuthService, Role, UserLimits
 from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.media import MediaRecord
 from photobook_db.services.jobs import JobInfo, JobKind, Relayout
@@ -38,6 +38,9 @@ class Library(LibraryServices):
 
     def delete(self, tag: str) -> JobInfo | None:
         return self.tag_admin.delete_tag(TagName(*tag.split(":")), self.admin.id)
+
+    def restricted_tags(self) -> list[str]:
+        return list(self.access.limits(self.restricted_user.id).restricted_tags)
 
     def tags_of(self, image: MediaRecord) -> list[str]:
         return user_tags(self.media.get_media(image.id).tags)
@@ -190,7 +193,7 @@ def test_restrictions_follow_a_rename(library: Library) -> None:
 
     library.rename("rating:private", "rating:secret")
 
-    assert library.access.restricted_tags(library.restricted_user.id) == ["character:*", "rating:secret"]
+    assert library.access.limits(library.restricted_user.id) == UserLimits(("character:*",), "public")
     restricted_user_restrictions = library.access.restrictions_for(library.restricted_user)
     assert not library.media.is_visible(image.id, restricted_user_restrictions)
 
@@ -198,13 +201,13 @@ def test_restrictions_follow_a_rename(library: Library) -> None:
 def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -> None:
     library.tags.create_namespace("weather", single_value=False)
     image = library.add_media("red", ("weather:sunny", "beach"))
-    restrict(library, library.restricted_user.id, ["weather:*", "rating:private"])
+    restrict(library, library.restricted_user.id, ["weather:*", "general:draft"])
 
     library.tag_admin.delete_namespace("weather")
 
     assert "weather" not in library.tags.namespace_names()
     assert library.tags_of(image) == ["general:beach"]
-    assert library.access.restricted_tags(library.restricted_user.id) == ["rating:private"]
+    assert library.restricted_tags() == ["general:draft"]
 
 
 @pytest.mark.parametrize("name", ["album", "author"])  # built in; in the path template
@@ -214,16 +217,16 @@ def test_namespaces_that_cannot_go_change_nothing(library: Library, name: str) -
     problem = raised_problem(lambda: library.tag_admin.delete_namespace(name))
 
     assert (problem.status, problem.code) == (409, "namespace_in_use")
-    assert library.access.restricted_tags(library.restricted_user.id) == [f"{name}:*"]
+    assert library.restricted_tags() == [f"{name}:*"]
 
 
 def test_restrictions_lose_a_deleted_tag(library: Library) -> None:
-    restrict(library, library.restricted_user.id, ["rating:private", "character:*"])
-    image = library.add_media("red", ("rating:private",))
+    restrict(library, library.restricted_user.id, ["general:draft", "character:*"])
+    image = library.add_media("red", ("general:draft",))
 
-    library.delete("rating:private")
+    library.delete("general:draft")
 
-    assert library.access.restricted_tags(library.restricted_user.id) == ["character:*"]
+    assert library.restricted_tags() == ["character:*"]
     assert library.media.is_visible(image.id, library.access.restrictions_for(library.restricted_user))
 
 
@@ -232,7 +235,7 @@ def test_unknown_tag_leaves_the_lists_alone(library: Library) -> None:
 
     raised_problem(lambda: library.delete("general:nobody_has_it"))
 
-    assert library.access.restricted_tags(library.restricted_user.id) == ["general:nobody_has_it"]
+    assert library.restricted_tags() == ["general:nobody_has_it"]
 
 
 def rename_hero(library: Library, old_tag: str, new_tag: str) -> None:
@@ -246,7 +249,7 @@ def test_a_restriction_without_owner_keeps_blocking_the_namesakes_of_a_renamed_t
 
     rename_hero(library, "character:hero", "character:villain")
 
-    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero", "character:villain"]
+    assert library.restricted_tags() == ["character:hero", "character:villain"]
     restrictions = library.access.restrictions_for(library.restricted_user)
     assert not library.media.is_visible(renamed.id, restrictions)
     assert not library.media.is_visible(namesake.id, restrictions)
@@ -260,7 +263,7 @@ def test_a_restriction_without_owner_keeps_blocking_when_an_owned_namesake_is_re
     rename_hero(library, "character:hero@studio_a", "character:villain@studio_a")
 
     restrictions = library.access.restrictions_for(library.restricted_user)
-    assert "character:hero" in library.access.restricted_tags(library.restricted_user.id)
+    assert "character:hero" in library.restricted_tags()
     assert not library.media.is_visible(renamed.id, restrictions)
     assert not library.media.is_visible(namesake.id, restrictions)
 
@@ -272,7 +275,7 @@ def test_a_restriction_without_owner_stays_when_an_owned_namesake_is_deleted(lib
 
     library.tag_admin.delete_tag(library.tags.parse_tag("character:hero@studio_a"), library.admin.id)
 
-    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero"]
+    assert library.restricted_tags() == ["character:hero"]
     assert not library.media.is_visible(namesake.id, library.access.restrictions_for(library.restricted_user))
 
 
@@ -282,7 +285,7 @@ def test_an_owner_given_to_a_restricted_tag_leaves_the_restriction(library: Libr
 
     rename_hero(library, "character:hero", "character:hero@studio_a")
 
-    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero"]
+    assert library.restricted_tags() == ["character:hero"]
 
 
 def test_deleting_one_owners_tag_keeps_a_restriction_on_the_name(library: Library) -> None:
@@ -292,7 +295,7 @@ def test_deleting_one_owners_tag_keeps_a_restriction_on_the_name(library: Librar
 
     library.tag_admin.delete_tag(library.tags.parse_tag("character:hero@studio_a"), library.admin.id)
 
-    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero"]
+    assert library.restricted_tags() == ["character:hero"]
 
 
 def test_an_owner_set_for_a_tag_reaches_every_item_and_merges(library: Library) -> None:
@@ -326,7 +329,7 @@ def test_a_renamed_owner_takes_its_tags_along_and_merges_them(library: Library) 
     assert library.tags_of(hero) == library.tags_of(other) == ["character:hero@studio_b", "copyright:studio_b"]
     assert library.tags_of(kid) == ["copyright:studio_b", "general:kid@studio_b"]
     assert not library.exists("copyright:studio_a")
-    assert library.access.restricted_tags(library.restricted_user.id) == [
+    assert library.restricted_tags() == [
         "character:hero@studio_b", "copyright:studio_b"
     ]
 
@@ -343,7 +346,7 @@ def test_a_deleted_owners_tags_stay_without_owner_and_its_restriction_blocks_the
     assert library.tags_of(kid) == ["general:kid"]
     assert not library.exists("copyright:studio_a")
     # Never more visible than before: the owner's restriction names the tags it owned, which blocks the namesake too
-    assert library.access.restricted_tags(library.restricted_user.id) == ["character:hero", "general:kid"]
+    assert library.restricted_tags() == ["character:hero", "general:kid"]
     restrictions = library.access.restrictions_for(library.restricted_user)
     assert not any(library.media.is_visible(image.id, restrictions) for image in (hero, kid, namesake))
 
@@ -393,7 +396,7 @@ def test_a_renamed_owners_restriction_holds_through_a_crash(library: Library, mo
 
     library.rename("copyright:studio_a", "copyright:studio_b")
     assert not visible_to_restricted_user(library, hero)
-    assert library.access.restricted_tags(library.restricted_user.id) == ["copyright:studio_b"]
+    assert library.restricted_tags() == ["copyright:studio_b"]
 
 
 def test_an_owner_can_be_made_before_any_tag_has_it(library: Library) -> None:

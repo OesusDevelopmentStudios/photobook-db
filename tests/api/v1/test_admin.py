@@ -30,11 +30,13 @@ def test_creates_a_user(client: TestClient, auth: AuthService, admin_headers: di
 
     assert response.status_code == 201
     created = response.json()
-    assert {
-        key: created[key] for key in ("username", "role", "restricted_tags", "restrictions_active", "may_delete_media")
-    } == {
+    fields = (
+        "username", "role", "max_rating", "restricted_tags", "restrictions_active", "may_delete_media"
+    )
+    assert {key: created[key] for key in fields} == {
         "username": "restricted_user",
         "role": "user",
+        "max_rating": None,
         "restricted_tags": [],
         "restrictions_active": True,
         "may_delete_media": False,
@@ -66,24 +68,27 @@ def test_no_one_can_be_made_an_admin(client: TestClient, auth: AuthService, admi
 
 def test_creates_a_user_with_restricted_tags(client: TestClient, admin_headers: dict[str, str]) -> None:
     response = create(
-        client, admin_headers, {"username": "restricted_user", "restricted_tags": ["rating:private", "character:*"]}
+        client, admin_headers, {
+            "username": "restricted_user", "max_rating": "public", "restricted_tags": ["general:draft", "character:*"]
+        }
     )
 
     assert response.status_code == 201
-    assert response.json()["restricted_tags"] == ["character:*", "rating:private"]
+    assert response.json()["restricted_tags"] == ["character:*", "general:draft"]
+    assert response.json()["max_rating"] == "public"
 
 
 @pytest.mark.usefixtures("failing_restriction_writes")
 def test_no_user_without_restricted_tags(client: TestClient, auth: AuthService, admin_headers: dict[str, str]) -> None:
     with pytest.raises(DiskFull):
-        create(client, admin_headers, {"username": "restricted_user", "restricted_tags": ["rating:private"]})
+        create(client, admin_headers, {"username": "restricted_user", "restricted_tags": ["general:draft"]})
 
     assert [user.username for user in auth.list_users()] == ["admin_user"]
 
 
 def test_invalid_term_creates_no_user(client: TestClient, auth: AuthService, admin_headers: dict[str, str]) -> None:
     response = create(
-        client, admin_headers, {"username": "restricted_user", "restricted_tags": ["rating:private", "-x"]}
+        client, admin_headers, {"username": "restricted_user", "restricted_tags": ["general:draft", "-x"]}
     )
 
     assert response.status_code == 422

@@ -19,14 +19,14 @@
 
 {% if users %}
 <table>
-    <tr><th>Username</th><th>Role</th><th>Restricted tags</th><th>Created</th></tr>
-    {% for user, restricted_tags in users %}
+    <tr><th>Username</th><th>Role</th><th>Highest rating</th><th>Restricted tags</th><th>Created</th></tr>
+    {% for user, limits in users %}
     <tr>
         <td><a href="/admin/users/{{ user.id }}">{{ user.username }}</a></td>
         <td>{{ user.role }}</td>
+        <td>{% if limits.max_rating %}{{ limits.max_rating }}{% else %}<span class="hint">every rating</span>{% endif %}</td>
         <td>
-            {% for tag in restricted_tags %}<code>{{ tag }}</code> {% else %}<span class="hint">none</span>{% endfor %}
-            {% if restricted_tags and user.role == "admin" %}<span class="hint">(ignored for the admin)</span>{% endif %}
+            {% for tag in limits.restricted_tags %}<code>{{ tag }}</code> {% else %}<span class="hint">none</span>{% endfor %}
         </td>
         <td>{{ user.created_at.strftime("%Y-%m-%d") }}</td>
     </tr>

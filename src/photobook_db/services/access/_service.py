@@ -3,11 +3,11 @@
 
 from collections.abc import Callable, Collection
 
-from sqlalchemy import ColumnElement, and_, delete, not_, select
+from sqlalchemy import ColumnElement, and_, delete, not_, select, update
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, User, UserRestriction
-from photobook_db.services.auth import Role, UserInfo
+from photobook_db.db.models import NOT_DELETED, Tag, User, UserRestriction
+from photobook_db.services.auth import Role, UserInfo, UserLimits
 from photobook_db.services.search import (
     MAX_TERMS,
     AnyOf,
@@ -18,7 +18,7 @@ from photobook_db.services.search import (
     term_text,
     tag_matches,
 )
-from photobook_db.services.tags import TagName
+from photobook_db.services.tags import RATING_NAMESPACE, TagName
 from photobook_db.utils.problems import Problem, validation_error
 
 
@@ -52,22 +52,41 @@ class Restrictions:
 
 
 class AccessService:
-    """A user's restricted tags: each a tag, or a pattern with '*' at the end for every tag it starts. A media item
-    with any of them is hidden from the user."""
+    """What each user may see: up to a highest rating, and nothing with one of their restricted tags, each a tag or a
+    pattern with '*' at the end for every tag it starts. Other media do not exist for the user."""
 
     def __init__(self, database: Database, namespace_names: Callable[[], Collection[str]]) -> None:
         self._database = database
         self._namespace_names = namespace_names
 
-    def restricted_tags(self, user_id: int) -> list[str]:
+    def limits(self, user_id: int) -> UserLimits:
         with self._database.session() as session:
             tags = select(UserRestriction.term).where(UserRestriction.user_id == user_id)
-            return list(session.scalars(tags.order_by(UserRestriction.term)))
+            max_rating = select(Tag.name).join(User, User.max_rating_id == Tag.id).where(User.id == user_id)
+            return UserLimits(
+                tuple(session.scalars(tags.order_by(UserRestriction.term))), session.scalar(max_rating)
+            )
 
-    def checked_restricted_tags(self, tags: list[str], field: str = "body.restricted_tags") -> list[str]:
-        """As namespace:name, sorted, without repeats, for AuthService to save; the tags need not exist yet. Raises 422
-        validation_error naming `field` and the place in it; call it before changing anything. Also for other lists
-        written as restricted tags are."""
+    def checked_limits(self, restricted_tags: list[str], max_rating: str | None) -> UserLimits:
+        """For AuthService to save; the tags need not exist yet, the rating must. Raises 422 validation_error naming
+        the field, and the place in the list; call it before changing anything."""
+        field = "body.restricted_tags"
+        tags = self.checked_terms(restricted_tags, field)
+        for index, tag in enumerate(restricted_tags):
+            if tag.strip().lower().startswith(f"{RATING_NAMESPACE}:"):
+                raise validation_error(f"{field}.{index}", "Ratings are limited by the highest rating.")
+
+        with self._database.session() as session:
+            ratings = session.scalars(select(Tag.name).where(Tag.level.is_not(None)).order_by(Tag.level)).all()
+
+        if max_rating is not None and max_rating not in ratings:
+            raise validation_error("body.max_rating", f"One of: {', '.join(ratings)}")
+
+        return UserLimits(tuple(tags), max_rating)
+
+    def checked_terms(self, tags: list[str], field: str) -> list[str]:
+        """Lists written as restricted tags are: as namespace:name, sorted, without repeats. Raises 422
+        validation_error naming `field` and the place in it."""
         if len(tags) > MAX_TERMS:
             raise validation_error(field, f"At most {MAX_TERMS} tags.")
 
@@ -102,9 +121,38 @@ class AccessService:
 
             session.commit()
 
+    def follow_rating_merge(self, old: TagName, new: TagName) -> None:
+        """Before the items of a rating go to another: users limited to it keep seeing nothing they did not. Merged into
+        a stricter one, its items are out of their sight, so their limit is the next more open rating; else it is the
+        new one. Raises 409 rating_in_use if there is no more open one, and then changes nothing."""
+        with self._database.session() as session:
+            rows = session.execute(select(Tag.name, Tag.id, Tag.level).where(Tag.level.is_not(None))).all()
+            ratings = {name: (rating_id, level) for name, rating_id, level in rows}
+            old_id, old_level = ratings[old.name]
+            limited = select(User.username).where(User.max_rating_id == old_id).order_by(User.username)
+            usernames = session.scalars(limited).all()
+            if not usernames:
+                return
+
+            limit_id, new_level = ratings[new.name]
+            if new_level > old_level:
+                more_open = [(level, rating_id) for rating_id, level in ratings.values() if level < old_level]
+                if not more_open:
+                    raise Problem(
+                        409,
+                        "rating_in_use",
+                        "The rating is a limit",
+                        f"{', '.join(usernames)} may see nothing stricter. Give them another highest rating first.",
+                    )
+
+                _level, limit_id = max(more_open)
+
+            session.execute(update(User).where(User.max_rating_id == old_id).values(max_rating_id=limit_id))
+            session.commit()
+
     def restrictions_of_everyone(self) -> Restrictions:
         """Every restricted user's tags together: what the tagger may never take off an item, as that could show the
-        item to one of them."""
+        item to one of them. Not their ratings, which the tagger never touches."""
         namespace_names = self._namespace_names()
         with self._database.session() as session:
             terms = select(UserRestriction.term).join(User, User.id == UserRestriction.user_id)
@@ -117,14 +165,22 @@ class AccessService:
             return Restrictions([])
 
         namespace_names = self._namespace_names()
-        return Restrictions([_parsed(tag, namespace_names) for tag in self.restricted_tags(user.id)])
+        blocked = [_parsed(tag, namespace_names) for tag in self.limits(user.id).restricted_tags]
+        return Restrictions([*blocked, *self._stricter_ratings(user.id)])
+
+    def _stricter_ratings(self, user_id: int) -> list[TagMatch]:
+        """Than the user's highest one; none without a limit"""
+        limit = select(Tag.level).join(User, User.max_rating_id == Tag.id).where(User.id == user_id).scalar_subquery()
+        with self._database.session() as session:
+            names = session.scalars(select(Tag.name).where(Tag.level > limit))
+            return [TagMatch(RATING_NAMESPACE, name) for name in names]
 
 
 def _checked_tag(text: str, field: str, namespace_names: Collection[str]) -> str:
     try:
         return term_text(_parsed(text.strip(), namespace_names))
     except (Problem, ValueError):
-        message = "One tag, e.g. rating:private, or '*' at the end for many, e.g. character:*"
+        message = "One tag, e.g. general:draft, or '*' at the end for many, e.g. character:*"
         raise validation_error(field, message) from None
 
 

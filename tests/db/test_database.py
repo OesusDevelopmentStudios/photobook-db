@@ -792,7 +792,7 @@ def test_the_hidden_filters_go_and_restrictions_stay(database_path: Path, tmp_pa
     restrictions = rows(database_path, "SELECT * FROM user_restriction ORDER BY user_id, term")
     assert restrictions and rows(database_path, "SELECT * FROM user_pref")
 
-    migrate(database_path, "head")
+    migrate(database_path, "0006_no_hidden_filters")
 
     assert "user_pref" not in [name for _type, name, _sql in schema(database_path)]
     assert rows(database_path, "SELECT * FROM user_restriction ORDER BY user_id, term") == restrictions
@@ -879,6 +879,50 @@ def test_undoing_the_order_keeps_the_ratings(database_path: Path) -> None:
 
     assert comparable(schema(database_path)) == comparable(before)
     assert rows(database_path, RATINGS_OF_ITEMS) == rated
+
+
+HIGHEST_RATINGS = "SELECT username, tag.name FROM user LEFT JOIN tag ON tag.id = max_rating_id ORDER BY username"
+RESTRICTIONS = "SELECT username, term FROM user_restriction JOIN user ON user.id = user_id ORDER BY username, term"
+
+
+def test_the_update_turns_restricted_ratings_into_a_highest_one(database_path: Path) -> None:
+    """The order is public, private, family: each user sees at most what they saw before."""
+    add_ratings(database_path)
+    migrate(database_path, "0007_ratings_in_order")
+    restricted = {
+        "a_nothing": [],
+        "b_tag_only": ["general:draft"],
+        "c_private": ["rating:private", "general:draft"],  # and so family, which is stricter
+        "d_strictest": ["rating:family"],
+        "e_pattern": ["rating:pri*"],
+        "f_unknown": ["rating:secret"],  # no rating yet: one added later is not for this user
+        "g_most_open": ["rating:public"],  # no rating is below it
+    }
+    for user_id, (username, terms) in enumerate(restricted.items(), start=1):
+        execute(
+            database_path,
+            "INSERT INTO user (id, username, password_hash, role, created_at) "
+            f"VALUES ({user_id}, '{username}', 'x', 'user', '2026-01-01')",
+            *(f"INSERT INTO user_restriction (user_id, term) VALUES ({user_id}, '{term}')" for term in terms),
+        )
+
+    migrate(database_path, "0008_highest_rating")
+
+    assert dict(rows(database_path, HIGHEST_RATINGS)) == {
+        "a_nothing": None, "b_tag_only": None, "c_private": "public", "d_strictest": "private", "e_pattern": "public",
+        "f_unknown": "family", "g_most_open": None,
+    }
+    assert rows(database_path, RESTRICTIONS) == [
+        ("b_tag_only", "general:draft"), ("c_private", "general:draft"), ("g_most_open", "rating:public")
+    ]
+
+    migrate(database_path, "0007_ratings_in_order", downgrade=True)
+
+    assert rows(database_path, RESTRICTIONS) == [
+        ("b_tag_only", "general:draft"), ("c_private", "general:draft"), ("c_private", "rating:family"),
+        ("c_private", "rating:private"), ("d_strictest", "rating:family"), ("e_pattern", "rating:family"),
+        ("e_pattern", "rating:private"), ("g_most_open", "rating:public"),
+    ]
 
 
 @pytest.mark.parametrize(

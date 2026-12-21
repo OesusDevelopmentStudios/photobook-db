@@ -14,7 +14,7 @@
 
 <form method="post" action="/admin/users/{{ user.id }}">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-    {% with restricted_tags_field = user.role != "admin" %}{% include "_user_fields.html" %}{% endwith %}
+    {% with limits_fields = user.role != "admin" %}{% include "_user_fields.html" %}{% endwith %}
     <label>New password
         <input name="password" type="password" autocomplete="new-password" minlength="{{ password_min_length }}">
     </label>

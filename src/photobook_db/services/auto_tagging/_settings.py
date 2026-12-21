@@ -174,8 +174,8 @@ class AutoTaggingSettings:
             raise validation_error("model", f"One of {', '.join(PICTURE_MODELS)}, or none for automatic")
 
         return {
-            "skip": self._access.checked_restricted_tags(skip, "skip"),
-            "never": self._access.checked_restricted_tags(never, "never"),
+            "skip": self._access.checked_terms(skip, "skip"),
+            "never": self._access.checked_terms(never, "never"),
         }
 
     def tagger_rules(self, category: TagName) -> CategoryRules:

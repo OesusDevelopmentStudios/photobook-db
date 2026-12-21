@@ -171,7 +171,7 @@ def test_a_wrong_term_names_its_line_changes_nothing_and_keeps_what_was_typed(ed
 
     assert answer.status_code == 422
     form = category_form(answer.text)
-    assert "Skip items with, line 3: One tag, e.g. rating:private" in form
+    assert "Skip items with, line 3: One tag, e.g. general:draft" in form
     assert re.search(r'<textarea name="skip"[^>]*>general:sketch\n\nno such tag\n</textarea>', form)
     assert 'value="tagging" checked' in form
     assert f"<option selected>{SCRAPS.name}</option>" in answer.text

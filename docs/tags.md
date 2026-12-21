@@ -14,7 +14,7 @@ A tag is written `namespace:name`, e.g. `author:sample_artist` or `general:beach
 | Namespace | Tags per photo or video | What it holds |
 |---|---|---|
 | `category` | one | `photo` or `artwork`; the admin may add values |
-| `rating` | always one | who may see it, from most open to strictest: `public`, `private`, then the values the admin adds |
+| `rating` | always one | who may see it, from most open to strictest: `public`, `private`, then the admin's own |
 | `author` | any number | who made it |
 | `character` | any number | who is in it |
 | `general` | any number | anything else |
@@ -23,8 +23,11 @@ A tag is written `namespace:name`, e.g. `author:sample_artist` or `general:beach
 | `copyright` | any number | the owners of its other tags (see below); set by the server |
 
 Every photo and video has a rating: without one it gets the most open. Another rating replaces it, but it cannot be
-taken off. When the admin deletes a rating, its photos and videos get the next stricter one, or the next more open one if
-it was the strictest.
+taken off. When the admin deletes a rating, its photos and videos get the next stricter one, or the next more open one
+if it was the strictest.
+
+Each user can have a **highest rating** (under **Users**): they see photos and videos up to it, and the stricter ones do
+not exist for them. When that rating is deleted, the user's limit becomes the next more open one, so nobody sees more.
 
 Add namespaces of your own on the Media Tags page, with one tag or any number per photo or video. The library's
 folders follow the path template in Settings, by default `{category}/{author}/{year}`: renaming a tag of a namespace

@@ -212,6 +212,8 @@ class User(Base):
     created_at: Mapped[datetime]
     # Any photo or video the user can see; set by the admin, off by default
     may_delete_media: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # The user sees this rating and the more open ones; None: every rating, also one added later
+    max_rating_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))
 
 
 class Deletion(Base):

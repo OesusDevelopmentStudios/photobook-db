@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 
 from photobook_db.db import Database
+from photobook_db.services.auth import UserLimits
 from photobook_db.services.tags import TagName
 
-from ...helpers import raised_problem, restrict
+from ...helpers import raised_problem
 from .origins_library import Library
 
 PUBLIC, PRIVATE = TagName("rating", "public"), TagName("rating", "private")
@@ -66,27 +67,52 @@ def test_a_renamed_rating_keeps_its_place(library: Library) -> None:
     assert rating_of(library, item) == "family"
 
 
-def test_a_deleted_ratings_items_and_restrictions_go_to_the_next_stricter_one(library: Library) -> None:
+def user_up_to(library: Library, rating: str) -> int:
+    return library.auth.create_user(f"up_to_{rating}", "a long password", limits=UserLimits((), rating)).id
+
+
+def test_a_deleted_ratings_items_get_the_next_stricter_one_and_nobody_sees_more(library: Library) -> None:
     item = library.add_media("red", ("rating:private",)).id
-    user = library.auth.create_user("restricted_user", "a long password")
-    restrict(library, user.id, ["rating:private"])
+    users = {rating: user_up_to(library, rating) for rating in ("public", "private", "restricted")}
 
     library.tag_admin.delete_tag(PRIVATE, None)
 
     assert library.tags.ratings() == [PUBLIC, RESTRICTED]
     assert rating_of(library, item) == "restricted"
-    assert library.access.restricted_tags(user.id) == ["rating:restricted"]  # nobody sees more
+    assert {rating: library.access.limits(user).max_rating for rating, user in users.items()} == {
+        "public": "public", "private": "public", "restricted": "restricted"
+    }
 
 
 def test_the_strictest_ratings_items_go_to_the_next_more_open_one(library: Library) -> None:
     item = library.add_media("red", ("rating:restricted",)).id
-    user = library.auth.create_user("restricted_user", "a long password")
-    restrict(library, user.id, ["rating:restricted"])
+    users = {rating: user_up_to(library, rating) for rating in ("public", "restricted")}
 
     library.tag_admin.delete_tag(RESTRICTED, None)
 
     assert rating_of(library, item) == "private"
-    assert library.access.restricted_tags(user.id) == []
+    assert {rating: library.access.limits(user).max_rating for rating, user in users.items()} == {
+        "public": "public", "restricted": "private"
+    }
+
+
+def test_the_most_open_rating_stays_while_it_is_a_users_highest(library: Library) -> None:
+    item = library.add_media("red").id
+    user = user_up_to(library, "public")
+
+    problem = raised_problem(lambda: library.tag_admin.delete_tag(PUBLIC, None))
+
+    assert (problem.status, problem.code) == (409, "rating_in_use")
+    assert problem.detail is not None and problem.detail.startswith("up_to_public may see nothing stricter.")
+    assert rating_of(library, item) == "public" and library.access.limits(user).max_rating == "public"
+
+
+def test_a_renamed_rating_stays_a_users_highest(library: Library) -> None:
+    user = user_up_to(library, "private")
+
+    library.rename("rating:private", "rating:family")
+
+    assert library.access.limits(user).max_rating == "family"
 
 
 def test_the_last_rating_stays(library: Library) -> None:

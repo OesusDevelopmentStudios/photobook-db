@@ -3,7 +3,11 @@
 
 from fastapi.testclient import TestClient
 
+from photobook_db.services.auth import UserLimits
 from photobook_db.services.tags import TagName
+
+from ...helpers import PASSWORD
+from .conftest import token_headers
 
 
 def test_every_user_can_list_namespaces(client: TestClient, user_headers: dict[str, str]) -> None:
@@ -46,3 +50,11 @@ def test_ratings_list_their_allowed_values(client: TestClient, user_headers: dic
     client.app.state.tag_admin.delete_tag(TagName("rating", "private"), None)
 
     assert rating_values() == ["public", "secret"]
+
+
+def test_a_limited_user_is_offered_only_the_ratings_they_may_give(client: TestClient) -> None:
+    client.app.state.auth.create_user("restricted_user", PASSWORD, limits=UserLimits((), "public"))
+
+    items = client.get("/api/v1/namespaces", headers=token_headers(client, "restricted_user")).json()["items"]
+
+    assert next(item["allowed_values"] for item in items if item["name"] == "rating") == ["public"]

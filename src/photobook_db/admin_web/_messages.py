@@ -13,4 +13,7 @@ def problem_message(problem: Problem) -> str:
 
 
 def _field_label(field: str) -> str:
+    if field == "body.max_rating":
+        return "Highest rating"
+
     return field.removeprefix("body.").replace("_", " ").capitalize()

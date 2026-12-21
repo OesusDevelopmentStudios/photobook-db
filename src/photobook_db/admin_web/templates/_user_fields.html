@@ -1,16 +1,26 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
-{# The fields a new and an existing user share. `restricted_tags_field` is false for the admin account, which has
-   neither restricted tags nor the delete permission. #}
+{# The fields a new and an existing user share. `limits_fields` is false for the admin account, which has neither limits
+   nor the delete permission. #}
 <label>Username
     <input name="username" required autocomplete="off" value="{{ form.username }}">
 </label>
 <span class="hint">Letters a–z, digits, “.”, “_” and “-”.</span>
-{% if restricted_tags_field %}
+{% if limits_fields %}
+<label>Highest rating
+    <select name="max_rating">
+        <option value="">Every rating</option>
+        {% for rating in ratings %}
+        <option value="{{ rating }}"{% if rating == form.max_rating %} selected{% endif %}>
+            {{- "Up to " if not loop.first else "Only " }}{{ rating -}}
+        </option>
+        {% endfor %}
+    </select>
+</label>
 <label>Restricted tags
     <textarea name="restricted_tags" rows="4" spellcheck="false">{{ form.restricted_tags }}</textarea>
 </label>
-<span class="hint">One tag per line, e.g. <code>rating:private</code>, or <code>*</code> at the end for many, e.g.
+<span class="hint">One tag per line, e.g. <code>general:draft</code>, or <code>*</code> at the end for many, e.g.
     <code>character:*</code>. The user can neither see photos and videos with any of them nor give them. They may name
     tags that do not exist yet.</span>
 <label>
@@ -19,5 +29,5 @@
 </label>
 <span class="hint">Any photo or video the user can see, from the app.</span>
 {% else %}
-<p class="hint">The admin account sees everything: it has no restricted tags.</p>
+<p class="hint">The admin account sees everything.</p>
 {% endif %}

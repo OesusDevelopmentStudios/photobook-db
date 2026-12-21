@@ -321,6 +321,10 @@ class MediaService:
                 # A rename keeps the positions; a merge puts the media after the other album's.
                 _place(session, new_tag_ids[0], moved, kept=None if had_new_tag else old_order)
 
+            if new_tag_ids:  # a renamed rating stays a user's highest
+                limited = update(User).where(User.max_rating_id == old_tag_id)
+                session.execute(limited.values(max_rating_id=new_tag_ids[0]))
+
             session.execute(delete(Tag).where(Tag.id == old_tag_id))
             session.commit()
 

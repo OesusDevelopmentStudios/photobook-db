@@ -215,7 +215,7 @@ def test_restricted_tags_follow_a_rename(admin_browser: TestClient, library: Non
 
     post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="holiday")
 
-    assert admin_browser.app.state.access.restricted_tags(restricted_user.id) == ["general:holiday"]
+    assert list(admin_browser.app.state.access.limits(restricted_user.id).restricted_tags) == ["general:holiday"]
 
 
 def test_a_refused_rename_keeps_its_row_open_with_what_was_typed(

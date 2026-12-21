@@ -8,11 +8,11 @@ from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, NoResultFound
 
 from photobook_db.db import Database
-from photobook_db.db.models import ApiToken, User, UserRestriction
-from photobook_db.services.auth import AuthService, Role, _service
+from photobook_db.db.models import ApiToken, Tag, User, UserRestriction
+from photobook_db.services.auth import AuthService, Role, UserLimits, _service
 from photobook_db.services.auth._login_attempts import ATTEMPT_WINDOW, MAX_FAILED_ATTEMPTS, LoginAttempts
 
 from ...helpers import PASSWORD, DiskFull, raised_problem
@@ -47,6 +47,11 @@ def restricted_tags(database: Database, user_id: int) -> list[str]:
     with database.session() as session:
         tags = select(UserRestriction.term).where(UserRestriction.user_id == user_id)
         return list(session.scalars(tags.order_by(UserRestriction.term)))
+
+
+def max_rating(database: Database, user_id: int) -> str | None:
+    with database.session() as session:
+        return session.scalar(select(Tag.name).join(User, User.max_rating_id == Tag.id).where(User.id == user_id))
 
 
 def test_setup_is_required_until_an_admin_exists(auth: AuthService) -> None:
@@ -410,21 +415,33 @@ def test_a_taken_name_with_a_new_password_changes_nothing(auth: AuthService) -> 
     assert auth.authenticate(token.token).user.username == "restricted_user"
 
 
-def test_keeps_restricted_tags_with_the_account(auth: AuthService, database: Database) -> None:
-    restricted_user = auth.create_user("restricted_user", PASSWORD, restricted_tags=["rating:private"])
-    assert restricted_tags(database, restricted_user.id) == ["rating:private"]
+def test_keeps_the_limits_with_the_account(auth: AuthService, database: Database) -> None:
+    restricted_user = auth.create_user("restricted_user", PASSWORD, limits=UserLimits(("general:draft",), "public"))
+    assert restricted_tags(database, restricted_user.id) == ["general:draft"]
+    assert max_rating(database, restricted_user.id) == "public"
 
-    auth.update_user(restricted_user.id, restricted_tags=["character:*", "rating:secret"])
-    assert restricted_tags(database, restricted_user.id) == ["character:*", "rating:secret"]
-
+    auth.update_user(restricted_user.id, limits=UserLimits(("character:*", "general:secret"), "private"))
     auth.update_user(restricted_user.id, username="username")
-    assert restricted_tags(database, restricted_user.id) == ["character:*", "rating:secret"]
+
+    assert restricted_tags(database, restricted_user.id) == ["character:*", "general:secret"]
+    assert max_rating(database, restricted_user.id) == "private"
+
+    auth.update_user(restricted_user.id, limits=UserLimits())
+
+    assert restricted_tags(database, restricted_user.id) == [] and max_rating(database, restricted_user.id) is None
+
+
+def test_a_rating_deleted_meanwhile_does_not_lift_the_limit(auth: AuthService) -> None:
+    with pytest.raises(NoResultFound):
+        auth.create_user("restricted_user", PASSWORD, limits=UserLimits((), "gone"))
+
+    assert auth.list_users() == []
 
 
 @pytest.mark.usefixtures("failing_restriction_writes")
 def test_no_account_without_its_restricted_tags(auth: AuthService) -> None:
     with pytest.raises(DiskFull):
-        auth.create_user("restricted_user", PASSWORD, restricted_tags=["rating:private"])
+        auth.create_user("restricted_user", PASSWORD, limits=UserLimits(("general:draft",)))
 
     assert auth.list_users() == []
 
@@ -434,7 +451,7 @@ def test_no_change_without_the_new_restricted_tags(auth: AuthService) -> None:
     restricted_user = auth.create_user("restricted_user", PASSWORD)
 
     with pytest.raises(DiskFull):
-        auth.update_user(restricted_user.id, username="username", restricted_tags=["rating:private"])
+        auth.update_user(restricted_user.id, username="username", limits=UserLimits(("general:draft",)))
 
     assert auth.get_user(restricted_user.id).username == "restricted_user"
 
