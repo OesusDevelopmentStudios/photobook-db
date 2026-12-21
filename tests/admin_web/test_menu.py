@@ -15,11 +15,11 @@ def sidebar_in(html: str) -> str:
 
 def sections_in(html: str) -> list[str]:
     """What the sidebar links to, without the photobook-db at its top"""
-    return re.findall(r'<a href="[^"]*"[^>]*><svg.*?</svg>([^<]+)</a>', sidebar_in(html), re.DOTALL)
+    return re.findall(r'<a href="[^"]*"[^>]*><svg.*?</svg><span>([^<]+)</span></a>', sidebar_in(html), re.DOTALL)
 
 
 def current_section(html: str) -> str:
-    [name] = re.findall(r'aria-current="page"><svg.*?</svg>([^<]+)</a>', sidebar_in(html), re.DOTALL)
+    [name] = re.findall(r'aria-current="page"><svg.*?</svg><span>([^<]+)</span></a>', sidebar_in(html), re.DOTALL)
     return name
 
 
@@ -44,6 +44,16 @@ def test_the_sidebar_has_every_section(admin_browser: TestClient) -> None:
 )
 def test_marks_the_section_of_the_page(admin_browser: TestClient, path: str, section: str) -> None:
     assert current_section(admin_browser.get(path).text) == section
+
+
+def test_comes_collapsed_once_the_browser_chose_so(admin_browser: TestClient) -> None:
+    assert '<body class="with-sidebar">' in admin_browser.get("/admin").text
+
+    admin_browser.cookies.set("photobook_sidebar", "collapsed", path="/admin")
+
+    html = admin_browser.get("/admin/users").text
+    assert '<body class="with-sidebar collapsed">' in html
+    assert sections_in(html) == ["Overview", "Users", "Media Tags", "Recovery", "Settings"]  # still named
 
 
 def test_logs_out_beside_the_username(admin_browser: TestClient) -> None:

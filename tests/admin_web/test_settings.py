@@ -216,7 +216,9 @@ def test_the_search_shows_only_with_its_script(admin_browser: TestClient) -> Non
     assert "javascript" in script.headers["content-type"]
 
 
-def test_only_the_settings_page_has_a_script(admin_browser: TestClient) -> None:
-    """Every other page works without JavaScript."""
+def test_other_pages_have_only_the_sidebars_script(admin_browser: TestClient) -> None:
+    """They work without JavaScript: only the sidebar's Collapse button needs it, and is hidden without."""
     for path in ("/admin", "/admin/users", "/admin/namespaces", "/admin/recovery"):
-        assert "<script" not in admin_browser.get(path).text, path
+        page = admin_browser.get(path).text
+        assert re.findall(r"<script[^>]*>", page) == ['<script src="/admin/static/sidebar.js">'], path
+        assert '<button type="button" class="collapse" hidden>' in page

@@ -14,13 +14,15 @@ from photobook_db.services.media import DELETIONS_KEPT_FOR
 
 
 def _every_page(request: Request) -> dict[str, Any]:
-    """The accent colour, a newer photobook-db for the notice in the sidebar, and whether that has Tagging."""
+    """The accent colour, a newer photobook-db for the notice in the sidebar, whether that has Tagging, and whether
+    it is collapsed: sidebar.js keeps that in a cookie, so that a page comes as it was left."""
     accent_color = request.app.state.server_settings.web_accent_color()
     return {
         "accent_color": accent_color,
         "accent_text_color": readable_text_on(accent_color),
         "available_update": request.app.state.updates.available_update(),
         "has_tagging": request.app.state.auto_tagger is not None,
+        "sidebar_collapsed": request.cookies.get("photobook_sidebar") == "collapsed",
     }
 
 

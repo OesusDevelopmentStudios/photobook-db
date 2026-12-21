@@ -88,7 +88,7 @@ def test_not_possible_shows_the_reason_and_nothing_else(edition: Edition) -> Non
 
     assert "Not possible on this computer: 2 GB of memory at least; no models." in page
     assert "<form" not in page.split("<main>")[1]
-    assert "<script" not in page
+    assert "tagging.js" not in page
 
 
 # Choosing the category
@@ -135,7 +135,7 @@ def test_a_server_without_categories_links_to_the_namespace(edition: Edition) ->
 
     link = '<a href="/admin/namespaces/category/tags">category</a>'
     assert f"No categories yet: add values to the {link} namespace." in page
-    assert "<script" not in page
+    assert "tagging.js" not in page
 
 
 # Saving a category
