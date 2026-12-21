@@ -14,6 +14,7 @@ from photobook_db.api import v1
 from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, SettingsStore, open_database
 from photobook_db.services.access import AccessService
+from photobook_db.services.albums import AlbumsService
 from photobook_db.services.auth import AuthService, StreamService
 from photobook_db.services.auto_tagging import (
     FINGERPRINTS_FILE_NAME,
@@ -81,6 +82,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.previews = PreviewsService(config.data_dir / "thumbnails", app.state.video_probe)
         app.state.streams = StreamService(settings)
         hide_signatures_in_access_log()  # after Uvicorn has set up its logging
+        app.state.albums = AlbumsService(database)
         app.state.media = MediaService(database, app.state.tags, app.state.storage)
         app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.previews)
         app.state.search = SearchService(database, app.state.tags.namespace_names)

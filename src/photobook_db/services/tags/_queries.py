@@ -6,9 +6,11 @@
 from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, select
 from sqlalchemy.orm import Session, aliased
 
-from photobook_db.db.models import Namespace, Tag, TagImplication
+from photobook_db.db.models import Album, Namespace, Tag, TagImplication
 from photobook_db.services.tags._names import TagName
+from photobook_db.utils.time import utc_now
 
+ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
 COPYRIGHT_NAMESPACE = "copyright"  # its tags are the owners of other tags
 
 _LAST_CHARACTER = "\U0010ffff"  # sorts after every other character
@@ -65,10 +67,7 @@ def owner_tag_id(session: Session, owner: str) -> int:
     if existing is not None:
         return existing
 
-    tag = Tag(namespace_id=copyright_id, name=owner)
-    session.add(tag)
-    session.flush()
-    return tag.id
+    return new_tag_id(session, COPYRIGHT_NAMESPACE, owner)
 
 
 def stored_tag_id(session: Session, tag: TagName) -> int:
@@ -81,10 +80,28 @@ def stored_tag_id(session: Session, tag: TagName) -> int:
     if existing is not None:
         return existing
 
-    new_tag = Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_id)
-    session.add(new_tag)
+    return new_tag_id(session, tag.namespace, tag.name, owner_id)
+
+
+def new_tag_id(
+    session: Session, namespace: str, name: str, owner_id: int | None = None, level: int | None = None
+) -> int:
+    """The only place that makes tags: an album: tag comes with its album. Does not commit; fails with IntegrityError if
+    the tag exists."""
+    namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == namespace))
+    tag = Tag(namespace_id=namespace_id, name=name, owner_id=owner_id, level=level)
+    session.add(tag)
     session.flush()
-    return new_tag.id
+    if namespace == ALBUM_NAMESPACE:
+        session.add(Album(tag_id=tag.id, name=default_album_name(name), created_at=utc_now()))
+        session.flush()
+
+    return tag.id
+
+
+def default_album_name(tag_name: str) -> str:
+    """Until somebody names it: vacation_2015 → vacation 2015"""
+    return tag_name.replace("_", " ")
 
 
 def stored_implications(session: Session) -> dict[TagName, list[TagName]]:

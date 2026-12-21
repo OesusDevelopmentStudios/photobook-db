@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""Albums' names and own tags, and what becomes of them when the album: tag changes."""
+
+from pathlib import Path
+
+import pytest
+
+from photobook_db.db import Database
+from photobook_db.services.albums import ALBUM_NAME_MAX_LENGTH, AlbumsService
+from photobook_db.services.tags import TagName
+
+from ...helpers import raised_problem
+from ..media.origins_library import Library
+
+
+@pytest.fixture
+def library(database: Database, tmp_path: Path) -> Library:
+    return Library(database, tmp_path)
+
+
+@pytest.fixture
+def albums(library: Library) -> AlbumsService:
+    """With the album florida_2015"""
+    library.add_media("red", ("album:florida_2015",))
+    return AlbumsService(library.database)
+
+
+def tags_of(albums: AlbumsService, tag: str) -> list[str]:
+    return [str(one) for one in albums.details(tag).tags]
+
+
+def test_albums_have_namespaces_of_their_own(albums: AlbumsService) -> None:
+    namespaces = {namespace.name: namespace for namespace in albums.namespaces()}
+
+    assert list(namespaces) == ["category", "general", "meta", "copyright"]
+    assert namespaces["category"].allowed_values == ("comic", "friends_and_family", "portfolio")
+    assert [name for name, namespace in namespaces.items() if namespace.single_value] == ["category"]
+    assert [name for name, namespace in namespaces.items() if not namespace.user_editable] == ["meta"]
+
+
+def test_a_new_album_tag_brings_an_album(library: Library, albums: AlbumsService) -> None:
+    library.tag_admin.create_tag("album:garden")  # by the admin; florida_2015 came with a photo
+
+    assert (albums.details("florida_2015").name, albums.details("garden").name) == ("florida 2015", "garden")
+    assert albums.details("Florida 2015").tag == "florida_2015"  # as typed
+    assert raised_problem(lambda: albums.details("nowhere")).status == 404
+
+
+def test_albums_may_share_a_name(library: Library, albums: AlbumsService) -> None:
+    library.tag_admin.create_tag("album:florida_2019")
+
+    for tag in ("florida_2015", "florida_2019"):
+        assert albums.change(tag, name="  Family vacation, Florida ").name == "Family vacation, Florida"
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * (ALBUM_NAME_MAX_LENGTH + 1), "two\nlines"])
+def test_refuses_a_name_that_is_none(albums: AlbumsService, name: str) -> None:
+    problem = raised_problem(lambda: albums.change("florida_2015", name=name, add_tags=["sunny"]))
+
+    assert (problem.status, problem.extra["errors"][0]["field"]) == (422, "body.name")
+    assert tags_of(albums, "florida_2015") == []
+
+
+def test_changes_an_albums_tags(albums: AlbumsService) -> None:
+    albums.change("florida_2015", add_tags=["Sunny Days", "category:comic", "copyright:sample_studio", "sunny_days"])
+    assert tags_of(albums, "florida_2015") == ["category:comic", "copyright:sample_studio", "general:sunny_days"]
+
+    albums.change("florida_2015", add_tags=["category:portfolio"], remove_tags=["sunny_days", "never_there"])
+
+    assert tags_of(albums, "florida_2015") == ["category:portfolio", "copyright:sample_studio"]  # one category
+
+
+@pytest.mark.parametrize(
+    ("add", "remove", "code"),
+    [
+        (["category:novel"], [], "invalid_tag"),
+        (["a|b"], [], "invalid_tag"),
+        (["hero@sample_studio"], [], "invalid_tag"),  # albums' tags have no owners
+        (["meta:2015"], [], "tag_read_only"),
+        ([], ["meta:2015"], "tag_read_only"),
+    ],
+)
+def test_a_refused_tag_changes_nothing(albums: AlbumsService, add: list[str], remove: list[str], code: str) -> None:
+    change = {"name": "Florida", "add_tags": ["sunny", *add], "remove_tags": remove}
+
+    problem = raised_problem(lambda: albums.change("florida_2015", **change))
+
+    assert (problem.status, problem.code) == (422, code)
+    assert albums.details("florida_2015").name == "florida 2015" and tags_of(albums, "florida_2015") == []
+
+
+def test_the_medias_tags_and_the_albums_are_apart(library: Library, albums: AlbumsService) -> None:
+    albums.change("florida_2015", add_tags=["only_albums"])
+
+    assert not library.tags.tag_exists(TagName("general", "only_albums"))
+    assert library.tags.fixed_values()["category"] == ["photo", "artwork"]
+
+
+def test_a_renamed_tag_takes_the_album_along(library: Library, albums: AlbumsService) -> None:
+    albums.change("florida_2015", name="Family vacation", add_tags=["sunny"])
+    before = albums.details("florida_2015")
+
+    library.rename("album:florida_2015", "album:florida")
+
+    assert raised_problem(lambda: albums.details("florida_2015")).status == 404
+    after = albums.details("florida")
+    assert (after.name, after.tags, after.created_at) == ("Family vacation", before.tags, before.created_at)
+
+
+def test_a_name_nobody_chose_follows_the_tag(library: Library, albums: AlbumsService) -> None:
+    library.rename("album:florida_2015", "album:key_west")
+
+    assert albums.details("key_west").name == "key west"
+
+
+def test_a_merged_album_adds_its_tags(library: Library, albums: AlbumsService) -> None:
+    library.add_media("green", ("album:trip",))
+    albums.change("florida_2015", name="Florida", add_tags=["category:comic", "sunny", "beach"])
+    albums.change("trip", name="The trip", add_tags=["category:portfolio", "sunny", "long"])
+
+    library.rename("album:florida_2015", "album:trip")
+
+    assert albums.details("trip").name == "The trip"
+    assert tags_of(albums, "trip") == ["category:portfolio", "general:beach", "general:long", "general:sunny"]
+
+
+def test_a_merge_fills_a_one_tag_namespace_that_was_empty(library: Library, albums: AlbumsService) -> None:
+    library.add_media("green", ("album:trip",))
+    albums.change("florida_2015", add_tags=["category:comic"])
+
+    library.rename("album:florida_2015", "album:trip")
+
+    assert tags_of(albums, "trip") == ["category:comic"]
+
+
+def test_an_empty_album_keeps_what_is_said_about_it(library: Library, albums: AlbumsService) -> None:
+    item = library.add_media("green", ("album:trip",)).id
+    albums.change("trip", name="The trip")
+
+    library.change(item, remove=("album:trip",))
+
+    assert albums.details("trip").name == "The trip"
+
+
+def test_a_deleted_tag_deletes_the_album(library: Library, albums: AlbumsService) -> None:
+    albums.change("florida_2015", name="Florida", add_tags=["sunny"])
+    library.tag_admin.delete_tag(TagName("album", "florida_2015"), None)
+    library.add_media("green", ("album:florida_2015",))
+
+    assert albums.details("florida_2015").name == "florida 2015"  # a new one
+    assert tags_of(albums, "florida_2015") == []

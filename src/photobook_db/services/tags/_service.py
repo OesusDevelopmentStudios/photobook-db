@@ -20,10 +20,12 @@ from photobook_db.services.tags._names import (
     split_tag,
 )
 from photobook_db.services.tags._queries import (
+    ALBUM_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     Owner,
     is_tag,
     name_starts_with,
+    new_tag_id,
     owned_by,
     owner_id,
     owner_sort_key,
@@ -69,7 +71,6 @@ class TagSort(StrEnum):
 META_NAMESPACE = "meta"
 RATING_NAMESPACE = "rating"  # single-valued; every media item has one, and they have an order, the most open first
 CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
-ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
 # Besides these, namespaces with fixed values (ratings) have no owners
 _WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
 
@@ -281,15 +282,14 @@ class TagsService:
     def create_tag(self, tag: TagName) -> None:
         """Also its owner, if new. A new rating is the strictest. Raises 409 already_exists."""
         with self._database.session() as session:
-            namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == tag.namespace))
             owner_tag = None if tag.owner is None else owner_tag_id(session, tag.owner)
             level = None
             if tag.namespace == RATING_NAMESPACE:
                 strictest = session.scalar(select(func.max(Tag.level)))
                 level = 0 if strictest is None else strictest + 1
 
-            session.add(Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_tag, level=level))
             try:
+                new_tag_id(session, tag.namespace, tag.name, owner_tag, level)
                 session.commit()
             except IntegrityError:
                 raise Problem(409, "already_exists", "Tag exists", f"The tag {tag} exists already.") from None

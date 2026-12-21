@@ -18,6 +18,7 @@ from photobook_db.db.models import (
     MEDIA_KINDS, NOT_DELETED, AutoTagBlock, Deletion, Media, Namespace, Tag, TagImplication, User, media_tag
 )
 from photobook_db.services.access import Restrictions
+from photobook_db.services.albums import follow_renamed_tag, merge_into
 from photobook_db.services.auth import UserInfo
 from photobook_db.services.media._automatic_tags import (
     AutomaticChange,
@@ -280,14 +281,15 @@ class MediaService:
         new_tag is None; then old_tag is deleted, in one transaction. Implications follow as merged_implications()
         says, and the media of both tags get what the new tag implies then; a deleted tag's implications go first.
         Files are not moved: returns the changed media ids, for a relayout. The new tag keeps the time the old one was
-        added; a media item that had both keeps the new one's. A renamed album keeps its order; a merged one's media
-        follow the other album's, in their order. Raises 404 not_found."""
+        added; a media item that had both keeps the new one's. A renamed album keeps its order and all said about it; a
+        merged one's media follow the other album's, in their order, as do its tags. Raises 404 not_found."""
         with self._database.session() as session:
             old_tag_id = session.scalar(tag_id_query(is_tag(old_tag)))
             if old_tag_id is None:
                 raise Problem(404, "not_found", "Tag not found")
 
             additions = [] if new_tag is None else [new_tag]
+            is_merge = new_tag is not None and session.scalar(tag_id_query(is_tag(new_tag))) is not None
             # The new tag exists afterwards, even if no media item had the old one.
             new_tag_ids = _tag_ids(session, additions)
             _keep_level(session, old_tag_id, new_tag_ids)
@@ -320,6 +322,9 @@ class MediaService:
                 moved = [media_id for media_id in old_order if media_id not in had_new_tag]
                 # A rename keeps the positions; a merge puts the media after the other album's.
                 _place(session, new_tag_ids[0], moved, kept=None if had_new_tag else old_order)
+
+            if new_tag_ids and old_tag.namespace == ALBUM_NAMESPACE:
+                (merge_into if is_merge else follow_renamed_tag)(session, old_tag_id, new_tag_ids[0])
 
             if new_tag_ids:  # a renamed rating stays a user's highest
                 limited = update(User).where(User.max_rating_id == old_tag_id)

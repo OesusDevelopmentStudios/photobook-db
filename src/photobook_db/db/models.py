@@ -19,6 +19,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    UniqueConstraint,
     false,
     text,
     true,
@@ -41,6 +42,7 @@ USERNAME_MAX_LENGTH = 32
 ROLES = ("admin", "user")
 JOB_STATUSES = ("queued", "running", "done", "failed")
 TAG_NAME_MAX_LENGTH = 100
+ALBUM_NAME_MAX_LENGTH = 200
 # container: a video's own recording time
 TAKEN_AT_SOURCES = ("exif", "file_mtime", "import_time", "container")
 _TAKEN_AT_SOURCES_SQL = ", ".join(f"'{source}'" for source in TAKEN_AT_SOURCES)
@@ -102,6 +104,48 @@ class TagImplication(Base):
     tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True)
     implied_tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True, index=True)
     created_at: Mapped[datetime]
+
+
+class Album(Base):
+    """What is said about an album. Every tag of the album namespace has one; its media are those with the tag."""
+
+    __tablename__ = "album"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), unique=True)
+    name: Mapped[str] = mapped_column(String(ALBUM_NAME_MAX_LENGTH))  # as people call it; need not be unique
+    created_at: Mapped[datetime]
+
+
+class AlbumNamespace(Base):
+    """The albums' own tags, apart from the media's: a namespace of the same name is another one."""
+
+    __tablename__ = "album_namespace"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(NAMESPACE_NAME_MAX_LENGTH), unique=True)
+    single_value: Mapped[bool]
+    is_builtin: Mapped[bool]
+    user_editable: Mapped[bool]  # false: only the server tags
+    fixed_values: Mapped[bool]  # true: its tags are the only values an album may have; only admins add one
+    created_at: Mapped[datetime]
+
+
+class AlbumTag(Base):
+    __tablename__ = "album_tag"
+    __table_args__ = (UniqueConstraint("namespace_id", "name", name="uq_album_tag_namespace_id_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    namespace_id: Mapped[int] = mapped_column(ForeignKey("album_namespace.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(TAG_NAME_MAX_LENGTH))
+
+
+album_tag_link = Table(
+    "album_tag_link",
+    Base.metadata,
+    Column("album_id", ForeignKey("album.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("album_tag.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
 
 
 class Media(Base):

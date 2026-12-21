@@ -925,6 +925,28 @@ def test_the_update_turns_restricted_ratings_into_a_highest_one(database_path: P
     ]
 
 
+def test_the_update_gives_every_album_tag_an_album(database_path: Path) -> None:
+    add_ratings(database_path)
+    migrate(database_path, "0008_highest_rating")
+    before = schema(database_path)
+    album = "(SELECT id FROM namespace WHERE name = 'album')"
+    execute(
+        database_path,
+        f"INSERT INTO tag (id, namespace_id, name) VALUES (60, {album}, 'vacation_2015'), (61, {album}, 'empty')",
+        "INSERT INTO media_tag (media_id, tag_id, added_at) VALUES (1, 60, '2026-02-02 10:00:00'), "
+        "(2, 60, '2026-01-01 10:00:00')",
+    )
+
+    migrate(database_path, "0009_albums")
+
+    albums = rows(database_path, "SELECT tag_id, name, created_at < '2026-01-02' FROM album ORDER BY tag_id")
+    assert albums == [(60, "vacation 2015", 1), (61, "empty", 0)]  # since its first photo; else since now
+
+    migrate(database_path, "0008_highest_rating", downgrade=True)
+
+    assert schema(database_path) == before
+
+
 @pytest.mark.parametrize(
     "statement",
     [

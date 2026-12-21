@@ -11,8 +11,10 @@ from photobook_db.services.tags._names import (
     split_tag,
 )
 from photobook_db.services.tags._queries import (
+    ALBUM_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     Owner,
+    default_album_name,
     is_tag,
     name_starts_with,
     owned_by,
@@ -22,7 +24,6 @@ from photobook_db.services.tags._queries import (
     with_owner,
 )
 from photobook_db.services.tags._service import (
-    ALBUM_NAMESPACE,
     CATEGORY_NAMESPACE,
     META_NAMESPACE,
     RATING_NAMESPACE,
@@ -56,6 +57,7 @@ __all__ = [
     "TagSort",
     "TagsService",
     "conflicting_values",
+    "default_album_name",
     "implied_tags",
     "merged_implications",
     "is_tag",
