@@ -87,7 +87,7 @@ def test_a_newer_release_is_noticed_on_every_page(admin_browser: TestClient) -> 
     github_says(admin_browser, "v0.3.2")
 
     for path in ("/admin", "/admin/users", "/admin/recovery", UPDATES):
-        assert notice(admin_browser.get(path).text) == "photobook-db 0.3.2 is available", path
+        assert notice(admin_browser.get(path).text) == "0.3.2 is available", path
 
     page = admin_browser.get(UPDATES).text
     assert 'href="/admin/settings?section=updates#last-update-check"' in page
@@ -134,7 +134,7 @@ def test_checks_at_once_when_asked(admin_browser: TestClient, daily_check: bool)
     assert (response.status_code, response.headers["location"]) == (303, f"{UPDATES}#last-update-check")
     page = admin_browser.get(UPDATES).text
     assert "Latest release 0.3.2 · newer than this server." in section_text(page)
-    assert notice(page) == ("photobook-db 0.3.2 is available" if daily_check else None)
+    assert notice(page) == ("0.3.2 is available" if daily_check else None)
     assert admin_browser.app.state.updates.enabled() is daily_check
 
 

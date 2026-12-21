@@ -1,0 +1,20 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+
+{# Line icons in the text's colour, as Breeze draws its own. What they stand for is said beside them. #}
+{% set _paths = {
+    "overview": "M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z",
+    "users": "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"
+             ~ "M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.6c2.1.8 3.5 2.7 3.5 5.4",
+    "tags": "M4 4h7.5l8.5 8.5-7.5 7.5L4 11.5zM8 8h.01",
+    "tagging": "M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z",
+    "recovery": "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M12 16.5v-6M9.5 13l2.5-2.5 2.5 2.5",
+    "settings": "M4 7h9M17 7h3M4 17h3M11 17h9M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z"
+                ~ "M9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z",
+    "log-out": "M14 4H5v16h9M10 12h11M17 8l4 4-4 4",
+    "menu": "M4 7h16M4 12h16M4 17h16",
+} %}
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+     stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ _paths[name] }}"/></svg>
+{%- endmacro %}

@@ -12,6 +12,7 @@ from photobook_db.services.server_settings import SettingsChanges
 from photobook_db.services.tags import NamespaceInfo, TagName, TagsService
 
 from .conftest import post
+from .test_menu import current_section
 
 
 def namespace(tags: TagsService, name: str) -> NamespaceInfo | None:
@@ -35,7 +36,7 @@ def test_lists_the_namespaces_and_which_can_be_removed(admin_browser: TestClient
     assert removable(page) == ["weather"]
     assert 'title="Built-in namespaces cannot be removed."' in page
     assert 'title="The path template uses this namespace. Change the template first."' in page
-    assert '<a href="/admin/namespaces" aria-current="page">Namespaces</a>' in page
+    assert current_section(page) == "Media Tags"
 
 
 @pytest.mark.parametrize("ticked, single_value", [({"single_value": "true"}, True), ({}, False)])

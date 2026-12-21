@@ -17,7 +17,7 @@ from photobook_db.services.auto_tagging._service import TooFewExamples
 from photobook_db.services.tags import TagName
 
 from .conftest import MACHINE, SCRAPS, SKETCHBOOK, Edition, live_parts, post
-from .test_menu import tabs_in
+from .test_menu import current_section, sections_in
 
 
 def page_of(edition: Edition, category: TagName | None = None) -> str:
@@ -48,7 +48,7 @@ def ready(examples: int) -> TagResult:
 
 
 def test_the_standard_edition_has_no_tagging(admin_browser: TestClient) -> None:
-    assert "Tagging" not in tabs_in(admin_browser.get("/admin").text)
+    assert "Tagging" not in sections_in(admin_browser.get("/admin").text)
     pages = ["/admin/tagging", "/admin/tagging/progress", "/admin/tagging/restore?category=scraps"]
     assert {path: admin_browser.get(path).status_code for path in pages} == dict.fromkeys(pages, 404)
 
@@ -60,8 +60,8 @@ def test_the_standard_edition_has_no_tagging(admin_browser: TestClient) -> None:
 def test_the_menu_has_tagging_after_namespaces(edition: Edition) -> None:
     page = page_of(edition)
 
-    assert tabs_in(page) == ["Overview", "User Management", "Namespaces", "Tagging", "Recovery"]
-    assert '<a href="/admin/tagging" aria-current="page">Tagging</a>' in page
+    assert sections_in(page) == ["Overview", "Users", "Media Tags", "Tagging", "Recovery", "Settings"]
+    assert current_section(page) == "Tagging"
 
 
 def test_the_modes_are_off_preview_and_on(edition: Edition) -> None:

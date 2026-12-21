@@ -1,49 +1,52 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
-{# The layout of every page behind the login #}
+{# The layout of every page behind the login: the sections in a sidebar, the page beside it #}
 {% extends "base.html" %}
-{% block width %}wide{% endblock %}
+{% from "_icons.html" import icon %}
+{% block width %}with-sidebar{% endblock %}
 {# A page that gives refresh_seconds reloads itself. #}
 {% block head %}
 {%- if refresh_seconds | default(none) %}<meta http-equiv="refresh" content="{{ refresh_seconds }}">{% endif %}
 {%- endblock %}
+
+{% macro section_link(path, name, icon_name) %}
+{# A section's own pages count too, e.g. /admin/users/3 for Users; the overview's are the jobs' pages. #}
+{% set own_pages = "/admin/jobs/" if path == "/admin" else path + "/" %}
+{% set current = request.url.path == path or request.url.path.startswith(own_pages) %}
+<a href="{{ path }}"{% if current %} aria-current="page"{% endif %}>{{ icon(icon_name) }}{{ name }}</a>
+{% endmacro %}
+
 {% block nav %}
-<nav class="menu-bar">
+<header class="sidebar">
     {% include "_brand.html" %}
-    {% set tabs = [
-        ("/admin", "Overview"),
-        ("/admin/users", "User Management"),
-        ("/admin/namespaces", "Namespaces"),
-    ] + ([("/admin/tagging", "Tagging")] if has_tagging else []) + [
-        ("/admin/recovery", "Recovery"),
-    ] %}
-    <div class="tabs">
-        {% for path, name in tabs %}
-        {# A section's own pages count too, e.g. /admin/users/3 for Users; the overview's are the jobs' pages. #}
-        {% set own_pages = "/admin/jobs/" if path == "/admin" else path + "/" %}
-        {% set current = request.url.path == path or request.url.path.startswith(own_pages) %}
-        <a href="{{ path }}"{% if current %} aria-current="page"{% endif %}>{{ name }}</a>
-        {% endfor %}
+    {# On a narrow screen the sidebar is a bar, and this opens its menu without JavaScript. #}
+    <input type="checkbox" id="menu-switch" aria-label="Menu">
+    <label for="menu-switch" class="menu-button" title="Menu">{{ icon("menu") }}</label>
+    <div class="sidebar-menu">
+        <nav class="sections" aria-label="Sections">
+            {{ section_link("/admin", "Overview", "overview") }}
+            {{ section_link("/admin/users", "Users", "users") }}
+            <h2>Library</h2>
+            {{ section_link("/admin/namespaces", "Media Tags", "tags") }}
+            {% if has_tagging %}{{ section_link("/admin/tagging", "Tagging", "tagging") }}{% endif %}
+            {{ section_link("/admin/recovery", "Recovery", "recovery") }}
+        </nav>
+        <div class="sidebar-end">
+            {% if available_update is not none %}
+            <a class="update-notice" href="/admin/settings?section=updates#last-update-check"
+               title="photobook-db {{ available_update.version }} is available">
+                {{ available_update.version }} is available
+            </a>
+            {% endif %}
+            {{ section_link("/admin/settings", "Settings", "settings") }}
+            <form method="post" action="/admin/logout">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <span class="username">{{ session.user.username }}</span>
+                <button type="submit" class="log-out" title="Log out" aria-label="Log out">
+                    {{ icon("log-out") }}
+                </button>
+            </form>
+        </div>
     </div>
-    {% set on_settings = request.url.path == "/admin/settings" or request.url.path.startswith("/admin/settings/") %}
-    <div class="bar-end">
-        {% if available_update is not none %}
-        <a class="update-notice" href="/admin/settings?section=updates#last-update-check"
-           title="photobook-db {{ available_update.version }} is available">
-            <span><span class="long">photobook-db </span>{{ available_update.version }} is available</span>
-        </a>
-        {% endif %}
-        {# A <details> opens and closes the menu without JavaScript. #}
-        <details class="user-menu">
-            <summary{% if on_settings %} class="current"{% endif %}>{{ session.user.username }}</summary>
-            <div class="menu">
-                <a href="/admin/settings"{% if on_settings %} aria-current="page"{% endif %}>Settings</a>
-                <form method="post" action="/admin/logout">
-                    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-                    <button type="submit">Log out</button>
-                </form>
-            </div>
-        </details>
-    </div>
-</nav>
+</header>
 {% endblock %}

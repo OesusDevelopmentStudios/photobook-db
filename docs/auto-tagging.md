@@ -89,7 +89,7 @@ saved setting. New photos and videos get the learned tags within about a minute.
 - **Skip items with:** the tagger leaves items with these tags alone, e.g. `general:sketch`.
 - **Never add:** tags it never adds, e.g. `general:*`. By default `rating:*`: it adds no ratings.
 
-The terms are written as restricted tags are (User Management): one per line, `*` for any name. **Restore Defaults**
+The terms are written as restricted tags are (under **Users**): one per line, `*` for any name. **Restore Defaults**
 sets the picture model and the terms back; the mode stays. The settings follow a renamed category; a deleted one takes
 its settings with it.
 

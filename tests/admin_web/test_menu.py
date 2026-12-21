@@ -3,40 +3,56 @@
 
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 
 
-def tabs_in(html: str) -> list[str]:
-    tabs = re.search(r'<div class="tabs">(.*?)</div>', html, re.DOTALL)
-    assert tabs is not None, "the page has no tabs"
-    return re.findall(r">([^<]+)</a>", tabs.group(1))
+def sidebar_in(html: str) -> str:
+    sidebar = re.search(r'<header class="sidebar">(.*?)</header>', html, re.DOTALL)
+    assert sidebar is not None, "the page has no sidebar"
+    return sidebar.group(1)
 
 
-def user_menu_in(html: str) -> str:
-    menu = re.search(r'<details class="user-menu">(.*?)</details>', html, re.DOTALL)
-    assert menu is not None, "the page has no user menu"
-    return menu.group(1)
+def sections_in(html: str) -> list[str]:
+    """What the sidebar links to, without the photobook-db at its top"""
+    return re.findall(r'<a href="[^"]*"[^>]*><svg.*?</svg>([^<]+)</a>', sidebar_in(html), re.DOTALL)
 
 
-def test_tabs_leave_settings_to_the_user_menu(admin_browser: TestClient) -> None:
+def current_section(html: str) -> str:
+    [name] = re.findall(r'aria-current="page"><svg.*?</svg>([^<]+)</a>', sidebar_in(html), re.DOTALL)
+    return name
+
+
+def test_the_sidebar_has_every_section(admin_browser: TestClient) -> None:
     html = admin_browser.get("/admin").text
 
-    assert tabs_in(html) == ["Overview", "User Management", "Namespaces", "Recovery"]
+    assert sections_in(html) == ["Overview", "Users", "Media Tags", "Recovery", "Settings"]
 
 
-def test_user_menu_has_settings_and_log_out_under_the_username(admin_browser: TestClient) -> None:
-    menu = user_menu_in(admin_browser.get("/admin").text)
+@pytest.mark.parametrize(
+    ("path", "section"),
+    [
+        ("/admin", "Overview"),
+        ("/admin/users", "Users"),
+        ("/admin/users/new", "Users"),
+        ("/admin/namespaces", "Media Tags"),
+        ("/admin/namespaces/general/tags", "Media Tags"),
+        ("/admin/recovery", "Recovery"),
+        ("/admin/settings", "Settings"),
+        ("/admin/settings?section=updates", "Settings"),
+    ],
+)
+def test_marks_the_section_of_the_page(admin_browser: TestClient, path: str, section: str) -> None:
+    assert current_section(admin_browser.get(path).text) == section
 
-    assert "<summary>admin_user</summary>" in menu
-    assert '<a href="/admin/settings">Settings</a>' in menu
-    assert '<form method="post" action="/admin/logout">' in menu
-    assert ">Log out</button>" in menu
+
+def test_logs_out_beside_the_username(admin_browser: TestClient) -> None:
+    sidebar = sidebar_in(admin_browser.get("/admin").text)
+
+    assert '<span class="username">admin_user</span>' in sidebar
+    assert '<form method="post" action="/admin/logout">' in sidebar
+    assert 'aria-label="Log out"' in sidebar
 
 
-def test_settings_page_marks_the_user_menu_as_current(admin_browser: TestClient) -> None:
-    html = admin_browser.get("/admin/settings").text
-
-    menu = user_menu_in(html)
-    assert '<summary class="current">admin_user</summary>' in menu
-    assert '<a href="/admin/settings" aria-current="page">Settings</a>' in menu
-    assert "aria-current" not in html.split('<div class="tabs">')[1].split("</div>")[0]
+def test_the_pages_before_the_login_have_no_sidebar(client: TestClient) -> None:
+    assert '<header class="sidebar">' not in client.get("/admin/login").text

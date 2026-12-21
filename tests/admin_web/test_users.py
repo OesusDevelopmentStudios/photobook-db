@@ -8,6 +8,7 @@ from photobook_db.services.auth import AuthService, Role, UserInfo
 
 from ..helpers import PASSWORD, restrict
 from .conftest import post
+from .test_menu import current_section
 
 NEW_PASSWORD = "a brand new password"
 BACK_BUTTON = '<a class="button back" href="/admin/users" aria-label="Back to all users">'
@@ -37,7 +38,7 @@ def test_lists_users_with_their_restricted_tags(admin_browser: TestClient, restr
 
     page = admin_browser.get("/admin/users").text
 
-    assert '<a href="/admin/users" aria-current="page">User Management</a>' in page
+    assert current_section(page) == "Users"
     assert '<a class="button" href="/admin/users/new">+ Add New User</a>' in page
     assert f'<a href="/admin/users/{restricted_user.id}">restricted_user</a>' in page
     assert "<code>rating:private</code>" in page
@@ -117,7 +118,7 @@ def test_shows_a_user(admin_browser: TestClient, restricted_user: UserInfo) -> N
 
     assert 'name="username" required autocomplete="off" value="restricted_user"' in page
     assert ">character:*\nrating:private</textarea>" in page
-    assert '<a href="/admin/users" aria-current="page">User Management</a>' in page
+    assert current_section(page) == "Users"
     assert BACK_BUTTON in page
 
 

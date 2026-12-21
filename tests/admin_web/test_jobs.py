@@ -14,6 +14,7 @@ from photobook_db.services.server_settings import SettingsChanges
 
 from ..helpers import wait_for_job
 from .conftest import post
+from .test_menu import current_section
 
 REFRESH = '<meta http-equiv="refresh" content="2">'
 
@@ -63,7 +64,7 @@ def test_job_page_leads_back_to_the_overview(admin_browser: TestClient) -> None:
     assert '<span class="status status-done">Done</span>' in page
     assert REFRESH not in page  # finished: nothing more to show
     assert '<a class="button back" href="/admin" aria-label="Back to Overview">' in page
-    assert '<a href="/admin" aria-current="page">Overview</a>' in page  # its tab
+    assert current_section(page) == "Overview"
 
 
 def test_unfinished_job_page_reloads_itself(admin_browser: TestClient) -> None:

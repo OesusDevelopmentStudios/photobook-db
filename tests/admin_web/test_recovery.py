@@ -17,6 +17,7 @@ from photobook_db.services.media import DeletionInfo
 
 from ..helpers import PASSWORD, upload_jpeg
 from .conftest import post
+from .test_menu import current_section
 
 COLOURS = ("red", "green", "blue", "teal", "navy", "olive", "maroon", "purple")
 
@@ -49,7 +50,7 @@ def deletion_ids(page: str) -> list[int]:
 def test_says_when_nothing_is_deleted(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/recovery").text
 
-    assert '<a href="/admin/recovery" aria-current="page">Recovery</a>' in page
+    assert current_section(page) == "Recovery"
     assert "Nothing is deleted." in page
 
 

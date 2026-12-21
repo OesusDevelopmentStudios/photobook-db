@@ -2,7 +2,7 @@
 
 Every photo and video in photobook-db is described by its tags. You add them in the Photobook app; the server
 arranges the files in folders by some of them and keeps the vocabulary. As the admin, you manage that vocabulary in
-the web admin under **Namespaces**: add, rename, merge and delete tags, give tags an owner, and say which tags imply
+the web admin under **Media Tags**: add, rename, merge and delete tags, give tags an owner, and say which tags imply
 others. In the auto-tagging edition the server also adds tags by itself, as it learned them: see
 [Auto tagging](auto-tagging.md).
 
@@ -22,7 +22,7 @@ A tag is written `namespace:name`, e.g. `author:sample_artist` or `general:beach
 | `meta` | any number | set by the server from the file (e.g. `meta:video`); nobody else changes them |
 | `copyright` | any number | the owners of its other tags (see below); set by the server |
 
-Add namespaces of your own on the Namespaces page, with one tag or any number per photo or video. The library's
+Add namespaces of your own on the Media Tags page, with one tag or any number per photo or video. The library's
 folders follow the path template in Settings, by default `{category}/{author}/{year}`: renaming a tag of a namespace
 in it moves the files, in a job the page links to.
 
@@ -75,7 +75,7 @@ A tag can **imply** others: every photo and video with `house` also gets `buildi
   one-tag namespace, it gets none of them. Another tag's implication that would give the same photos and videos
   another value of such a namespace is dropped. The question before the merge lists everything that goes.
 - **Delete** takes a tag off every photo and video, after asking, and deletes its implications both ways.
-- Restricted tags (User Management) follow renames, merges and deletions. A restriction is never loosened: where a
+- Restricted tags (under **Users**) follow renames, merges and deletions. A restriction is never loosened: where a
   rename leaves other tags of the old name (another owner's), the restriction keeps them too.
 
 ## Tags from before 0.3.2
