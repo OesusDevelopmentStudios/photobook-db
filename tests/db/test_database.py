@@ -804,6 +804,83 @@ def test_the_hidden_filters_go_and_restrictions_stay(database_path: Path, tmp_pa
     assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_3))
 
 
+RATINGS_OF_ITEMS = (
+    "SELECT media_id, tag.name, origin FROM media_tag JOIN tag ON tag.id = tag_id "
+    "WHERE namespace_id = (SELECT id FROM namespace WHERE name = 'rating') ORDER BY media_id"
+)
+
+
+def add_ratings(database_path: Path) -> None:
+    """Four items, and an admin's rating added before private: 1 unrated, 2 private from the tagger, 3 the admin's, 4
+    unrated and deleted."""
+    migrate(database_path, "0006_no_hidden_filters")
+    rating = "(SELECT id FROM namespace WHERE name = 'rating')"
+    execute(
+        database_path,
+        f"DELETE FROM tag WHERE namespace_id = {rating} AND name = 'private'",
+        f"INSERT INTO tag (id, namespace_id, name) VALUES (50, {rating}, 'family'), (51, {rating}, 'private')",
+        "INSERT INTO deletion (id, created_at) VALUES (1, '2026-12-20 10:00:00')",
+        "INSERT INTO media (id, sha256, storage_path, original_filename, mime_type, width, height, file_size, "
+        "taken_at, taken_at_source, imported_at, updated_at, deletion_id) VALUES "
+        + ", ".join(
+            f"({number}, '{number:064x}', '{number}.jpg', '{number}.jpg', 'image/jpeg', 1, 1, 1, '2026-01-01', 'exif', "
+            f"'2026-01-01', '2026-01-01', {'1' if number == 4 else 'NULL'})" for number in range(1, 5)
+        ),
+        "INSERT INTO media_tag (media_id, tag_id, added_at, origin) VALUES (2, 51, '2026-01-01', 'auto'), "
+        "(3, 50, '2026-01-01', 'user')",
+        "INSERT INTO auto_tag_block (media_id, tag_id, created_at) VALUES (1, 51, '2026-01-01')",
+    )
+
+
+def test_the_update_orders_the_ratings_and_rates_every_item(database_path: Path) -> None:
+    add_ratings(database_path)
+
+    migrate(database_path, "0007_ratings_in_order")
+
+    levels = rows(database_path, "SELECT name, level FROM tag WHERE level IS NOT NULL ORDER BY level")
+    assert levels == [("public", 0), ("private", 1), ("family", 2)]
+    assert rows(database_path, RATINGS_OF_ITEMS) == [
+        (1, "public", "user"), (2, "private", "user"), (3, "family", "user"), (4, "public", "user")
+    ]
+    assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_block") == [(0,)]
+    assert rows(database_path, "SELECT COUNT(*) FROM job") == [(0,)]  # the path template does not name the rating
+
+
+@pytest.mark.parametrize(("template", "jobs"), [("{rating}/{year}", 1), ("{category}/{year}", 0)])
+def test_the_update_moves_files_only_if_folders_go_by_rating(database_path: Path, template: str, jobs: int) -> None:
+    add_ratings(database_path)
+    execute(database_path, f"INSERT INTO setting (key, value) VALUES ('path_template', '\"{template}\"')")
+
+    migrate(database_path, "0007_ratings_in_order")
+
+    waiting = rows(database_path, "SELECT kind, status, params FROM job")
+    assert waiting == [("relayout", "queued", "{}")] * jobs
+
+
+def test_the_update_adds_a_rating_where_an_admin_had_deleted_all(database_path: Path) -> None:
+    add_ratings(database_path)
+    ratings = "SELECT id FROM tag WHERE namespace_id = (SELECT id FROM namespace WHERE name = 'rating')"
+    for table in ("media_tag", "auto_tag_block"):
+        execute(database_path, f"DELETE FROM {table} WHERE tag_id IN ({ratings})")
+    execute(database_path, "DELETE FROM tag WHERE namespace_id = (SELECT id FROM namespace WHERE name = 'rating')")
+
+    migrate(database_path, "0007_ratings_in_order")
+
+    assert rows(database_path, RATINGS_OF_ITEMS) == [(number, "public", "user") for number in range(1, 5)]
+
+
+def test_undoing_the_order_keeps_the_ratings(database_path: Path) -> None:
+    add_ratings(database_path)
+    before = schema(database_path)
+    migrate(database_path, "0007_ratings_in_order")
+    rated = rows(database_path, RATINGS_OF_ITEMS)
+
+    migrate(database_path, "0006_no_hidden_filters", downgrade=True)
+
+    assert comparable(schema(database_path)) == comparable(before)
+    assert rows(database_path, RATINGS_OF_ITEMS) == rated
+
+
 @pytest.mark.parametrize(
     "statement",
     [

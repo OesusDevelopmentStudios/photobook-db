@@ -85,8 +85,9 @@ def test_stores_the_item_where_its_tags_and_date_say(library: Library) -> None:
     assert not incoming.exists()
     assert (record.mime_type, record.width, record.height, record.file_size) == ("image/jpeg", 40, 30, file_size)
     assert (record.taken_at, record.taken_at_source) == (datetime(2024, 7, 14, 18, 30, 5), "exif")
-    assert [str(tag) for tag in record.tags] == [  # with the file's meta tags, which the server adds
-        "author:sample_artist", "category:photo", "general:summer", "meta:jpeg", "meta:low_res", "meta:still_image"
+    assert [str(tag) for tag in record.tags] == [  # with the meta tags and the rating, which the server adds
+        "author:sample_artist", "category:photo", "general:summer", "meta:jpeg", "meta:low_res", "meta:still_image",
+        "rating:public",
     ]
     assert library.previews.thumbnail_path(sha256, 256).exists()
 

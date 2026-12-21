@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 import logging
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
@@ -33,6 +33,7 @@ from photobook_db.services.tags import (
     CATEGORY_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     META_NAMESPACE,
+    RATING_NAMESPACE,
     Owner,
     TagName,
     TagsService,
@@ -289,6 +290,7 @@ class MediaService:
             additions = [] if new_tag is None else [new_tag]
             # The new tag exists afterwards, even if no media item had the old one.
             new_tag_ids = _tag_ids(session, additions)
+            _keep_level(session, old_tag_id, new_tag_ids)
             tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id == old_tag_id)
             media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
             added_times = _added_times(session, old_tag_id)
@@ -706,7 +708,9 @@ class MediaService:
         self, session: Session, check: TagChangeCheck, by: Changer, merged: tuple[TagName, TagName] | None = None
     ) -> "_ChangeRules":
         single_value = self._tags.single_value_namespace_names()
-        return _ChangeRules(single_value, stored_implications(session), check, by, merged)
+        ratings = self._tags.ratings()
+        default_rating = ratings[0] if ratings else None
+        return _ChangeRules(single_value, stored_implications(session), check, by, default_rating, merged)
 
     def apply_automatic_tags(
         self, changes: Sequence[AutomaticChange], restrictions: Restrictions, category: CategoryRules
@@ -789,11 +793,14 @@ class MediaService:
             return session.scalar(select(func.count()).select_from(_with_automatic_tags(category).subquery())) or 0
 
     def completed_tags(self, tags: list[TagName], check: TagChangeCheck | None = None) -> list[TagName]:
-        """The tags an item given these ends up with: also what they imply, and their owners. Raises what `check`
+        """The tags an item given these ends up with: also what they imply, their owners and a rating, the most open
+        one if they bring none. Raises what `check`
         raises (a user's restrictions), then 422 implication_conflict for two implied values of a single-value
         namespace: in this order, so that a user never learns of a tag the restrictions hide."""
-        single_value = self._tags.single_value_namespace_names()
-        return _completed(tags, self._tags.implications(), single_value, check or _no_check)
+        with self._database.session() as session:
+            rules = self._rules(session, check or _no_check, "admin")
+
+        return _completed(tags, rules, rules.default_rating)
 
     def reapply_implications(self, tag: TagName) -> list[int]:
         """Every item with the tag gets what its tags imply now, in one transaction; files are not moved: returns
@@ -875,16 +882,18 @@ def _tags_after_change(
     return tags
 
 
-def _completed(
-    tags: list[TagName], implications: dict[TagName, list[TagName]], single_value: set[str], check: TagChangeCheck
-) -> list[TagName]:
+def _completed(tags: list[TagName], rules: "_ChangeRules", rating: TagName | None) -> list[TagName]:
     """The tags an item ends up with: also what they imply (an implied tag replaces the item's value of a
-    single-value namespace), and their owners. A removed implied tag comes back while a tag implying it stays.
-    Checked as completed_tags() says."""
-    implied = implied_tags(tags, implications)
-    completed = _with_owners(_tags_after_change(tags, implied, set(), single_value))
-    check(completed)
-    conflict = conflicting_values(implied, single_value)
+    single-value namespace), their owners, and `rating` if there is none among them. A removed implied tag comes back
+    while a tag implying it stays. Checked as completed_tags() says."""
+    implied = implied_tags(tags, rules.implications)
+    if rating is not None and _rating_of([*tags, *implied]) is None:
+        tags = [*tags, rating]
+        implied = implied_tags(tags, rules.implications)
+
+    completed = _with_owners(_tags_after_change(tags, implied, set(), rules.single_value))
+    rules.check(completed)
+    conflict = conflicting_values(implied, rules.single_value)
     if conflict is not None:
         namespace, values = conflict
         raise Problem(
@@ -899,6 +908,10 @@ def _completed(
     return completed
 
 
+def _rating_of(tags: Iterable[TagName]) -> TagName | None:
+    return next((tag for tag in tags if tag.namespace == RATING_NAMESPACE), None)
+
+
 @dataclass(frozen=True)
 class _ChangeRules:
     """What each item's change needs, read once for all of them."""
@@ -907,26 +920,30 @@ class _ChangeRules:
     implications: dict[TagName, list[TagName]]
     check: TagChangeCheck
     by: Changer
+    default_rating: TagName | None  # the most open one; None only in a library without ratings
     merged: tuple[TagName, TagName] | None = None
 
 
 def _tag_change(
     media_id: int, old_tags: dict[TagName, str], additions: list[TagName], removals: set[TagName], rules: _ChangeRules
 ) -> "_TagChange | None":
-    """None if nothing changes. A user adding a tag the tagger gave keeps it, and taking one off blocks it. Raises what
-    _completed() raises."""
+    """None if nothing changes. A user adding a tag the tagger gave keeps it, and taking one off blocks it. A rating can
+    be replaced, not taken off: without another it stays. Raises what _completed() raises."""
     by_user = rules.by == "user"
     changed = _tags_after_change(list(old_tags), additions, removals, rules.single_value)
     blocked: list[TagName] = []
     if by_user:
         changed, blocked = _without_automatic_implying(changed, old_tags, removals, rules.implications)
 
-    new_tags = _completed(changed, rules.implications, rules.single_value, rules.check)
+    rating = _rating_of(old_tags)
+    if rating is None or (rating in removals and not by_user):
+        rating = rules.default_rating
+    new_tags = _completed(changed, rules, rating)
     # The category after the implications: one may bring another
     outdated = _of_the_old_category(old_tags, new_tags) if rules.merged is None else set()
     if outdated:
         changed = [tag for tag in changed if tag not in outdated]
-        new_tags = _completed(changed, rules.implications, rules.single_value, rules.check)
+        new_tags = _completed(changed, rules, rating)
     origins = _origins(new_tags, _merged_origins(old_tags, rules.merged), additions, rules.implications, rules.by)
     if by_user:
         blocked += [
@@ -998,7 +1015,8 @@ def _origins(
 ) -> dict[TagName, str]:
     """A tag keeps its origin; a new one is the tagger's if it added it, else a human's ("user"); a user adding one the
     tagger gave keeps it. A tag that a human's tag implies is a human's too, another implied one the tagger's.
-    Copyright tags are stored as a human's: whether they count as automatic follows from the tags of their owner."""
+    Copyright tags are stored as a human's: whether they count as automatic follows from the tags of their owner. So are
+    ratings, which the tagger never gives."""
     origins: dict[TagName, str] = {}
     for tag in tags:
         if tag in additions:
@@ -1012,7 +1030,7 @@ def _origins(
         if tag in by_humans and origins.get(tag, "auto") == "auto":
             origins[tag] = "user"
         elif tag not in origins:
-            origins[tag] = "user" if tag.namespace == COPYRIGHT_NAMESPACE else "auto"
+            origins[tag] = "user" if tag.namespace in (COPYRIGHT_NAMESPACE, RATING_NAMESPACE) else "auto"
 
     return origins
 
@@ -1032,6 +1050,12 @@ def _with_owners(tags: list[TagName]) -> list[TagName]:
     kept = [tag for tag in tags if tag.namespace != COPYRIGHT_NAMESPACE]
     owners = dict.fromkeys(TagName(COPYRIGHT_NAMESPACE, tag.owner) for tag in kept if tag.owner is not None)
     return [*kept, *owners]
+
+
+def _keep_level(session: Session, old_tag_id: int, new_tag_ids: list[int]) -> None:
+    """A renamed rating keeps its place in the order; one merged into another takes that one's."""
+    level = session.scalar(select(Tag.level).where(Tag.id == old_tag_id))
+    session.execute(update(Tag).where(Tag.id.in_(new_tag_ids), Tag.level.is_(None)).values(level=level))
 
 
 def _delete_implications(session: Session, tag_ids: list[int]) -> None:

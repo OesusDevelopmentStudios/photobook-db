@@ -24,6 +24,7 @@ from photobook_db.services.tags import (
     CATEGORY_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     META_NAMESPACE,
+    RATING_NAMESPACE,
     Implication,
     TagName,
     TagsService,
@@ -154,20 +155,41 @@ class TagAdmin:
 
     def delete_tag(self, tag: TagName, user_id: int | None) -> JobInfo | None:
         """The tags a deleted owner owned stay, without owner (merged into the tag of that name, if there is one), and
-        a term naming the owner names them instead. Returns the job that moves the affected files, if any. Raises
-        404 not_found or 422 namespace_read_only."""
+        a term naming the owner names them instead. The items of a deleted rating get rating_after() instead. Returns
+        the job that moves the affected files, if any. Raises 404 not_found, 409 last_rating or 422
+        namespace_read_only."""
         self._check_admin_may_change(tag.namespace)
         self._check_exists(tag)
         namespace_names = self._tags.namespace_names()
         if tag.namespace == COPYRIGHT_NAMESPACE:
             return self._delete_owner(tag, user_id)
 
+        next_rating = None
+        if tag.namespace == RATING_NAMESPACE:
+            next_rating, stricter = self.rating_after(tag)
+            if stricter:  # with its restrictions, so that nobody sees more
+                return self.rename_tag(tag, str(next_rating), user_id)[1]
+
         namesakes = self._tags.has_namesakes(tag)
         self._rewrite_terms(lambda term: without_tag_in_term(term, tag, namespace_names, namesakes))
-        changed_ids = self._media.replace_tag(tag, None)
+        changed_ids = self._media.replace_tag(tag, next_rating)
         if tag.namespace == CATEGORY_NAMESPACE:
             self._auto_tagging.category_gone(tag)
         return self._relayout_if_needed(changed_ids, {tag.namespace}, user_id)
+
+    def rating_after(self, rating: TagName) -> tuple[TagName, bool]:
+        """What the items get once it is deleted, as every item has a rating: the next stricter one, or the next more
+        open one for the strictest; and whether it is stricter. Raises 404 not_found or 409 last_rating."""
+        self._check_exists(rating)
+        ratings = self._tags.ratings()
+        place = ratings.index(rating)
+        if place + 1 < len(ratings):
+            return ratings[place + 1], True
+
+        if place == 0:
+            raise Problem(409, "last_rating", "The last rating", "Every photo and video needs a rating.")
+
+        return ratings[place - 1], False
 
     def add_implication(self, tag: TagName, implied_text: str, user_id: int | None) -> JobInfo | None:
         """Every item with the tag gets the implied tag (created if new), now and from now on. Returns the job that

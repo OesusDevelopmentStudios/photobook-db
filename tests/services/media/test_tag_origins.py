@@ -72,17 +72,17 @@ def test_taking_off_a_tag_the_tagger_gave_blocks_it(library: Library, origin: st
 
 
 @pytest.mark.parametrize(
-    ("origin", "blocked"), [("auto", {"rating:public"}), ("kept", {"rating:public"}), ("user", set())]
+    ("origin", "blocked"), [("auto", {"season:spring"}), ("kept", {"season:spring"}), ("user", set())]
 )
 def test_another_value_of_a_single_value_namespace_blocks_the_taggers_one(
     library: Library, origin: str, blocked: set[str]
 ) -> None:
-    item = library.add_media("red", ("rating:public",)).id
-    library.give(item, origin, "rating:public")
+    item = library.add_media("red", ("season:spring",)).id
+    library.give(item, origin, "season:spring")
 
-    library.change(item, add=("rating:private",))
+    library.change(item, add=("season:winter",))
 
-    assert library.origins(item) == {"rating:private": "user"}
+    assert library.origins(item) == {"season:winter": "user"}
     assert library.blocks(item) == blocked
 
 
@@ -249,13 +249,13 @@ def test_a_tag_blocked_already_can_be_blocked_again(library: Library) -> None:
 
 
 def test_a_value_an_admins_implication_replaces_is_not_blocked(library: Library) -> None:
-    item = library.add_media("red", ("general:house", "rating:public")).id
-    library.give(item, "auto", "rating:public")
-    library.imply("general:house", "rating:private")
+    item = library.add_media("red", ("general:house", "season:spring")).id
+    library.give(item, "auto", "season:spring")
+    library.imply("general:house", "season:winter")
 
     library.media.reapply_implications(TagName("general", "house"))
 
-    assert library.origins(item) == {"general:house": "user", "rating:private": "user"}
+    assert library.origins(item) == {"general:house": "user", "season:winter": "user"}
     assert library.blocks(item) == set()
 
 

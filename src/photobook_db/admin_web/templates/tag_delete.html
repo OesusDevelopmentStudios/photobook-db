@@ -8,7 +8,10 @@
 {% block content %}
 <p>The {{ kind }} is taken off {{ media_count | photos_and_videos }}
 and deleted; this cannot be undone.{% if kind == "value" %} Nothing can be given it any more.{% endif %} The photos and videos stay in the
-library. Restricted tags lose it too.</p>
+library.{% if next_rating is none %} Restricted tags lose it too.{% endif %}</p>
+{% if next_rating is not none %}
+<p>They get <code>{{ next_rating }}</code> instead: every photo and video has a rating.</p>
+{% endif %}
 {% if tag.namespace == "copyright" %}
 <p>The tags this owner owns stay, without an owner: <code>hero@{{ tag.name }}</code> becomes <code>hero</code>, merged
 into <code>hero</code> if that exists. A restriction naming the owner names those tags instead.</p>

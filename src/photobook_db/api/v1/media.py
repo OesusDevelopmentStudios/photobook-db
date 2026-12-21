@@ -256,6 +256,7 @@ async def upload_media(
 @router.post(
     "/bulk-tags",
     summary="Change the tags of photos and videos, one or many; all or nothing",
+    description="A rating can be replaced, not taken off: without another it stays, as every photo and video has one.",
     responses=problem_responses(401, 404, 422),
 )
 def change_tags_of_many(

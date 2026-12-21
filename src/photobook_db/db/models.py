@@ -90,6 +90,8 @@ class Tag(Base):
     name: Mapped[str] = mapped_column(String(TAG_NAME_MAX_LENGTH))
     # A tag of the copyright namespace: hero@sample_studio is another tag than hero, or hero@another_studio
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))
+    # Only for ratings: their order, the most open first
+    level: Mapped[int | None]
 
 
 class TagImplication(Base):

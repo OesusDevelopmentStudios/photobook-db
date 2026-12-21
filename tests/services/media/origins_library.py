@@ -35,6 +35,7 @@ TAG_TEXT = (
 class Library(LibraryServices):
     def __init__(self, database: Database, tmp_path: Path) -> None:
         super().__init__(database, tmp_path)
+        self.tags.create_namespace("season", single_value=True)  # e.g. season:winter
         self.access = AccessService(database, self.tags.namespace_names)
         self.auth = AuthService(database)
         relayout = Relayout(self.jobs, self.media)
@@ -76,14 +77,14 @@ class Library(LibraryServices):
         return super().add_media(colour, tags)
 
     def origins(self, media_id: int) -> dict[str, str]:
-        """Without the meta tags the import gives, and the category."""
+        """Without what every item gets: the meta tags, and the most open rating; and without the category."""
         with self.database.engine.connect() as connection:
             rows = connection.execute(
                 text(f"SELECT media_tag.origin, {TAG_TEXT} JOIN media_tag ON media_tag.tag_id = tag.id "
                      "WHERE media_tag.media_id = :media_id AND namespace.name NOT IN ('meta', 'category')"),
                 {"media_id": media_id},
             )
-            return {tag: origin for origin, tag in rows}
+            return {tag: origin for origin, tag in rows if tag != "rating:public"}
 
     def blocks(self, media_id: int) -> set[str]:
         with self.database.engine.connect() as connection:

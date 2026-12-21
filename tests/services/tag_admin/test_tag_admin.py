@@ -141,12 +141,12 @@ def test_unknown_tag_is_not_found(library: Library, change: Callable[[Library], 
 
 
 def test_invalid_new_tag_changes_nothing(library: Library) -> None:
-    image = library.add_media("red", ("rating:public",))
+    image = library.add_media("red", ("rating:private",))
 
-    problem = raised_problem(lambda: library.rename("rating:public", "rating:a|b"))
+    problem = raised_problem(lambda: library.rename("rating:private", "rating:a|b"))
 
     assert problem.code == "invalid_tag"
-    assert library.tags_of(image) == ["rating:public"]
+    assert library.tags_of(image) == ["rating:private"]
 
 
 @pytest.mark.parametrize(

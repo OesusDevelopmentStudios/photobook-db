@@ -82,14 +82,14 @@ def worker(library: Library) -> Iterator[None]:
 def test_gives_older_media_their_meta_tags(library: Library, worker: None) -> None:
     still = library.add_older_media("red")
     moving = library.add_older_media("green", frames=3)
-    assert library.tags_of(still) == ["general:summer"]
+    assert library.tags_of(still) == ["general:summer", "rating:public"]
 
     job = library.meta_tagging.start_if_needed()
 
     assert job is not None
     assert library.finished(job).result == {"tagged": 2, "failed": []}
-    assert library.tags_of(still) == ["general:summer", "meta:gif", "meta:low_res", "meta:still_image"]
-    assert library.tags_of(moving) == ["general:summer", "meta:animated", "meta:gif", "meta:low_res"]
+    assert library.tags_of(still) == ["general:summer", "meta:gif", "meta:low_res", "meta:still_image", "rating:public"]
+    assert library.tags_of(moving) == ["general:summer", "meta:animated", "meta:gif", "meta:low_res", "rating:public"]
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg is not installed")
@@ -99,7 +99,7 @@ def test_a_video_gets_the_meta_tags_of_a_video(library: Library, worker: None) -
     job = library.finished(library.meta_tagging.start_if_needed())  # type: ignore[arg-type]
 
     assert job.result == {"tagged": 1, "failed": []}
-    assert library.tags_of(video) == ["meta:low_res", "meta:mp4", "meta:no_sound", "meta:video"]
+    assert library.tags_of(video) == ["meta:low_res", "meta:mp4", "meta:no_sound", "meta:video", "rating:public"]
 
 
 def test_nothing_to_do_when_every_item_has_them(library: Library) -> None:
@@ -125,7 +125,7 @@ def test_an_unreadable_file_is_reported_and_the_rest_tagged(library: Library, wo
 
     assert job.result == {"tagged": 1, "failed": [{"media_id": missing.id, "code": "unreadable"}]}
     assert "meta:gif" in library.tags_of(found)
-    assert library.tags_of(missing) == ["general:summer"]
+    assert library.tags_of(missing) == ["general:summer", "rating:public"]
 
 
 def test_new_meta_tags_replace_the_old_ones_only(library: Library) -> None:
@@ -134,4 +134,4 @@ def test_new_meta_tags_replace_the_old_ones_only(library: Library) -> None:
 
     library.media.set_meta_tags(image.id, [TagName("meta", "gif"), TagName("meta", "animated")])
 
-    assert library.tags_of(image) == ["general:summer", "meta:animated", "meta:gif"]
+    assert library.tags_of(image) == ["general:summer", "meta:animated", "meta:gif", "rating:public"]

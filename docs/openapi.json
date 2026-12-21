@@ -576,6 +576,7 @@
           "media"
         ],
         "summary": "Change the tags of photos and videos, one or many; all or nothing",
+        "description": "A rating can be replaced, not taken off: without another it stays, as every photo and video has one.",
         "operationId": "change_tags_of_many_api_v1_media_bulk_tags_post",
         "requestBody": {
           "content": {

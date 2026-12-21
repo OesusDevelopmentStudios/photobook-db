@@ -59,8 +59,9 @@ def may_add(
     never: Restrictions,
 ) -> bool:
     """Not if the tag, one it implies, or the owner of either is blocked on the item or matches "never"; not if it would
-    replace a value of a single-value namespace that a human gave, or that a restriction names: taking one off could
-    show the item to a restricted user. old_tags: the item's, with their origins; restrictions: every user's."""
+    replace a value of a single-value namespace that a human gave (so never a rating: every item has one, and none is
+    the tagger's), or that a restriction names: taking one off could show the item to a restricted user. old_tags: the
+    item's, with their origins; restrictions: every user's."""
     brought = [tag, *implied_tags([tag], implications)]
     brought += [TagName(COPYRIGHT_NAMESPACE, one.owner) for one in brought if one.owner is not None]
     if any(one in blocked or never.is_tag_hidden(one) for one in brought):

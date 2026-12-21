@@ -23,7 +23,14 @@ from photobook_db.admin_web.namespaces import (
 )
 from photobook_db.services.jobs import JobInfo
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, TagSort, implied_tags, split_owner
+from photobook_db.services.tags import (
+    COPYRIGHT_NAMESPACE,
+    RATING_NAMESPACE,
+    TagName,
+    TagSort,
+    implied_tags,
+    split_owner,
+)
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces/{namespace}/tags/{name}")
@@ -184,12 +191,20 @@ def confirm_deletion(request: Request, session: AdminPage, namespace: str, name:
     if media_count is None:
         raise PageError(404, "This tag does not exist (any more).")
 
+    next_rating = None
+    if tag.namespace == RATING_NAMESPACE:
+        try:
+            next_rating, _stricter = _tag_admin(request).rating_after(tag)
+        except Problem as problem:
+            return _tag_page(request, session, tag, _refused(problem))
+
     context = {
         "session": session,
         "tag": tag,
         "tag_path": tag_path(tag),
         "media_count": media_count,
         "kind": tag_kind(namespace_info(request, tag.namespace)),
+        "next_rating": next_rating,
     }
     return templates.TemplateResponse(request, "tag_delete.html", context)
 

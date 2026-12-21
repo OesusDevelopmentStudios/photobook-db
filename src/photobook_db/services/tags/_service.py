@@ -67,6 +67,7 @@ class TagSort(StrEnum):
 
 
 META_NAMESPACE = "meta"
+RATING_NAMESPACE = "rating"  # single-valued; every media item has one, and they have an order, the most open first
 CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
 ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
 # Besides these, namespaces with fixed values (ratings) have no owners
@@ -127,12 +128,12 @@ class TagsService:
             )
 
     def fixed_values(self) -> dict[str, list[str]]:
-        """In the order they were added."""
+        """Ratings the most open first, other values in the order they were added."""
         query = (
             select(Namespace.name, Tag.name)
             .join(Tag, Tag.namespace_id == Namespace.id)
             .where(Namespace.fixed_values.is_(True))
-            .order_by(Tag.id)
+            .order_by(Tag.level, Tag.id)
         )
         values: dict[str, list[str]] = {}
         with self._database.session() as session:
@@ -143,6 +144,10 @@ class TagsService:
                 values[namespace_name].append(tag_name)
 
         return values
+
+    def ratings(self) -> list[TagName]:
+        """The most open first"""
+        return [TagName(RATING_NAMESPACE, name) for name in self.fixed_values()[RATING_NAMESPACE]]
 
     def parse_tag(self, text: str) -> TagName:
         """"Author:Sample Artist" → author:sample_artist; "hero@Sample Studio" → general:hero@sample_studio.
@@ -263,11 +268,16 @@ class TagsService:
         return TagPage(items, _cursor_after(items[-1]) if len(found) > limit else None)
 
     def create_tag(self, tag: TagName) -> None:
-        """Also its owner, if new. Raises 409 already_exists."""
+        """Also its owner, if new. A new rating is the strictest. Raises 409 already_exists."""
         with self._database.session() as session:
             namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == tag.namespace))
             owner_tag = None if tag.owner is None else owner_tag_id(session, tag.owner)
-            session.add(Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_tag))
+            level = None
+            if tag.namespace == RATING_NAMESPACE:
+                strictest = session.scalar(select(func.max(Tag.level)))
+                level = 0 if strictest is None else strictest + 1
+
+            session.add(Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_tag, level=level))
             try:
                 session.commit()
             except IntegrityError:

@@ -122,7 +122,7 @@ def test_tags_and_file_stay_so_that_it_can_come_back(media: MediaService, user: 
 
     assert media.get_media(deleted).storage_path == "photo/1.jpg"
     with database.session() as session:
-        assert session.scalar(select(func.count()).select_from(media_tag)) == 1
+        assert session.scalar(select(func.count()).select_from(media_tag)) == 2  # with its rating
 
 
 def test_one_unknown_id_deletes_nothing(media: MediaService, user: UserInfo, database: Database) -> None:
@@ -207,7 +207,7 @@ def test_undo_brings_the_media_back_as_they_were(media: MediaService, user: User
     assert media.undo_deletion(deletion.id) == 1
 
     assert media.is_visible(deleted, NO_RESTRICTIONS)
-    assert [str(tag) for tag in media.get_media(deleted).tags] == ["album:trip", "general:summer"]
+    assert [str(tag) for tag in media.get_media(deleted).tags] == ["album:trip", "general:summer", "rating:public"]
     assert media.list_deletions() == []
     assert raised_problem(lambda: media.undo_deletion(deletion.id)).status == 404
 

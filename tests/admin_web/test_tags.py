@@ -565,3 +565,14 @@ def test_removes_an_implication_on_the_tag_page(admin_browser: TestClient, tags:
     assert tags.implications() == {} and tags.media_count(TagName("general", "warm")) == 3
     again = post(admin_browser, path, implied="general:warm")
     assert again.status_code == 404 and "Implication not found" in again.text
+
+
+def test_deleting_a_rating_says_what_its_items_get(admin_browser: TestClient, tags: TagsService) -> None:
+    page = admin_browser.get("/admin/namespaces/rating/tags/public/delete").text
+
+    assert "They get <code>rating:private</code> instead: every photo and video has a rating." in page
+
+    assert post(admin_browser, "/admin/namespaces/rating/tags/public/delete").status_code == 303
+    assert [tag.name for tag in tags.ratings()] == ["private"]
+    last = admin_browser.get("/admin/namespaces/rating/tags/private/delete")
+    assert last.status_code == 409 and "Every photo and video needs a rating." in last.text

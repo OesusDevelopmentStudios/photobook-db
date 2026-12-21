@@ -31,8 +31,9 @@ class DiskFull(Exception):
 
 
 def user_tags(tags: Iterable[object]) -> list[str]:
-    """The tags as text, without the meta tags: the server adds those to every file it stores."""
-    return [str(tag) for tag in tags if not str(tag).startswith("meta:")]
+    """The tags as text, without those the server gives every file it stores: the meta tags, and the most open rating
+    where nobody gave one."""
+    return [str(tag) for tag in tags if not str(tag).startswith("meta:") and str(tag) != "rating:public"]
 
 
 def raised_problem(action: Callable[[], object]) -> Problem:

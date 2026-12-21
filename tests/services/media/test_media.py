@@ -61,7 +61,9 @@ def test_tags_are_sorted_by_namespace_then_name(media: MediaService) -> None:
 
     created = media.create_media(BEACH, tags)
 
-    assert [str(tag) for tag in created.tags] == ["category:photo", "general:beach", "general:summer"]
+    assert [str(tag) for tag in created.tags] == [
+        "category:photo", "general:beach", "general:summer", "rating:public"
+    ]
 
 
 def test_reuses_existing_tags_and_ignores_repeats(media: MediaService, database: Database) -> None:
@@ -80,7 +82,7 @@ def test_same_sha256_is_a_duplicate(media: MediaService) -> None:
 
     assert (raised.value.status, raised.value.code) == (409, "duplicate_media")
     assert raised.value.extra == {"sha256": BEACH.sha256, "existing_media_id": first.id}
-    assert media.get_media(first.id).tags == []  # tags are not merged into the existing image
+    assert media.get_media(first.id).tags == first.tags  # tags are not merged into the existing image
 
 
 def test_taken_storage_path_is_not_reported_as_duplicate(media: MediaService) -> None:

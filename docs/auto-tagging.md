@@ -87,7 +87,7 @@ saved setting. New photos and videos get the learned tags within about a minute.
   - **Automatic**, the default, compares both on the category's tagged items and uses the better one, shown as "now:
     …". It compares them again when the number of tagged items has doubled.
 - **Skip items with:** the tagger leaves items with these tags alone, e.g. `general:sketch`.
-- **Never add:** tags it never adds, e.g. `general:*`. By default `rating:*`: it adds no ratings.
+- **Never add:** tags it never adds, e.g. `general:*`. It never adds or learns ratings, whatever stands here.
 
 The terms are written as restricted tags are (under **Users**): one per line, `*` for any name. **Restore Defaults**
 sets the picture model and the terms back; the mode stays. The settings follow a renamed category; a deleted one takes
@@ -112,7 +112,7 @@ it adds may imply others, as any tag does.
 Turning a category off, or auto tagging as a whole, asks what to do with the automatic tags, if there are any:
 
 - **Keep the automatic tags:** they stay, with their marks, and the tagger adds no more.
-- **Remove them:** every tag the tagger added goes, ratings and restricted tags too. Tags a person kept stay, and so
+- **Remove them:** every tag the tagger added goes, restricted tags too. Tags a person kept stay, and so
   does what people removed.
 
 ## The fingerprints file
