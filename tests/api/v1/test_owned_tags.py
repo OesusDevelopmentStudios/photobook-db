@@ -84,3 +84,25 @@ def test_a_restricted_owners_tag_cannot_be_given_but_another_owners_can(
 
     assert give("character:hero@studio_a") == 422
     assert give("character:hero@studio_b") == 200
+
+
+@pytest.mark.parametrize(
+    ("prefix", "tags"),
+    [
+        ("hero", {"character:hero", "character:hero@studio_a", "character:hero@studio_b"}),
+        ("character:hero@", {"character:hero@studio_a", "character:hero@studio_b"}),
+        ("hero@", {"character:hero@studio_a", "character:hero@studio_b"}),  # in any namespace
+        ("character:Hero @Studio A", {"character:hero@studio_a"}),  # as typed
+        ("character:hero@another", set()),
+        ("character:her@", set()),  # the name is complete once '@' is typed
+        ("general:hero@", set()),
+        ("@studio", set()),
+    ],
+)
+def test_suggests_the_owned_tags_there_are(
+    client: TestClient, admin_headers: dict[str, str], heroes: object, prefix: str, tags: set[str]
+) -> None:
+    items = client.get("/api/v1/tags", params={"prefix": prefix}, headers=admin_headers).json()["items"]
+
+    assert {item["tag"] for item in items} == tags
+    assert all(item["media_count"] == 1 for item in items)

@@ -1417,11 +1417,11 @@
             "schema": {
               "type": "string",
               "maxLength": 200,
-              "description": "May include a namespace: author:sam",
+              "description": "May include a namespace: author:sam; after a name, an owner's: hero@st",
               "default": "",
               "title": "Prefix"
             },
-            "description": "May include a namespace: author:sam"
+            "description": "May include a namespace: author:sam; after a name, an owner's: hero@st"
           },
           {
             "name": "namespace",

@@ -277,9 +277,11 @@ class TagsService:
         cursor: str | None = None,
         sort: TagSort = TagSort.MOST_USED,
     ) -> TagPage:
-        """Tags for which `is_hidden` says so are left out (a restricted user's tags). `media_count` counts all media,
-        also ones a restricted user cannot see, but not deleted ones. Media tagged meanwhile may skip or repeat a tag
-        across pages; a cursor belongs to the sort of its page. Raises 422 validation_error for a damaged one."""
+        """The prefix may include a namespace, and after a whole name an owner's: "character:hero@st" finds
+        character:hero@studio_a. Tags for which `is_hidden` says so are left out (a restricted user's tags).
+        `media_count` counts all media, also ones a restricted user cannot see, but not deleted ones. Media tagged
+        meanwhile may skip or repeat a tag across pages; a cursor belongs to the sort of its page. Raises 422
+        validation_error for a damaged one."""
         after = None if cursor is None else _page_end(cursor)
         found = self._sorted_tags(prefix, namespace, limit + 1, is_hidden, after, sort)
         items = found[:limit]
@@ -310,7 +312,7 @@ class TagsService:
         sort: TagSort,
     ) -> list[TagCount]:
         """Tags used equally often by namespace and name; with `after`, the tags that come after that one."""
-        prefix_namespace, name_prefix = self._split_prefix(prefix)
+        prefix_namespace, name_prefix, owner_prefix = self._split_prefix(prefix)
         namespaces = {name for name in (prefix_namespace, namespace and namespace.lower()) if name}
         if len(namespaces) > 1:
             return []  # the namespace filter and the prefix's namespace disagree
@@ -327,7 +329,9 @@ class TagsService:
         if namespaces:
             query = query.where(Namespace.name == namespaces.pop())
 
-        if name_prefix:
+        if owner_prefix is not None:
+            query = query.where(Tag.name == name_prefix, Owner.name.startswith(owner_prefix, autoescape=True))
+        elif name_prefix:
             query = query.where(name_starts_with(name_prefix))
 
         if after is not None:
@@ -374,13 +378,18 @@ class TagsService:
                     tag=text,
                 )
 
-    def _split_prefix(self, prefix: str) -> tuple[str | None, str]:
-        """Like split_tag, but text without a namespace searches all namespaces instead of general only."""
+    def _split_prefix(self, prefix: str) -> tuple[str | None, str, str | None]:
+        """The namespace, None for all of them; the start of the name; and that of the owner's, None without '@': with
+        it, the name is a whole one."""
         namespace, separator, rest = prefix.partition(":")
-        if separator and namespace.strip().lower() in self.namespace_names():
-            return namespace.strip().lower(), normalized_name_prefix(rest)
+        if not separator or namespace.strip().lower() not in self.namespace_names():
+            namespace, rest = "", prefix
 
-        return None, normalized_name_prefix(prefix)
+        name, owner = split_owner(rest)
+        if owner is not None:
+            name, owner = name.rstrip(), normalized_name_prefix(owner)
+
+        return namespace.strip().lower() or None, normalized_name_prefix(name), owner
 
     def namespace_names(self) -> set[str]:
         with self._database.session() as session:
