@@ -34,7 +34,7 @@ from photobook_db.services.tags import (
 from photobook_db.utils.problems import Problem
 
 
-# Albums are named by users, meta tags describe the file, copyright tags follow from owners
+# Albums are named by users, meta tags describe the file, copyright tags come with owners
 _WITHOUT_IMPLICATIONS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
 
 

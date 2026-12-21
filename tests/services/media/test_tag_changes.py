@@ -352,18 +352,6 @@ def test_deleting_a_namespace_takes_the_owners_its_tags_brought(library: Library
     assert tag_texts(library.media.get_media(image.id)) == ["general:summer"]
 
 
-@pytest.mark.parametrize(
-    "change", [{"add_tags": ["copyright:sample_studio"]}, {"remove_tags": ["copyright:sample_studio"]}]
-)
-def test_users_neither_add_nor_remove_owners(library: Library, change: dict[str, list[str]]) -> None:
-    image = library.add_media("red", ("hero@sample_studio",))
-
-    problem = raised_problem(lambda: library.change_tags(image.id, **({"add_tags": [], "remove_tags": []} | change)))
-
-    assert (problem.status, problem.code) == (422, "tag_read_only")
-    assert "copyright:sample_studio" in tag_texts(library.media.get_media(image.id))
-
-
 def imply(library: Library, *pairs: tuple[str, str]) -> None:
     for tag, implied in pairs:
         library.tags.add_implication(library.tags.parse_tag(tag), library.tags.parse_tag(implied))

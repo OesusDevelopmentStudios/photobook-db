@@ -24,10 +24,10 @@ def test_every_user_can_list_namespaces(client: TestClient, user_headers: dict[s
     }
 
 
-def test_users_cannot_edit_the_server_set_namespaces(client: TestClient, user_headers: dict[str, str]) -> None:
+def test_users_cannot_edit_the_server_set_namespace(client: TestClient, user_headers: dict[str, str]) -> None:
     items = client.get("/api/v1/namespaces", headers=user_headers).json()["items"]
 
-    assert [item["name"] for item in items if not item["user_editable"]] == ["meta", "copyright"]
+    assert [item["name"] for item in items if not item["user_editable"]] == ["meta"]
 
 
 def test_in_path_template_follows_the_stored_template(client: TestClient, user_headers: dict[str, str]) -> None:

@@ -35,7 +35,7 @@ def test_lists_the_builtin_namespaces(tags: TagsService) -> None:
 
     assert list(namespaces) == ["category", "author", "character", "rating", "album", "general", "meta", "copyright"]
     assert all(namespace.is_builtin for namespace in namespaces.values())
-    assert [name for name, namespace in namespaces.items() if not namespace.user_editable] == ["meta", "copyright"]
+    assert [name for name, namespace in namespaces.items() if not namespace.user_editable] == ["meta"]
     assert {name for name, namespace in namespaces.items() if namespace.in_path_template} == {"category", "author"}
     assert {name: namespace.allowed_values for name, namespace in namespaces.items() if namespace.allowed_values} == {
         "category": ("photo", "artwork"),

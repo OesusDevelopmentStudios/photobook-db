@@ -208,7 +208,7 @@ def test_nothing_is_added_that_never_names_itself_by_what_it_implies_or_by_its_o
     library.tagger(item, add=("general:house@sample_studio", "general:kid@another_studio"))
 
     assert library.origins(item) == {
-        "copyright:another_studio": "user", "general:kid@another_studio": "auto", "general:summer": "user"
+        "copyright:another_studio": "owner", "general:kid@another_studio": "auto", "general:summer": "user"
     }
 
 

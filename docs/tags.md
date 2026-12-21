@@ -20,7 +20,7 @@ A tag is written `namespace:name`, e.g. `author:sample_artist` or `general:beach
 | `general` | any number | anything else |
 | `album` | any number | the albums it is in, in their own order |
 | `meta` | any number | set by the server from the file (e.g. `meta:video`); nobody else changes them |
-| `copyright` | any number | the owners of its other tags (see below); set by the server |
+| `copyright` | any number | whose it is: set by hand, and by the owners of its other tags (see below) |
 
 Every photo and video has a rating: without one it gets the most open. Another rating replaces it, but it cannot be
 taken off. When the admin deletes a rating, its photos and videos get the next stricter one, or the next more open one
@@ -60,7 +60,8 @@ custom namespaces without fixed values.
 
 - Users give a tag an owner by typing `hero@studio_a` like any tag; a new owner is made by using it.
 - A photo or video gets a `copyright:` tag for each owner of its tags, by itself: `character:hero@studio_a` brings
-  `copyright:studio_a`. Nobody sets copyright tags by hand.
+  `copyright:studio_a`. It cannot be taken off while a tag of that owner is there, and goes with the last of them.
+- Users can also set `copyright:studio_a` by hand, with or without such tags. Then it stays until someone takes it off.
 - Searching for `hero` finds every owner's hero and the one without an owner; `hero@studio_a` finds only that one;
   `copyright:studio_a` finds everything of that owner's.
 - On a tag's page, **Owner** sets, changes or removes the owner of every photo and video with the tag at once. It asks

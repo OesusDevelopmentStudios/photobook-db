@@ -96,8 +96,8 @@ def test_the_copyright_tag_that_goes_with_the_last_tag_of_its_owner_is_not_block
     assert library.blocks(item) == {"character:hero@sample_studio"}
 
 
-def test_the_copyright_tag_a_users_tag_brings_is_stored_as_a_humans(library: Library) -> None:
-    """Else taking off the owner's last tag would block the copyright tag, and so every tag of that owner."""
+def test_the_copyright_tag_a_users_tag_brings_is_not_blocked_with_it(library: Library) -> None:
+    """Else the tagger could add no tag of that owner any more."""
     item = library.add_media("red", ("general:summer",)).id
 
     library.change(item, add=("character:hero@sample_studio",))
@@ -357,7 +357,7 @@ def test_the_taggers_tag_given_an_owner_brings_the_owner_as_automatic(library: L
 
     library.tag_admin.set_owner(TagName("character", "hero"), "sample_studio", None)
 
-    assert library.origins(item) == {"character:hero@sample_studio": "auto", "copyright:sample_studio": "user"}
+    assert library.origins(item) == {"character:hero@sample_studio": "auto", "copyright:sample_studio": "owner"}
     assert library.auto_tags(item) == ["character:hero@sample_studio", "copyright:sample_studio"]
 
 

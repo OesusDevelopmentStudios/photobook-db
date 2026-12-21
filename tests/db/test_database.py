@@ -72,7 +72,7 @@ def test_adds_builtin_namespaces(database: Database) -> None:
 
     assert set(namespaces) == {"category", "author", "character", "rating", "album", "general", "meta", "copyright"}
     assert all(namespace.is_builtin for namespace in namespaces.values())
-    assert {name for name, namespace in namespaces.items() if not namespace.user_editable} == {"meta", "copyright"}
+    assert {name for name, namespace in namespaces.items() if not namespace.user_editable} == {"meta"}
     single_value_names = {name for name, namespace in namespaces.items() if namespace.single_value}
     assert single_value_names == {"category", "rating"}
 
@@ -966,6 +966,32 @@ def test_the_update_leaves_the_albums_rating_to_their_photos(database_path: Path
 
     assert schema(database_path) == before
     assert rows(database_path, "SELECT name FROM album") == [("Trip",)]
+
+
+def test_the_update_marks_copyright_tags_as_following_from_owners(database_path: Path) -> None:
+    add_ratings(database_path)
+    migrate(database_path, "0010_album_ratings")
+    before = schema(database_path)
+    copyright_id = "(SELECT id FROM namespace WHERE name = 'copyright')"
+    execute(
+        database_path,
+        f"INSERT INTO tag (id, namespace_id, name) VALUES (70, {copyright_id}, 'studio_a'), (71, {copyright_id}, 'b')",
+        "INSERT INTO media_tag (media_id, tag_id, added_at, position, origin) VALUES "
+        "(1, 70, '2026-02-02 10:00:00', NULL, 'user')",
+    )
+    links = "SELECT media_id, tag_id, added_at, position, origin FROM media_tag ORDER BY media_id, tag_id"
+    kept = rows(database_path, links)
+
+    migrate(database_path, "0011_copyright_by_hand")
+
+    assert rows(database_path, links) == [(*row[:4], "owner" if row[1] == 70 else row[4]) for row in kept]
+    assert rows(database_path, "SELECT user_editable FROM namespace WHERE name = 'copyright'") == [(1,)]
+    execute(database_path, "INSERT INTO media_tag (media_id, tag_id, added_at) VALUES (2, 71, '2026-02-02 10:00:00')")
+
+    migrate(database_path, "0010_album_ratings", downgrade=True)
+
+    assert rows(database_path, links) == kept  # without the one a human set, which the version before cannot keep
+    assert schema(database_path) == before
 
 
 @pytest.mark.parametrize(

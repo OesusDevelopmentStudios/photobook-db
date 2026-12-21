@@ -101,7 +101,8 @@ class MediaRecord:
     frame_rate: float | None = None
 
 
-_ORIGIN_STRENGTH = ("user", "kept", "auto")  # in a merge, an item that had both tags keeps the first of their origins
+# In a merge, an item that had both tags keeps the first of their origins.
+_ORIGIN_STRENGTH = ("user", "kept", "owner", "auto")
 _TAGGER_BATCH = 50  # items per transaction: the tagger's changes never hold up the users' for long
 # Ids in one IN (...): SQLite takes 32,766 values in one statement unless built with more
 _IDS_AT_ONCE = 10_000
@@ -606,7 +607,8 @@ class MediaService:
             return session.scalar(select(Media.id).where(Media.sha256 == sha256))
 
     def create_media(self, new_media: NewMedia, tags: list[TagName]) -> MediaRecord:
-        """Raises 409 duplicate_media if the SHA-256 exists, also when another upload was a moment faster."""
+        """tags: those given; it gets completed_tags(tags). Raises 409 duplicate_media if the SHA-256 exists, also when
+        another upload was a moment faster."""
         now = utc_now()
         media = Media(**vars(new_media), imported_at=now, updated_at=now)
         with self._database.session() as session:
@@ -621,9 +623,11 @@ class MediaService:
 
                 raise duplicate_media(new_media.sha256, existing_media_id) from None
 
-            tag_ids = _tag_ids(session, self.completed_tags(tags))
-            if tag_ids:
-                session.execute(insert(media_tag), _new_links(session, [(media.id, tag_id) for tag_id in tag_ids]))
+            completed = self.completed_tags(tags)
+            if completed:
+                rows = _new_links(session, [(media.id, tag_id) for tag_id in _tag_ids(session, completed)])
+                origins = ["owner" if _follows_from_owners(tag, tags) else "user" for tag in completed]
+                session.execute(insert(media_tag), [{**row, "origin": origin} for row, origin in zip(rows, origins)])
 
             session.commit()
             record = _record(session, media)
@@ -929,7 +933,11 @@ def _tag_change(
     """None if nothing changes. A user adding a tag the tagger gave keeps it, and taking one off blocks it. A rating can
     be replaced, not taken off: without another it stays. Raises what _completed() raises."""
     by_user = rules.by == "user"
-    changed = _tags_after_change(list(old_tags), additions, removals, rules.single_value)
+    # Those that follow from owners are found anew, in _completed()
+    by_someone = [tag for tag, origin in old_tags.items() if origin != "owner"]
+    if rules.merged is not None and rules.merged[0] not in by_someone:
+        additions = [tag for tag in additions if tag.namespace != COPYRIGHT_NAMESPACE]
+    changed = _tags_after_change(by_someone, additions, removals, rules.single_value)
     blocked: list[TagName] = []
     if by_user:
         changed, blocked = _without_automatic_implying(changed, old_tags, removals, rules.implications)
@@ -944,9 +952,11 @@ def _tag_change(
         changed = [tag for tag in changed if tag not in outdated]
         new_tags = _completed(changed, rules, rating)
     origins = _origins(new_tags, _merged_origins(old_tags, rules.merged), additions, rules.implications, rules.by)
+    origins |= {tag: "owner" for tag in new_tags if _follows_from_owners(tag, changed)}
     if by_user:
         blocked += [
-            tag for tag, origin in old_tags.items() if tag not in new_tags and origin != "user" and tag not in outdated
+            tag for tag, origin in old_tags.items()
+            if tag not in new_tags and origin in ("auto", "kept") and tag not in outdated
         ]
 
     change = _TagChange(
@@ -1013,9 +1023,8 @@ def _origins(
     by: Changer,
 ) -> dict[TagName, str]:
     """A tag keeps its origin; a new one is the tagger's if it added it, else a human's ("user"); a user adding one the
-    tagger gave keeps it. A tag that a human's tag implies is a human's too, another implied one the tagger's.
-    Copyright tags are stored as a human's: whether they count as automatic follows from the tags of their owner. So are
-    ratings, which the tagger never gives."""
+    tagger gave keeps it. A tag that a human's tag implies is a human's too, another implied one the tagger's. Ratings
+    are a human's, as the tagger never gives one; so are copyright tags that do not follow from owners."""
     origins: dict[TagName, str] = {}
     for tag in tags:
         if tag in additions:
@@ -1028,7 +1037,7 @@ def _origins(
     for tag in tags:
         if tag in by_humans and origins.get(tag, "auto") == "auto":
             origins[tag] = "user"
-        elif tag not in origins:
+        elif tag not in origins or origins[tag] == "owner":
             origins[tag] = "user" if tag.namespace in (COPYRIGHT_NAMESPACE, RATING_NAMESPACE) else "auto"
 
     return origins
@@ -1045,10 +1054,14 @@ def _merged_origins(old_tags: dict[TagName, str], merged: tuple[TagName, TagName
 
 
 def _with_owners(tags: list[TagName]) -> list[TagName]:
-    """The copyright tags follow from the others: each owner of one of them, once, and no other."""
-    kept = [tag for tag in tags if tag.namespace != COPYRIGHT_NAMESPACE]
-    owners = dict.fromkeys(TagName(COPYRIGHT_NAMESPACE, tag.owner) for tag in kept if tag.owner is not None)
-    return [*kept, *owners]
+    """With a copyright tag for the owner of each, besides those set by hand"""
+    owners = [TagName(COPYRIGHT_NAMESPACE, tag.owner) for tag in tags if tag.owner is not None]
+    return list(dict.fromkeys([*tags, *owners]))
+
+
+def _follows_from_owners(tag: TagName, given: list[TagName]) -> bool:
+    """For a tag _completed() gave: nobody set it by hand."""
+    return tag.namespace == COPYRIGHT_NAMESPACE and tag not in given
 
 
 def _keep_level(session: Session, old_tag_id: int, new_tag_ids: list[int]) -> None:
@@ -1289,13 +1302,13 @@ def _tags_with_origins_of(
 
 
 def _automatic(tags: list[tuple[TagName, str]]) -> list[TagName]:
-    """Those the tagger gave. A copyright tag is there while the item has a tag of its owner, so it counts as given by
-    the tagger unless a human gave one of them; a meta tag describes the file, whoever added it."""
+    """Those the tagger gave. A copyright tag nobody set by hand counts as given by the tagger unless a human gave one
+    of its owner's tags; a meta tag describes the file, whoever added it."""
     owners_by_humans = {tag.owner for tag, origin in tags if tag.owner is not None and origin != "auto"}
     automatic = []
     for tag, origin in tags:
         if tag.namespace == COPYRIGHT_NAMESPACE:
-            by_tagger = tag.name not in owners_by_humans
+            by_tagger = origin == "owner" and tag.name not in owners_by_humans
         else:
             by_tagger = origin == "auto" and tag.namespace != META_NAMESPACE
 

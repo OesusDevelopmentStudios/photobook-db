@@ -113,7 +113,7 @@ class ImporterService:
         422 checksum_mismatch or 422 invalid_tag (also for a restricted tag); nothing is stored then. The server adds
         the file's meta tags; meta tags in the metadata raise 422 tag_read_only."""
         try:
-            sha256, tags, facts, taken_at = self._checked_upload(incoming, metadata, restrictions)
+            sha256, given_tags, tags, facts, taken_at = self._checked_upload(incoming, metadata, restrictions)
         except _DeletedCopy as deleted:
             return self._bring_back(deleted.media_id, metadata, restrictions)
 
@@ -123,7 +123,7 @@ class ImporterService:
         stored_path = self._storage.store_incoming(incoming, library_path)
         new_media = self._new_media(metadata, sha256, facts, taken_at, stored_path, user_id)
         try:
-            return self._media.create_media(new_media, tags)
+            return self._media.create_media(new_media, given_tags)
         except Exception:
             self._storage.delete_library_file(stored_path)
             if self._media.find_id_by_sha256(sha256) is None:  # not another upload of the same file
@@ -155,20 +155,21 @@ class ImporterService:
 
     def _checked_upload(
         self, incoming: Path, metadata: UploadMetadata, restrictions: Restrictions
-    ) -> tuple[str, list[TagName], MediaFacts, TakenAt]:
-        """Everything that can refuse an upload, before anything is stored."""
+    ) -> tuple[str, list[TagName], list[TagName], MediaFacts, TakenAt]:
+        """Everything that can refuse an upload, before anything is stored. Its tags as given, with those of the file,
+        and as they end up."""
         try:
             sha256 = file_sha256(incoming)
             _check_client_sha256(metadata.client_sha256, sha256)
             self._check_not_duplicate(sha256, restrictions)
             facts = self._inspect(incoming)
             self._check_size(incoming, facts)
-            tags = self._tags.resolve_tags(list(metadata.tags))
-            restrictions.check_tags_given(tags)
-            tags += meta_tags(facts)
+            given_tags = self._tags.resolve_tags(list(metadata.tags))
+            restrictions.check_tags_given(given_tags)
+            given_tags += meta_tags(facts)
             taken_at = self._taken_at(metadata, facts)
             # The final tags: they choose the folder, and an implied tag may be one the user is restricted from
-            tags = self._media.completed_tags(tags, restrictions.check_tags_allowed)
+            tags = self._media.completed_tags(given_tags, restrictions.check_tags_allowed)
         except Exception:
             incoming.unlink(missing_ok=True)
             raise
@@ -181,7 +182,7 @@ class ImporterService:
             self._previews.delete_thumbnails(sha256)
             raise
 
-        return sha256, tags, facts, taken_at
+        return sha256, given_tags, tags, facts, taken_at
 
     def _check_size(self, path: Path, facts: MediaFacts) -> None:
         if facts.video is None:

@@ -86,8 +86,8 @@ class MediaObject(BaseModel):
         description="Sorted by namespace, then name", examples=[["category:photo", "general:summer"]]
     )
     auto_tags: list[str] = Field(
-        description="Those of `tags` the server added automatically, in the same order. A copyright tag is listed when "
-        "every tag of its owner is; meta tags never are.",
+        description="Those of `tags` the server added automatically, in the same order. A copyright tag nobody set by "
+        "hand is listed when every tag of its owner is; meta tags never are.",
         examples=[["general:summer"]],
     )
     links: MediaLinks

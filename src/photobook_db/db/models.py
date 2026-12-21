@@ -50,8 +50,9 @@ MEDIA_KINDS = ("image", "video")
 _MEDIA_KINDS_SQL = ", ".join(f"'{kind}'" for kind in MEDIA_KINDS)
 _ROLES_SQL = ", ".join(f"'{role}'" for role in ROLES)
 _JOB_STATUSES_SQL = ", ".join(f"'{status}'" for status in JOB_STATUSES)
-# Who gave an item a tag: a human, the tagger, or the tagger and then a human confirmed it
-TAG_ORIGINS = ("user", "auto", "kept")
+# Who gave an item a tag: a human, the tagger, or the tagger and then a human confirmed it. owner: a copyright tag that
+# is there only for the item's tags of that owner, and goes with the last of them
+TAG_ORIGINS = ("user", "auto", "kept", "owner")
 _TAG_ORIGINS_SQL = ", ".join(f"'{origin}'" for origin in TAG_ORIGINS)
 # Off: nothing is read; learning: the tagger shows what it would add; tagging: it adds
 AUTO_TAG_MODES = ("off", "learning", "tagging")

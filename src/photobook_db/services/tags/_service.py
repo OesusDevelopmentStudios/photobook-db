@@ -115,7 +115,7 @@ class TagsService:
         return kept[::-1]
 
     def check_user_editable(self, tags: Collection[TagName]) -> None:
-        """Raises 422 tag_read_only for tags of a namespace that only the server tags with: meta, copyright."""
+        """Raises 422 tag_read_only for tags of a namespace that only the server tags with: meta."""
         read_only = self.read_only_namespace_names()
         refused = [str(tag) for tag in tags if tag.namespace in read_only]
         if refused:
@@ -123,8 +123,7 @@ class TagsService:
                 422,
                 "tag_read_only",
                 "Tag set by the server",
-                "The server sets these tags itself (meta from the file, copyright from the owners of the other tags); "
-                "they cannot be added or removed.",
+                "The server sets these tags itself, from the file; they cannot be added or removed.",
                 tags=refused,
             )
 
@@ -389,9 +388,11 @@ class TagsService:
             return set(session.scalars(select(Namespace.name).where(Namespace.user_editable.is_(False))))
 
     def folder_namespace_names(self) -> set[str]:
-        """Not the server's own (a file has several); read here, as list_namespaces() asks the path template."""
+        """Not the server's own (a file has several), nor copyright, which changes with the other tags' owners; read
+        here, as list_namespaces() asks the path template."""
         with self._database.session() as session:
-            return set(session.scalars(select(Namespace.name).where(Namespace.user_editable.is_(True))))
+            names = session.scalars(select(Namespace.name).where(Namespace.user_editable.is_(True)))
+            return set(names) - {COPYRIGHT_NAMESPACE}
 
     def list_namespaces(self) -> list[NamespaceInfo]:
         """Built-in namespaces first, then the others in the order they were created."""
