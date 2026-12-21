@@ -1,0 +1,44 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import pencil_icon %}
+{% block title %}Album Tags{% endblock %}
+{% block heading %}Album Tags{% endblock %}
+{% block content %}
+<div class="toolbar">
+    <p class="hint">The tags of the albums themselves. Photos and videos have their own, under
+        <a href="/admin/namespaces">Media Tags</a>.</p>
+    <a class="button" href="/admin/album-tags/new">+ Add New Namespace</a>
+</div>
+
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% elif created %}
+<p class="success" role="status">The namespace has been created.</p>
+{% elif deleted %}
+<p class="success" role="status">The namespace has been removed.</p>
+{% endif %}
+
+<table>
+    <tr><th>Namespace</th><th>Tags per album</th><th>Kind</th><th></th></tr>
+    {% for namespace, tags_path in namespaces %}
+    <tr>
+        <td><code>{{ namespace.name }}:</code></td>
+        <td>{% if namespace.single_value %}one{% else %}any number{% endif %}</td>
+        <td>{% if namespace.is_builtin %}built-in{% else %}custom{% endif %}</td>
+        <td class="row-actions">
+            <a class="button secondary" href="{{ tags_path }}">
+                {%- if namespace.user_editable %}{{ pencil_icon() }} Edit{% else %}View{% endif -%}
+            </a>
+            {% if namespace.is_builtin %}
+            <span class="disabled-reason" title="Built-in namespaces cannot be removed.">
+                <button type="button" class="danger" disabled>Remove</button>
+            </span>
+            {% else %}
+            <a class="button danger" href="/admin/album-tags/{{ namespace.name }}/delete">Remove</a>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

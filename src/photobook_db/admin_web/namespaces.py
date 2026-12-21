@@ -226,5 +226,12 @@ def _new_namespace_page(
     error: str | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
-    context = {"session": session, "name": name, "single_value": single_value, "error": error}
+    context = {
+        "session": session,
+        "namespaces_path": "/admin/namespaces",
+        "tagged": "photo or video",
+        "name": name,
+        "single_value": single_value,
+        "error": error,
+    }
     return templates.TemplateResponse(request, "namespace_new.html", context, status_code=status_code)

@@ -4,13 +4,13 @@
 {% from "_buttons.html" import back_button %}
 {% block title %}New namespace{% endblock %}
 {% block heading %}New namespace{% endblock %}
-{% block back %}{{ back_button("/admin/namespaces", "Back to all namespaces") }}{% endblock %}
+{% block back %}{{ back_button(namespaces_path, "Back to all namespaces") }}{% endblock %}
 {% block content %}
 {% if error %}
 <p class="error" role="alert">{{ error }}</p>
 {% endif %}
 
-<form method="post" action="/admin/namespaces/new">
+<form method="post" action="{{ namespaces_path }}/new">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
     <label>Name
         <input name="name" required autocomplete="off" spellcheck="false" value="{{ name }}" placeholder="weather">
@@ -19,7 +19,7 @@
         search fields, so they cannot be used.</span>
     <label>
         <input type="checkbox" name="single_value" value="true"{% if single_value %} checked{% endif %}>
-        One tag per photo or video
+        One tag per {{ tagged }}
     </label>
     <span class="hint">Like <code>category</code>: a new tag in this namespace replaces the old one.</span>
     <button type="submit">Create namespace</button>

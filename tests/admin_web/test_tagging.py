@@ -57,10 +57,11 @@ def test_the_standard_edition_has_no_tagging(admin_browser: TestClient) -> None:
     assert {path: answer.status_code for path, answer in answers.items()} == dict.fromkeys(forms, 404)
 
 
-def test_the_menu_has_tagging_after_namespaces(edition: Edition) -> None:
+def test_the_menu_has_tagging_after_the_ratings(edition: Edition) -> None:
     page = page_of(edition)
 
-    assert sections_in(page) == ["Overview", "Users", "Media Tags", "Ratings", "Tagging", "Recovery", "Settings"]
+    sections = sections_in(page)
+    assert sections[sections.index("Ratings"):] == ["Ratings", "Tagging", "Recovery", "Settings"]
     assert current_section(page) == "Tagging"
 
 

@@ -32,6 +32,11 @@ asks first and names them.
 Each user can have a **highest rating** (under **Users**): they see photos and videos up to it, and the stricter ones do
 not exist for them. When that rating is deleted, the user's limit becomes the next more open one, so nobody sees more.
 
+Albums have tags of their own too, on the **Album Tags** page: `category` (one; the admin sets its values), `general`,
+`copyright`, `meta` (set by the server) and namespaces you add. They are apart from the photos' and videos' tags, even
+where a namespace has the same name, and have no owners or implications. The `album` tags of photos and videos stay
+under **Media Tags**.
+
 An album is as strict as its strictest photo or video. For a user below that, the album does not exist: not in the
 list, not as a tag and not in a search. Its photos and videos they may see are still there, outside of it. An album
 can also have a rating of its own; a more open one shows the album, but never a photo or video above the user's highest

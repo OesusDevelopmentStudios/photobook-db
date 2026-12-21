@@ -35,6 +35,10 @@ def _number(value: int) -> str:
     return f"{value:,}"
 
 
+def _albums(count: int) -> str:
+    return "1 album" if count == 1 else f"{count} albums"
+
+
 def _photos_and_videos(count: int) -> str:
     return "1 photo or video" if count == 1 else f"{count} photos and videos"
 
@@ -45,5 +49,5 @@ _environment = Environment(
     undefined=StrictUndefined,  # a misspelled or renamed variable fails the page instead of showing nothing
 )
 _environment.globals["deletions_kept_days"] = DELETIONS_KEPT_FOR.days
-_environment.filters.update(utc=_utc, photos_and_videos=_photos_and_videos, number=_number)
+_environment.filters.update(utc=_utc, albums=_albums, photos_and_videos=_photos_and_videos, number=_number)
 templates = Jinja2Templates(env=_environment, context_processors=[_every_page])

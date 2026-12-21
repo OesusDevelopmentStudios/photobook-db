@@ -1,0 +1,90 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button, pencil_icon %}
+{% block title %}Album namespace {{ namespace.name }}{% endblock %}
+{% block heading %}Album namespace <code>{{ namespace.name }}:</code>{% endblock %}
+{% block back %}{{ back_button("/admin/album-tags", "Back to all album namespaces") }}{% endblock %}
+{% macro sort_header(name, next_sort, direction) %}
+<th{% if direction %} aria-sort="{{ direction }}"{% endif %}>
+    <a class="sort" href="{{ tags_path }}?search={{ search | urlencode }}&amp;sort={{ next_sort }}">{{ name }}</a>
+</th>
+{% endmacro %}
+{% block content %}
+{% set fixed = kind == "value" %}
+<dl>
+    <dt>Tags per album</dt><dd>{% if namespace.single_value %}one{% else %}any number{% endif %}</dd>
+    <dt>Kind</dt><dd>{% if namespace.is_builtin %}built-in{% else %}custom{% endif %}</dd>
+    {% if fixed %}<dt>Values</dt><dd>fixed: albums may have only the values listed here</dd>{% endif %}
+</dl>
+
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% elif notes.added %}
+<p class="success" role="status">The {{ kind }} <code>{{ namespace.name }}:{{ notes.added }}</code> has been added.</p>
+{% elif notes.renamed %}
+<p class="success" role="status">The albums now have <code>{{ notes.renamed }}</code> instead of the old {{ kind }}.</p>
+{% elif notes.deleted %}
+<p class="success" role="status">The {{ kind }} has been deleted.</p>
+{% endif %}
+
+{% if namespace.user_editable %}
+<h2>Add a {{ kind }}</h2>
+<form method="post" action="{{ tags_path }}" class="field-with-button">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input name="tag_name" required autocomplete="off" spellcheck="false" value="{{ new_tag_name }}"
+           aria-label="New {{ kind }}">
+    <button type="submit">Add {{ kind | capitalize }}</button>
+</form>
+{% else %}
+<p class="hint">The server sets these tags, so they cannot be added, renamed or deleted here.</p>
+{% endif %}
+
+<h2>{{ kind | capitalize }}s</h2>
+<div class="toolbar">
+    <form method="get" action="{{ tags_path }}" role="search">
+        <input name="search" type="search" value="{{ search }}" placeholder="{{ kind | capitalize }}s starting with…"
+               aria-label="{{ kind | capitalize }}s starting with" spellcheck="false">
+        <input type="hidden" name="sort" value="{{ sort }}">
+        <button type="submit" class="secondary">Search</button>
+    </form>
+</div>
+
+{% if tags %}
+<table>
+    <tr>
+        {{ sort_header(kind | capitalize, "name", "ascending" if sort == "name" else none) }}
+        {{ sort_header("Albums", "least_used" if sort == "most_used" else "most_used",
+                       {"most_used": "descending", "least_used": "ascending"}.get(sort)) }}
+        {% if namespace.user_editable %}<th></th>{% endif %}
+    </tr>
+    {% for use, tag_path in tags %}
+    {% set refused = renaming is not none and renaming[0] == use.tag.name %}
+    <tr>
+        <td><code>{{ use.tag.name }}</code></td>
+        <td>{{ use.album_count }}</td>
+        {% if namespace.user_editable %}
+        <td class="row-actions">
+            <details class="rename"{% if refused %} open{% endif %}>
+                <summary class="icon-button" title="Rename {{ use.tag }}" aria-label="Rename {{ use.tag }}">
+                    {{ pencil_icon() }}
+                </summary>
+                <form method="post" action="{{ tag_path }}/rename" class="field-with-button">
+                    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                    <input type="hidden" name="search" value="{{ search }}">
+                    <input type="hidden" name="sort" value="{{ sort }}">
+                    <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New name"
+                           value="{{ renaming[1] if refused else use.tag.name }}">
+                    <button type="submit">Rename</button>
+                </form>
+            </details>
+            <a class="button secondary" href="{{ tag_path }}/delete" aria-label="Delete {{ use.tag }}">Delete</a>
+        </td>
+        {% endif %}
+    </tr>
+    {% endfor %}
+</table>
+{% else %}
+<p class="hint">No {{ kind }}s{% if search %} start with that{% endif %}.</p>
+{% endif %}
+{% endblock %}

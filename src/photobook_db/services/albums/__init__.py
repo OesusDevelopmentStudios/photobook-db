@@ -14,12 +14,15 @@ from photobook_db.services.albums._service import (
     AlbumsService,
     album_exists,
 )
+from photobook_db.services.albums._tag_admin import AlbumTagAdmin, AlbumTagUse
 
 __all__ = [
     "ALBUM_NAME_MAX_LENGTH",
     "AUTOMATIC_RATING",
     "AlbumDetails",
     "AlbumNamespaceInfo",
+    "AlbumTagAdmin",
+    "AlbumTagUse",
     "AlbumsService",
     "album_exists",
     "follow_renamed_tag",

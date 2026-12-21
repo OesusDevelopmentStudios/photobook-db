@@ -1,0 +1,22 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% block title %}Merge {{ old }}{% endblock %}
+{% block heading %}Merge into <code>{{ new }}</code>?{% endblock %}
+{% block back %}{{ back_button(cancel_path, "Back to the namespace") }}{% endblock %}
+{% block content %}
+<p><code>{{ new }}</code> exists already ({{ new_count | albums }}). The {{ old_count | albums }} with
+<code>{{ old }}</code> {{ "gets" if old_count == 1 else "get" }} it instead, and <code>{{ old }}</code> is deleted; this
+cannot be undone.</p>
+
+<form method="post" action="{{ tag_path }}/rename">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="new_tag" value="{{ new.name }}">
+    <input type="hidden" name="search" value="{{ search }}">
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <input type="hidden" name="confirmed" value="true">
+    <button type="submit">Merge</button>
+    <a class="button secondary" href="{{ cancel_path }}">Cancel</a>
+</form>
+{% endblock %}
