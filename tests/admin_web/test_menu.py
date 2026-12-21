@@ -26,7 +26,7 @@ def current_section(html: str) -> str:
 def test_the_sidebar_has_every_section(admin_browser: TestClient) -> None:
     html = admin_browser.get("/admin").text
 
-    assert sections_in(html) == ["Overview", "Users", "Media Tags", "Recovery", "Settings"]
+    assert sections_in(html) == ["Overview", "Users", "Media Tags", "Ratings", "Recovery", "Settings"]
 
 
 @pytest.mark.parametrize(
@@ -37,6 +37,8 @@ def test_the_sidebar_has_every_section(admin_browser: TestClient) -> None:
         ("/admin/users/new", "Users"),
         ("/admin/namespaces", "Media Tags"),
         ("/admin/namespaces/general/tags", "Media Tags"),
+        ("/admin/ratings", "Ratings"),
+        ("/admin/namespaces/rating/tags/public", "Ratings"),
         ("/admin/recovery", "Recovery"),
         ("/admin/settings", "Settings"),
         ("/admin/settings?section=updates", "Settings"),
@@ -53,7 +55,7 @@ def test_comes_collapsed_once_the_browser_chose_so(admin_browser: TestClient) ->
 
     html = admin_browser.get("/admin/users").text
     assert '<body class="with-sidebar collapsed">' in html
-    assert sections_in(html) == ["Overview", "Users", "Media Tags", "Recovery", "Settings"]  # still named
+    assert sections_in(html) == ["Overview", "Users", "Media Tags", "Ratings", "Recovery", "Settings"]  # still named
 
 
 def test_logs_out_beside_the_username(admin_browser: TestClient) -> None:

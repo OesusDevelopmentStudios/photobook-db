@@ -31,7 +31,7 @@ def test_lists_the_namespaces_and_which_can_be_removed(admin_browser: TestClient
 
     page = admin_browser.get("/admin/namespaces").text
 
-    for name in ("category", "author", "character", "rating", "album", "general", "weather", "species"):
+    for name in ("category", "author", "character", "album", "general", "weather", "species"):
         assert f"<code>{name}:</code>" in page
     assert removable(page) == ["weather"]
     assert 'title="Built-in namespaces cannot be removed."' in page
@@ -240,21 +240,21 @@ def test_unknown_namespace_or_page_is_not_found(admin_browser: TestClient, path:
     assert admin_browser.get(path).status_code == 404
 
 
-def test_the_rating_page_lists_its_values(admin_browser: TestClient) -> None:
-    page = admin_browser.get("/admin/namespaces/rating/tags").text
+def test_the_category_page_lists_its_values(admin_browser: TestClient) -> None:
+    page = admin_browser.get("/admin/namespaces/category/tags").text
 
     assert "<dt>Values</dt><dd>fixed: photos and videos may have only the values listed here</dd>" in page
     assert "<h2>Add a value</h2>" in page and "<h2>Values</h2>" in page
-    assert listed_tags(page) == ["private", "public"]  # no image has either: by name
+    assert listed_tags(page) == ["artwork", "photo"]  # nothing has either: by name
     assert "deleting one takes it off all of them" in page
 
 
-def test_adds_a_rating_value(admin_browser: TestClient, tags: TagsService) -> None:
-    response = post(admin_browser, "/admin/namespaces/rating/tags", tag_name="Secret")
+def test_adds_a_category_value(admin_browser: TestClient, tags: TagsService) -> None:
+    response = post(admin_browser, "/admin/namespaces/category/tags", tag_name="Scan")
 
     page = admin_browser.get(response.headers["location"]).text
-    assert "The value <code>rating:secret</code> has been added.\nPhotos and videos may have it now." in page
-    assert tags.fixed_values()["rating"] == ["public", "private", "secret"]
+    assert "The value <code>category:scan</code> has been added.\nPhotos and videos may have it now." in page
+    assert tags.fixed_values()["category"] == ["photo", "artwork", "scan"]
 
 
 def test_asks_before_deleting_a_value(admin_browser: TestClient) -> None:

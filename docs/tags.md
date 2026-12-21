@@ -26,6 +26,9 @@ Every photo and video has a rating: without one it gets the most open. Another r
 taken off. When the admin deletes a rating, its photos and videos get the next stricter one, or the next more open one
 if it was the strictest.
 
+The admin orders, adds, renames and deletes them on the **Ratings** page. If a new order would let a user see more, it
+asks first and names them.
+
 Each user can have a **highest rating** (under **Users**): they see photos and videos up to it, and the stricter ones do
 not exist for them. When that rating is deleted, the user's limit becomes the next more open one, so nobody sees more.
 

@@ -259,6 +259,14 @@ details.rename > form {
     position: absolute; right: 0; top: calc(100% - 0.2rem); z-index: 1; width: min(32rem, 85vw); padding: 0.6rem;
     background: var(--header); border: 1px solid var(--border); border-radius: var(--radius);
 }
+.icon-button:disabled { opacity: 0.4; background: none; }
+.row-actions button.icon-button { display: inline-flex; margin-top: 0; padding: 0; }
+/* The ratings: rows to pick up by their handle, one being dragged a little smaller */
+.ratings .handle { width: 1.5rem; color: var(--muted-text); }
+.ratings .handle svg { display: block; }
+.ratings .handle[draggable="true"] { cursor: grab; }
+.ratings .handle[draggable="true"]:active { cursor: grabbing; }
+.ratings .dragged { opacity: 0.5; transform: scale(0.98); background: var(--hover); }
 /* Names of uploaded files can be long and have no spaces: they wrap anywhere rather than widen the table. */
 .warnings .when, td.button-cell { white-space: nowrap; width: 1%; }  /* as narrow as they can be */
 .warnings .file-name, .uploads .file-name { overflow-wrap: anywhere; }

@@ -9,10 +9,12 @@
 {%- if refresh_seconds | default(none) %}<meta http-equiv="refresh" content="{{ refresh_seconds }}">{% endif %}
 {%- endblock %}
 
+{# A rating's own page belongs to Ratings, though its address is a tag's. #}
+{% set page_path = request.url.path | replace("/admin/namespaces/rating/", "/admin/ratings/") %}
 {% macro section_link(path, name, icon_name) %}
 {# A section's own pages count too, e.g. /admin/users/3 for Users; the overview's are the jobs' pages. #}
 {% set own_pages = "/admin/jobs/" if path == "/admin" else path + "/" %}
-{% set current = request.url.path == path or request.url.path.startswith(own_pages) %}
+{% set current = page_path == path or page_path.startswith(own_pages) %}
 <a href="{{ path }}"{% if current %} aria-current="page"{% endif %}>{{ icon(icon_name) }}<span>{{ name }}</span></a>
 {% endmacro %}
 
@@ -28,6 +30,7 @@
             {{ section_link("/admin/users", "Users", "users") }}
             <h2><span>Library</span></h2>
             {{ section_link("/admin/namespaces", "Media Tags", "tags") }}
+            {{ section_link("/admin/ratings", "Ratings", "ratings") }}
             {% if has_tagging %}{{ section_link("/admin/tagging", "Tagging", "tagging") }}{% endif %}
             {{ section_link("/admin/recovery", "Recovery", "recovery") }}
         </nav>

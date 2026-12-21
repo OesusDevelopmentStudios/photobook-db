@@ -60,7 +60,7 @@ def test_the_standard_edition_has_no_tagging(admin_browser: TestClient) -> None:
 def test_the_menu_has_tagging_after_namespaces(edition: Edition) -> None:
     page = page_of(edition)
 
-    assert sections_in(page) == ["Overview", "Users", "Media Tags", "Tagging", "Recovery", "Settings"]
+    assert sections_in(page) == ["Overview", "Users", "Media Tags", "Ratings", "Tagging", "Recovery", "Settings"]
     assert current_section(page) == "Tagging"
 
 

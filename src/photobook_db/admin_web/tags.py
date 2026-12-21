@@ -129,7 +129,7 @@ def rename_tag(
 
         renamed, job = _tag_admin(request).rename_tag(old_tag, new_tag_text, session.user.id)
     except Problem as problem:
-        if from_tag_page:
+        if from_tag_page or namespace == RATING_NAMESPACE:
             return _tag_page(request, session, old_tag, _refused(problem), typed=new_tag)
 
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)

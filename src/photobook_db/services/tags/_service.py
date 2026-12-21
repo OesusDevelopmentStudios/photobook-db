@@ -5,7 +5,7 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
-from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_
+from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 
 from photobook_db.db import Database
@@ -148,6 +148,17 @@ class TagsService:
     def ratings(self) -> list[TagName]:
         """The most open first"""
         return [TagName(RATING_NAMESPACE, name) for name in self.fixed_values()[RATING_NAMESPACE]]
+
+    def order_ratings(self, names: list[str]) -> None:
+        """All of them, the most open first. Raises 409 ratings_changed if they are not the ratings there are."""
+        if sorted(names) != sorted(rating.name for rating in self.ratings()):
+            raise Problem(409, "ratings_changed", "The ratings have changed", "Look at them again, then order them.")
+
+        with self._database.session() as session:
+            for level, name in enumerate(names):
+                session.execute(update(Tag).where(Tag.level.is_not(None), Tag.name == name).values(level=level))
+
+            session.commit()
 
     def parse_tag(self, text: str) -> TagName:
         """"Author:Sample Artist" → author:sample_artist; "hero@Sample Studio" → general:hero@sample_studio.

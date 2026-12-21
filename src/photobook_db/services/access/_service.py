@@ -121,6 +121,20 @@ class AccessService:
 
             session.commit()
 
+    def newly_visible_ratings(self, order: list[str]) -> dict[str, list[str]]:
+        """What each user would see that they do not see now, by username, if the ratings had this order, the most open
+        first; without the users it changes nothing for or shows less."""
+        with self._database.session() as session:
+            levels = dict(session.execute(select(Tag.name, Tag.level).where(Tag.level.is_not(None))).all())
+            limited = select(User.username, Tag.name).join(Tag, Tag.id == User.max_rating_id)
+            limits = session.execute(limited.where(User.role != Role.ADMIN).order_by(User.username)).all()
+
+        newly_visible = {
+            username: [name for name in order[:order.index(limit) + 1] if levels[name] > levels[limit]]
+            for username, limit in limits
+        }
+        return {username: names for username, names in newly_visible.items() if names}
+
     def follow_rating_merge(self, old: TagName, new: TagName) -> None:
         """Before the items of a rating go to another: users limited to it keep seeing nothing they did not. Merged into
         a stricter one, its items are out of their sight, so their limit is the next more open rating; else it is the

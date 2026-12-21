@@ -4,7 +4,7 @@
 {% from "_buttons.html" import back_button %}
 {% block title %}{{ tag }}{% endblock %}
 {% block heading %}{{ kind | capitalize }} <code>{{ tag }}</code>{% endblock %}
-{% block back %}{{ back_button(tags_path, "Back to the namespace") }}{% endblock %}
+{% block back %}{{ back_button(tags_path, "Back to the ratings" if namespace.name == "rating" else "Back to the namespace") }}{% endblock %}
 {% block content %}
 <dl>
     <dt>Namespace</dt><dd><a href="{{ tags_path }}"><code>{{ namespace.name }}:</code></a></dd>

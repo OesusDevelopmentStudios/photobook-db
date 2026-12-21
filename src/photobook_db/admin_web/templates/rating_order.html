@@ -1,0 +1,28 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% block title %}Change the order{% endblock %}
+{% block heading %}Change the order of the ratings?{% endblock %}
+{% block back %}{{ back_button("/admin/ratings", "Back to the ratings") }}{% endblock %}
+{% block content %}
+<p>From most open to strictest:
+{% for name in order %}<code>{{ name }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+<p>These users would see more than now:</p>
+<table>
+    <tr><th>User</th><th>Would also see</th></tr>
+    {% for username, names in newly_visible.items() %}
+    <tr><td>{{ username }}</td><td>{% for name in names %}<code>{{ name }}</code> {% endfor %}</td></tr>
+    {% endfor %}
+</table>
+
+<form method="post" action="/admin/ratings/order">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    {% for name in order %}
+    <input type="hidden" name="rating" value="{{ name }}">
+    {% endfor %}
+    <input type="hidden" name="confirmed" value="true">
+    <button type="submit">Change Order</button>
+    <a class="button secondary" href="/admin/ratings">Cancel</a>
+</form>
+{% endblock %}

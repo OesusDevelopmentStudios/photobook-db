@@ -12,6 +12,7 @@ from photobook_db.admin_web import (
     login,
     namespaces,
     overview,
+    ratings,
     recovery,
     settings,
     setup,
@@ -29,6 +30,7 @@ router.include_router(settings.router)
 router.include_router(users.router)
 router.include_router(namespaces.router)
 router.include_router(tags.router)
+router.include_router(ratings.router)
 router.include_router(tagging.router)
 router.include_router(recovery.router)
 router.include_router(jobs.router)

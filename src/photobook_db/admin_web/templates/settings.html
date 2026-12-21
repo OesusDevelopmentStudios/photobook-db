@@ -19,7 +19,6 @@
     ("uploads", "video-upload-limit", "Video upload limit", "movie clip size maximum largest mib bytes"),
     ("library", "path-template", "Path template", "folders layout structure placeholders year month relayout move"),
     ("library", "library-folder", "Library folder", "location directory path storage photobook_library_dir"),
-    ("library", "rating-values", "Rating values", "ratings public private namespace tags"),
 ] %}
 {% if "tagging" in sections %}
 {% set searchable = searchable + [
@@ -160,8 +159,6 @@
             <p class="hint">The library folder is set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>). In
                 the container install.sh sets up, <a href="/admin/settings?section=server">Server</a> moves it.</p>
         </div>
-        <p class="hint setting" id="rating-values">Rating values are added, renamed and removed on the
-            <a href="/admin/namespaces/rating/tags">rating</a> namespace's page.</p>
 
         {% elif section == "tagging" %}
         {% if not_possible %}

@@ -177,6 +177,17 @@ class TagAdmin:
             self._auto_tagging.category_gone(tag)
         return self._relayout_if_needed(changed_ids, {tag.namespace}, user_id)
 
+    def order_ratings(self, names: list[str], confirmed: bool = False) -> dict[str, list[str]]:
+        """The most open first. Unless confirmed, changes nothing if a user would see more, and gives what each of them
+        would. Raises 409 ratings_changed."""
+        if sorted(names) == sorted(rating.name for rating in self._tags.ratings()) and not confirmed:
+            newly_visible = self._access.newly_visible_ratings(names)
+            if newly_visible:
+                return newly_visible
+
+        self._tags.order_ratings(names)
+        return {}
+
     def rating_after(self, rating: TagName) -> tuple[TagName, bool]:
         """What the items get once it is deleted, as every item has a rating: the next stricter one, or the next more
         open one for the strictest; and whether it is stricter. Raises 404 not_found or 409 last_rating."""

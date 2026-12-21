@@ -1,0 +1,75 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import pencil_icon %}
+{% from "_icons.html" import icon %}
+{% block title %}Ratings{% endblock %}
+{% block heading %}Ratings{% endblock %}
+{% block content %}
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% elif notes.added %}
+<p class="success" role="status"><code>{{ notes.added }}</code> has been added as the strictest rating.</p>
+{% elif notes.renamed %}
+<p class="success" role="status">The rating is now <code>{{ notes.renamed }}</code>.</p>
+{% elif notes.deleted %}
+<p class="success" role="status">The rating has been deleted.</p>
+{% endif %}
+{% if notes.relayout_job is not none %}
+<p class="success" role="status"><a href="/admin/jobs/{{ notes.relayout_job }}">Job {{ notes.relayout_job }}</a> moves
+the affected files to their new folders.</p>
+{% endif %}
+
+{# The rows' order is what the form sends: ratings.js moves them, and the arrows name one to move. #}
+<form method="post" action="/admin/ratings/order" id="order">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+</form>
+<table class="ratings">
+    <thead>
+        <tr><th></th><th>Rating</th><th>Photos and videos</th><th>Highest rating of</th><th></th></tr>
+    </thead>
+    <tbody>
+    {% for count, path in ratings %}
+    {% set name = count.tag.name %}
+    <tr>
+        <td class="handle" title="Drag to reorder">
+            {{ icon("handle") }}<input type="hidden" form="order" name="rating" value="{{ name }}">
+        </td>
+        <td>
+            <a href="{{ path }}"><code>{{ name }}</code></a>
+            <span class="hint">{{ "most open" if loop.first else "strictest" if loop.last else "" }}</span>
+        </td>
+        <td>{{ count.media_count | number }}</td>
+        <td>{{ limited.get(name, []) | join(", ") }}</td>
+        <td class="row-actions">
+            <button form="order" name="up" value="{{ name }}" class="icon-button" title="More open"
+                    aria-label="Move {{ name }} up"{% if loop.first %} disabled{% endif %}>{{ icon("up") }}</button>
+            <button form="order" name="down" value="{{ name }}" class="icon-button" title="Stricter"
+                    aria-label="Move {{ name }} down"{% if loop.last %} disabled{% endif %}>{{ icon("down") }}</button>
+            <details class="rename">
+                <summary class="icon-button" title="Rename {{ name }}" aria-label="Rename {{ name }}">
+                    {{ pencil_icon() }}
+                </summary>
+                <form method="post" action="{{ path }}/rename" class="field-with-button">
+                    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                    <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New name"
+                           value="{{ name }}">
+                    <button type="submit">Rename</button>
+                </form>
+            </details>
+            <a class="button secondary" href="{{ path }}/delete">Delete…</a>
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+
+<h2>Add a rating</h2>
+<form method="post" action="/admin/ratings" class="field-with-button">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input name="name" required autocomplete="off" spellcheck="false" value="{{ typed }}" aria-label="New rating"
+           placeholder="Name">
+    <button type="submit">Add Rating</button>
+</form>
+<script src="/admin/static/ratings.js"></script>
+{% endblock %}

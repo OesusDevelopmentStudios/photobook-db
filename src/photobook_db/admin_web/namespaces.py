@@ -12,13 +12,14 @@ from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import NamespaceInfo, TagName, TagSort, TagsService
+from photobook_db.services.tags import RATING_NAMESPACE, NamespaceInfo, TagName, TagSort, TagsService
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces")
 
 PAGE_SIZE = 100
 SUGGESTIONS = 20
+RATINGS_PATH = "/admin/ratings"  # a page of their own, see ratings.py
 
 
 @router.get("", response_class=HTMLResponse)
@@ -98,7 +99,10 @@ def namespace_tags_page(
     renamed: str | None = None,
     deleted: bool = False,
     relayout_job: int | None = None,
-) -> HTMLResponse:
+) -> Response:
+    if name == RATING_NAMESPACE:
+        return RedirectResponse(RATINGS_PATH, status_code=303)
+
     notes = PageNotes(added=added, renamed=renamed, deleted=deleted, relayout_job=relayout_job)
     return tags_page(request, session, name, search, cursor, sort, notes)
 
@@ -124,11 +128,15 @@ def add_tag(request: Request, session: AdminForm, name: str, tag_name: Annotated
 
 
 def tags_path(namespace_name: str) -> str:
-    return f"/admin/namespaces/{quote(namespace_name, safe='')}/tags"
+    return RATINGS_PATH if namespace_name == RATING_NAMESPACE else _tags_path(namespace_name)
 
 
 def tag_path(tag: TagName) -> str:
-    return f"{tags_path(tag.namespace)}/{quote(tag.name_with_owner(), safe='')}"
+    return f"{_tags_path(tag.namespace)}/{quote(tag.name_with_owner(), safe='')}"
+
+
+def _tags_path(namespace_name: str) -> str:
+    return f"/admin/namespaces/{quote(namespace_name, safe='')}/tags"
 
 
 def tags_page(
@@ -202,7 +210,7 @@ def _list_page(
 ) -> HTMLResponse:
     context = {
         "session": session,
-        "namespaces": _tags(request).list_namespaces(),
+        "namespaces": [info for info in _tags(request).list_namespaces() if info.name != RATING_NAMESPACE],
         "error": error,
         "created": created,
         "deleted": deleted,

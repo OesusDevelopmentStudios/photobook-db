@@ -106,7 +106,7 @@ def admin_path(route: APIRoute, value: object, **values: object) -> str:
     return "/admin" + re.sub(r"\{([^}:]+)[^}]*\}", lambda match: str(values.get(match[1], value)), route.path)
 
 
-def post(browser: TestClient, path: str, **fields: str) -> Response:
+def post(browser: TestClient, path: str, **fields: str | list[str]) -> Response:
     """Sends a form with the CSRF token of the logged-in session, which is the same on every page."""
     token = re.search(r'name="csrf_token" value="([0-9a-f]+)"', browser.get("/admin/namespaces").text)
     assert token is not None, "the page has no form with a CSRF token"
