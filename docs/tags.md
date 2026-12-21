@@ -32,6 +32,11 @@ asks first and names them.
 Each user can have a **highest rating** (under **Users**): they see photos and videos up to it, and the stricter ones do
 not exist for them. When that rating is deleted, the user's limit becomes the next more open one, so nobody sees more.
 
+An album is as strict as its strictest photo or video. For a user below that, the album does not exist: not in the
+list, not as a tag and not in a search. Its photos and videos they may see are still there, outside of it. An album
+can also have a rating of its own; a more open one shows the album, but never a photo or video above the user's highest
+rating. With `{album}` in the path template, a file's path still names the album.
+
 Add namespaces of your own on the Media Tags page, with one tag or any number per photo or video. The library's
 folders follow the path template in Settings, by default `{category}/{author}/{year}`: renaming a tag of a namespace
 in it moves the files, in a job the page links to.

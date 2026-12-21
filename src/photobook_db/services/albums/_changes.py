@@ -8,6 +8,7 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
 from photobook_db.db.models import Album, AlbumNamespace, AlbumTag, Tag, album_tag_link
+from photobook_db.services.albums._ratings import album_level
 from photobook_db.services.tags import default_album_name
 
 
@@ -24,7 +25,9 @@ def follow_renamed_tag(session: Session, old_tag_id: int, new_tag_id: int) -> No
 
 
 def merge_into(session: Session, old_tag_id: int, new_tag_id: int) -> None:
-    """The new tag's album keeps its name and its values of one-tag namespaces, and gets the other's further tags."""
+    """The new tag's album keeps its name and its values of one-tag namespaces, and gets the other's further tags; also
+    the other's chosen rating, if that is stricter than its own. The media are in the new album already."""
+    _keep_stricter_rating(session, old_tag_id, new_tag_id)
     both = select(Album.tag_id, Album.id).where(Album.tag_id.in_([old_tag_id, new_tag_id]))
     albums = dict(session.execute(both).all())
     old_id, new_id = albums[old_tag_id], albums[new_tag_id]
@@ -44,3 +47,14 @@ def merge_into(session: Session, old_tag_id: int, new_tag_id: int) -> None:
     tag_ids = session.scalars(further).all()
     if tag_ids:
         session.execute(insert(album_tag_link), [{"album_id": new_id, "tag_id": tag_id} for tag_id in tag_ids])
+
+
+def _keep_stricter_rating(session: Session, old_tag_id: int, new_tag_id: int) -> None:
+    old, new = (
+        session.scalars(select(Album).where(Album.tag_id == tag_id)).one() for tag_id in (old_tag_id, new_tag_id)
+    )
+    chosen_level = session.scalar(select(Tag.level).where(Tag.id == old.rating_id))
+    own_level = album_level(session, new_tag_id)
+    if chosen_level is not None and (own_level is None or chosen_level > own_level):
+        new.rating_id = old.rating_id
+        session.flush()

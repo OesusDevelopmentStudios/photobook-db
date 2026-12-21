@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
+from functools import cached_property
 
 from sqlalchemy import ColumnElement, and_, delete, not_, select, update
 
 from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Tag, User, UserRestriction
+from photobook_db.services.albums import stricter_albums
 from photobook_db.services.auth import Role, UserInfo, UserLimits
 from photobook_db.services.search import (
     MAX_TERMS,
@@ -18,15 +20,19 @@ from photobook_db.services.search import (
     term_text,
     tag_matches,
 )
-from photobook_db.services.tags import RATING_NAMESPACE, TagName
+from photobook_db.services.tags import ALBUM_NAMESPACE, RATING_NAMESPACE, TagName
 from photobook_db.utils.problems import Problem, validation_error
 
 
 class Restrictions:
-    """Parsed once per request. The only place that decides whether a user may see a media item or use a tag."""
+    """Parsed once per request. The only place that decides whether a user may see a media item or an album, or use a
+    tag. Media with a blocked tag are hidden. A hidden album is not there, but its media are, if nothing blocks them."""
 
-    def __init__(self, blocked: list[TagMatch]) -> None:
+    def __init__(
+        self, blocked: list[TagMatch], find_hidden_albums: Callable[[], frozenset[str]] = frozenset
+    ) -> None:
         self._blocked = blocked
+        self._find_hidden_albums = find_hidden_albums
 
     @property
     def active(self) -> bool:
@@ -37,23 +43,47 @@ class Restrictions:
         are hidden from everyone, admins too."""
         return and_(NOT_DELETED, *(not_(matching_condition(match)) for match in self._blocked))
 
+    @cached_property
+    def hidden_albums(self) -> frozenset[str]:
+        """Their tags' names. Looked up when first needed: most requests, e.g. for a thumbnail, do not."""
+        return self._find_hidden_albums()
+
     def is_visible(self, tags: Collection[TagName]) -> bool:
-        return not any(self.is_tag_hidden(tag) for tag in tags)
+        return not any(self._is_blocked(tag) for tag in tags)
+
+    def visible_tags(self, tags: Iterable[TagName]) -> list[TagName]:
+        """Of a media item the user sees: without its hidden albums"""
+        return [tag for tag in tags if not self.is_tag_hidden(tag)]
+
+    def check_tags_given(self, tags: Iterable[TagName]) -> None:
+        """By the user, to media: not those of hidden albums. Raises as check_tags_allowed()."""
+        self._refuse(tag for tag in tags if self._is_hidden_album(tag))
 
     def check_tags_allowed(self, tags_after: Collection[TagName]) -> None:
         """A media item with these tags must stay visible to the user. Raises 422 invalid_tag, as for a malformed tag:
         the user is not told that a tag is restricted."""
-        blocked = sorted(str(tag) for tag in tags_after if self.is_tag_hidden(tag))
-        if blocked:
-            raise Problem(422, "invalid_tag", "Invalid tag", "This tag cannot be given.", tag=blocked[0])
+        self._refuse(tag for tag in tags_after if self._is_blocked(tag))
 
     def is_tag_hidden(self, tag: TagName) -> bool:
+        return self._is_blocked(tag) or self._is_hidden_album(tag)
+
+    def _is_blocked(self, tag: TagName) -> bool:
         return any(tag_matches(match, tag) for match in self._blocked)
+
+    def _is_hidden_album(self, tag: TagName) -> bool:
+        return tag.namespace == ALBUM_NAMESPACE and tag.name in self.hidden_albums
+
+    @staticmethod
+    def _refuse(tags: Iterable[TagName]) -> None:
+        refused = sorted(str(tag) for tag in tags)
+        if refused:
+            raise Problem(422, "invalid_tag", "Invalid tag", "This tag cannot be given.", tag=refused[0])
 
 
 class AccessService:
     """What each user may see: up to a highest rating, and nothing with one of their restricted tags, each a tag or a
-    pattern with '*' at the end for every tag it starts. Other media do not exist for the user."""
+    pattern with '*' at the end for every tag it starts. Other media do not exist for the user, nor do albums above the
+    highest rating."""
 
     def __init__(self, database: Database, namespace_names: Callable[[], Collection[str]]) -> None:
         self._database = database
@@ -180,14 +210,21 @@ class AccessService:
 
         namespace_names = self._namespace_names()
         blocked = [_parsed(tag, namespace_names) for tag in self.limits(user.id).restricted_tags]
-        return Restrictions([*blocked, *self._stricter_ratings(user.id)])
-
-    def _stricter_ratings(self, user_id: int) -> list[TagMatch]:
-        """Than the user's highest one; none without a limit"""
-        limit = select(Tag.level).join(User, User.max_rating_id == Tag.id).where(User.id == user_id).scalar_subquery()
         with self._database.session() as session:
-            names = session.scalars(select(Tag.name).where(Tag.level > limit))
-            return [TagMatch(RATING_NAMESPACE, name) for name in names]
+            limit = session.scalar(
+                select(Tag.level).join(User, User.max_rating_id == Tag.id).where(User.id == user.id)
+            )
+            if limit is None:
+                return Restrictions(blocked)
+
+            stricter = session.scalars(select(Tag.name).where(Tag.level > limit))
+            blocked += [TagMatch(RATING_NAMESPACE, name) for name in stricter]
+
+        return Restrictions(blocked, lambda: self._stricter_albums(limit))
+
+    def _stricter_albums(self, level: int) -> frozenset[str]:
+        with self._database.session() as session:
+            return stricter_albums(session, level)
 
 
 def _checked_tag(text: str, field: str, namespace_names: Collection[str]) -> str:

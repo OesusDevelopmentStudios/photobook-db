@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
 from photobook_db.db.models import (
-    MEDIA_KINDS, NOT_DELETED, AutoTagBlock, Deletion, Media, Namespace, Tag, TagImplication, User, media_tag
+    MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Deletion, Media, Namespace, Tag, TagImplication, User, media_tag
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.albums import follow_renamed_tag, merge_into
@@ -237,6 +237,8 @@ class MediaService:
         additions = self._tags.resolve_tags(add_tags)
         removals = set(self._tags.parse_tags(remove_tags))
         self._tags.check_user_editable(removals)
+        restrictions.check_tags_given(additions)
+        removals = set(restrictions.visible_tags(removals))  # a hidden album keeps its media, and nothing tells
         unique_ids = list(dict.fromkeys(media_ids))
         with self._database.session() as session:
             media_rows = session.scalars(
@@ -326,9 +328,11 @@ class MediaService:
             if new_tag_ids and old_tag.namespace == ALBUM_NAMESPACE:
                 (merge_into if is_merge else follow_renamed_tag)(session, old_tag_id, new_tag_ids[0])
 
-            if new_tag_ids:  # a renamed rating stays a user's highest
+            if new_tag_ids:  # a renamed rating stays a user's highest, and the albums'
                 limited = update(User).where(User.max_rating_id == old_tag_id)
                 session.execute(limited.values(max_rating_id=new_tag_ids[0]))
+                rated = update(Album).where(Album.rating_id == old_tag_id)
+                session.execute(rated.values(rating_id=new_tag_ids[0]))
 
             session.execute(delete(Tag).where(Tag.id == old_tag_id))
             session.commit()
@@ -476,6 +480,9 @@ class MediaService:
         if before_media_id in media_ids:
             raise validation_error("body.before_media_id", "Not one of the photos and videos that move")
 
+        if normalized_tag_name(album) in restrictions.hidden_albums:
+            raise Problem(404, "not_found", "Not found", "A photo or video is not in this album.")
+
         links = media_tag.c
         with self._database.session() as session:
             album_tag = session.scalar(
@@ -512,7 +519,10 @@ class MediaService:
             session.commit()
 
     def album_is_visible(self, album: str, restrictions: Restrictions) -> bool:
-        """Whether the user sees at least one of the album's media"""
+        """Whether it is not hidden from the user, and has something for them to see"""
+        if normalized_tag_name(album) in restrictions.hidden_albums:
+            return False
+
         visible = (
             select(Media.id)
             .join(media_tag, media_tag.c.media_id == Media.id)

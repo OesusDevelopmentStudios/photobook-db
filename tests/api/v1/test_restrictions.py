@@ -176,6 +176,7 @@ def check_autocomplete_hides(client: TestClient, setup: Setup) -> None:
 def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
     for media_id in (setup.private_id, setup.safe_id):  # the private one first: for an admin, the cover
         change_tags(client, setup.admin, media_id, ["album:trip"])
+    client.app.state.albums.change("trip", rating="public")  # else it is as strict as its private item
 
     response = client.get("/api/v1/albums", headers=setup.restricted_user)
 
@@ -194,6 +195,7 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
     """A restricted item can neither move nor be moved before; the others still can."""
     for media_id in (setup.safe_id, setup.private_id):
         change_tags(client, setup.admin, media_id, ["album:trip"])
+    client.app.state.albums.change("trip", rating="public")
 
     move = "/api/v1/albums/trip/order"
     for body in ({"media_ids": [setup.private_id], "before_media_id": None},
@@ -209,6 +211,7 @@ def check_album_rename_needs_a_visible_item(client: TestClient, setup: Setup) ->
     private one goes with it."""
     change_tags(client, setup.admin, setup.private_id, ["album:secret", "album:trip"])
     change_tags(client, setup.admin, setup.safe_id, ["album:trip"])
+    client.app.state.albums.change("trip", rating="public")
 
     rename = {"name": "journey"}
     assert client.post("/api/v1/albums/secret/rename", json=rename, headers=setup.restricted_user).status_code == 404

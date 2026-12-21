@@ -63,7 +63,7 @@ def list_albums(restrictions: CurrentRestrictions, search: SearchServiceDependen
                 ),
                 last_changed_at=as_utc(album.last_changed_at),
             )
-            for album in search.albums(restrictions.visible_media_filter())
+            for album in search.albums(restrictions.visible_media_filter(), restrictions.hidden_albums)
         ]
     )
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from photobook_db.db import Database
-from photobook_db.services.albums import ALBUM_NAME_MAX_LENGTH, AlbumsService
+from photobook_db.services.albums import ALBUM_NAME_MAX_LENGTH, AUTOMATIC_RATING, AlbumsService
 from photobook_db.services.tags import TagName
 
 from ...helpers import raised_problem
@@ -151,3 +151,78 @@ def test_a_deleted_tag_deletes_the_album(library: Library, albums: AlbumsService
 
     assert albums.details("florida_2015").name == "florida 2015"  # a new one
     assert tags_of(albums, "florida_2015") == []
+
+
+def rating_of(albums: AlbumsService, tag: str) -> tuple[str | None, bool]:
+    album = albums.details(tag)
+    return album.rating, album.rating_is_chosen
+
+
+def test_an_album_is_as_strict_as_its_strictest_item(library: Library, albums: AlbumsService) -> None:
+    assert rating_of(albums, "florida_2015") == ("public", False)
+
+    strict = library.add_media("green", ("album:florida_2015", "rating:private")).id
+    assert rating_of(albums, "florida_2015") == ("private", False)
+
+    library.change(strict, add=("rating:public",))
+    assert rating_of(albums, "florida_2015") == ("public", False)
+
+
+def test_a_chosen_rating_stays_until_taken_off(library: Library, albums: AlbumsService) -> None:
+    albums.change("florida_2015", rating="private")
+    assert rating_of(albums, "florida_2015") == ("private", True)
+
+    albums.change("florida_2015", name="Florida")  # keeps it
+    library.rename("rating:private", "rating:family")
+    assert rating_of(albums, "florida_2015") == ("family", True)
+
+    albums.change("florida_2015", rating=AUTOMATIC_RATING)
+    assert rating_of(albums, "florida_2015") == ("public", False)
+
+
+def test_a_chosen_rating_that_is_deleted_becomes_the_next_stricter(library: Library, albums: AlbumsService) -> None:
+    albums.change("florida_2015", rating="public")
+
+    library.tag_admin.delete_tag(TagName("rating", "public"), None)
+
+    assert rating_of(albums, "florida_2015") == ("private", True)
+
+
+def test_an_album_without_media_has_no_rating(library: Library, albums: AlbumsService) -> None:
+    library.tag_admin.create_tag("album:empty")
+
+    assert rating_of(albums, "empty") == (None, False)
+    problem = raised_problem(lambda: albums.change("empty", rating="secret"))
+    assert problem.extra["errors"] == [{"field": "body.rating", "message": "One of: public, private"}]
+
+
+@pytest.mark.parametrize(
+    ("merged", "kept", "rating"),
+    [
+        ("private", None, ("private", True)),  # its items were hidden with it: they stay so
+        ("public", "private", ("private", True)),
+        ("public", None, ("public", False)),
+        (None, "private", ("private", True)),
+        ("private", "public", ("private", True)),
+    ],
+)
+def test_a_merged_album_is_as_strict_as_the_stricter_one(
+    library: Library, albums: AlbumsService, merged: str | None, kept: str | None, rating: tuple[str, bool]
+) -> None:
+    library.add_media("green", ("album:trip",))
+    albums.change("florida_2015", rating=merged)
+    albums.change("trip", rating=kept)
+
+    library.rename("album:florida_2015", "album:trip")
+
+    assert rating_of(albums, "trip") == rating
+
+
+def test_an_empty_album_merged_into_an_empty_one_passes_its_rating_on(library: Library, albums: AlbumsService) -> None:
+    library.tag_admin.create_tag("album:trip")
+    library.tag_admin.create_tag("album:journey")
+    albums.change("trip", rating="private")
+
+    library.rename("album:trip", "album:journey")
+
+    assert rating_of(albums, "journey") == ("private", True)

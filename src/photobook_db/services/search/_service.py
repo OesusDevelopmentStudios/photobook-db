@@ -66,21 +66,25 @@ class AlbumSummary:
 
 
 class SearchService:
-    """Keyset pagination: pages continue after the last sort value and id, so they stay right as media are added."""
+    """Keyset pagination: pages continue after the last sort value and id, so they stay right as media are added.
+    `hidden_albums` are the tags' names of albums that do not exist for the user (Restrictions.hidden_albums)."""
 
     def __init__(self, database: Database, namespace_names: Callable[[], Collection[str]]) -> None:
         self._database = database
         self._namespace_names = namespace_names
 
-    def search(self, request: SearchRequest, visible_media: ColumnElement[bool]) -> SearchPage:
+    def search(
+        self, request: SearchRequest, visible_media: ColumnElement[bool], hidden_albums: Collection[str] = ()
+    ) -> SearchPage:
         """Raises 400 invalid_query, 422 validation_error for a missing seed, a damaged cursor or sort=album without an
         album, or 422 invalid_tag for an album name the tag rules refuse."""
         tree = parse_query(request.query, self._namespace_names())
-        links = None if request.album is None else _album_links(request.album)
+        links = None if request.album is None else _album_links(request.album, hidden_albums)
         sort_key = _sort_key(request.sort, request.seed, links)
         descending = request.sort not in (Sort.RANDOM, Sort.ALBUM) and request.order == Order.DESC
         statement = _in_album(select(Media.id, sort_key), links)
-        statement = statement.where(matching_condition(tree), visible_media, _of_kind(request.media_kind))
+        condition = matching_condition(tree, hidden_albums)
+        statement = statement.where(condition, visible_media, _of_kind(request.media_kind))
         if request.cursor is not None:
             last_value, last_id = _page_end(request.cursor, request.sort)
             statement = statement.where(_after(sort_key, last_value, last_id, descending))
@@ -102,23 +106,26 @@ class SearchService:
         visible_media: ColumnElement[bool],
         album: str | None = None,
         media_kind: MediaKind | None = None,
+        hidden_albums: Collection[str] = (),
     ) -> int:
         """Raises 400 invalid_query or 422 invalid_tag."""
         tree = parse_query(query, self._namespace_names())
-        links = None if album is None else _album_links(album)
+        links = None if album is None else _album_links(album, hidden_albums)
         statement = _in_album(select(func.count(Media.id)), links)
-        statement = statement.where(matching_condition(tree), visible_media, _of_kind(media_kind))
+        statement = statement.where(matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind))
         with self._database.session() as session:
             return session.scalar(statement) or 0
 
-    def albums(self, visible_media: ColumnElement[bool]) -> list[AlbumSummary]:
+    def albums(
+        self, visible_media: ColumnElement[bool], hidden_albums: Collection[str] = ()
+    ) -> list[AlbumSummary]:
         """Most recently changed first."""
         links = (
             select(Tag.name, Media.id, Media.revision, media_tag.c.added_at)
             .join(media_tag, media_tag.c.media_id == Media.id)
             .join(Tag, Tag.id == media_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
-            .where(Namespace.name == ALBUM_NAMESPACE, visible_media)
+            .where(Namespace.name == ALBUM_NAMESPACE, Tag.name.not_in(hidden_albums), visible_media)
             .order_by(Tag.name, media_tag.c.position, Media.id)
         )
         with self._database.session() as session:
@@ -138,12 +145,16 @@ def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
     return true() if media_kind is None else Media.media_kind == media_kind.value
 
 
-def _album_links(album: str) -> Subquery:
+def _album_links(album: str, hidden_albums: Collection[str]) -> Subquery:
     return (
         select(media_tag.c.media_id, media_tag.c.position)
         .join(Tag, Tag.id == media_tag.c.tag_id)
         .join(Namespace, Namespace.id == Tag.namespace_id)
-        .where(Namespace.name == ALBUM_NAMESPACE, Tag.name == normalized_tag_name(album))
+        .where(
+            Namespace.name == ALBUM_NAMESPACE,
+            Tag.name == normalized_tag_name(album),
+            Tag.name.not_in(hidden_albums),
+        )
         .subquery()
     )
 

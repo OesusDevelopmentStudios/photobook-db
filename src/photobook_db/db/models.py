@@ -114,6 +114,7 @@ class Album(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), unique=True)
     name: Mapped[str] = mapped_column(String(ALBUM_NAME_MAX_LENGTH))  # as people call it; need not be unique
+    rating_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))  # None: that of its strictest media
     created_at: Mapped[datetime]
 
 

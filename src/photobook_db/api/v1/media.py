@@ -203,10 +203,11 @@ def search_media(
         media_kind=media_kind,
     )
     visible_media = restrictions.visible_media_filter()
-    page = search.search(request, visible_media)
-    total = search.count(q, visible_media, album, media_kind) if cursor is None else None
+    hidden_albums = restrictions.hidden_albums
+    page = search.search(request, visible_media, hidden_albums)
+    total = search.count(q, visible_media, album, media_kind, hidden_albums) if cursor is None else None
     return MediaList(
-        items=[_media_object(record) for record in media_service.get_media_list(page.media_ids)],
+        items=[_media_object(record, restrictions) for record in media_service.get_media_list(page.media_ids)],
         next_cursor=page.next_cursor,
         total=total,
     )
@@ -250,7 +251,7 @@ async def upload_media(
             raise
 
     response.headers["Location"] = f"/api/v1/media/{record.id}"
-    return _media_object(record)
+    return _media_object(record, restrictions)
 
 
 @router.post(
@@ -264,7 +265,7 @@ def change_tags_of_many(
 ) -> ChangedMedia:
     media_service.change_tags_of_many(changes.media_ids, changes.add_tags, changes.remove_tags, restrictions)
     records = media_service.get_media_list(list(dict.fromkeys(changes.media_ids)))
-    return ChangedMedia(items=[_media_object(record) for record in records])
+    return ChangedMedia(items=[_media_object(record, restrictions) for record in records])
 
 
 @router.post(
@@ -297,12 +298,12 @@ def rotate_media(
     media_id: Int64, rotation: Rotation, restrictions: CurrentRestrictions, rotations: RotationServiceDependency
 ) -> MediaObject:
     record = rotations.rotate(media_id, rotation.degrees, restrictions)
-    return _media_object(record)
+    return _media_object(record, restrictions)
 
 
 @router.get("/{media_id}", summary="One photo or video", responses=problem_responses(401, 404, 422))
 def get_media(media_id: Int64, restrictions: CurrentRestrictions, media_service: MediaServiceDependency) -> MediaObject:
-    return _media_object(media_service.get_visible_media(media_id, restrictions))
+    return _media_object(media_service.get_visible_media(media_id, restrictions), restrictions)
 
 
 @router.get(
@@ -319,7 +320,7 @@ def get_tag_counts(
     tags: TagsServiceDependency,
 ) -> TagCountList:
     media = media_service.get_visible_media(media_id, restrictions)
-    counts = tags.media_counts(list(media.tags))
+    counts = tags.media_counts(restrictions.visible_tags(media.tags))
     return TagCountList(items=[TagWithCount(tag=str(count.tag), media_count=count.media_count) for count in counts])
 
 
@@ -484,7 +485,7 @@ def _client_has(request: Request, etag: str) -> bool:
     return etag in (tag.strip() for tag in if_none_match.split(",")) or if_none_match.strip() == "*"
 
 
-def _media_object(record: MediaRecord) -> MediaObject:
+def _media_object(record: MediaRecord, restrictions: Restrictions) -> MediaObject:
     base = media_path(record.id)
     rev = revision_query(record.revision)
     return MediaObject(
@@ -501,7 +502,7 @@ def _media_object(record: MediaRecord) -> MediaObject:
         imported_at=as_utc(record.imported_at),
         updated_at=as_utc(record.updated_at),
         revision=record.revision,
-        tags=[str(tag) for tag in record.tags],
+        tags=[str(tag) for tag in restrictions.visible_tags(record.tags)],
         auto_tags=[str(tag) for tag in record.auto_tags],
         links=MediaLinks(
             self=base,

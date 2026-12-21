@@ -5,13 +5,22 @@
 its name and tags of its own. Those come from a vocabulary apart from the photos' and videos'."""
 
 from photobook_db.services.albums._changes import follow_renamed_tag, merge_into
-from photobook_db.services.albums._service import ALBUM_NAME_MAX_LENGTH, AlbumDetails, AlbumNamespaceInfo, AlbumsService
+from photobook_db.services.albums._ratings import stricter_albums
+from photobook_db.services.albums._service import (
+    ALBUM_NAME_MAX_LENGTH,
+    AUTOMATIC_RATING,
+    AlbumDetails,
+    AlbumNamespaceInfo,
+    AlbumsService,
+)
 
 __all__ = [
     "ALBUM_NAME_MAX_LENGTH",
+    "AUTOMATIC_RATING",
     "AlbumDetails",
     "AlbumNamespaceInfo",
     "AlbumsService",
     "follow_renamed_tag",
     "merge_into",
+    "stricter_albums",
 ]

@@ -947,6 +947,27 @@ def test_the_update_gives_every_album_tag_an_album(database_path: Path) -> None:
     assert schema(database_path) == before
 
 
+def test_the_update_leaves_the_albums_rating_to_their_photos(database_path: Path) -> None:
+    add_ratings(database_path)
+    migrate(database_path, "0009_albums")
+    album = "(SELECT id FROM namespace WHERE name = 'album')"
+    execute(
+        database_path,
+        f"INSERT INTO tag (id, namespace_id, name) VALUES (60, {album}, 'trip')",
+        "INSERT INTO album (tag_id, name, created_at) VALUES (60, 'Trip', '2026-01-01 10:00:00')",
+    )
+    before = schema(database_path)
+
+    migrate(database_path, "0010_album_ratings")
+
+    assert rows(database_path, "SELECT name, rating_id FROM album") == [("Trip", None)]
+
+    migrate(database_path, "0009_albums", downgrade=True)
+
+    assert schema(database_path) == before
+    assert rows(database_path, "SELECT name FROM album") == [("Trip",)]
+
+
 @pytest.mark.parametrize(
     "statement",
     [

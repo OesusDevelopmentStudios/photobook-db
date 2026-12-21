@@ -164,6 +164,7 @@ class ImporterService:
             facts = self._inspect(incoming)
             self._check_size(incoming, facts)
             tags = self._tags.resolve_tags(list(metadata.tags))
+            restrictions.check_tags_given(tags)
             tags += meta_tags(facts)
             taken_at = self._taken_at(metadata, facts)
             # The final tags: they choose the folder, and an implied tag may be one the user is restricted from
@@ -218,6 +219,7 @@ class ImporterService:
     def _bring_back(self, media_id: int, metadata: UploadMetadata, restrictions: Restrictions) -> MediaRecord:
         """As the admin's Bring Back, plus the upload's tags, in one change: a refused tag changes nothing."""
         additions = self._tags.resolve_tags(list(metadata.tags))
+        restrictions.check_tags_given(additions)
         self._media.undo_media_deletion(media_id, additions, restrictions.check_tags_allowed)
         return self._media.get_media(media_id)
 

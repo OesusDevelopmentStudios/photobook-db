@@ -1,32 +1,34 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+from collections.abc import Collection
 from datetime import datetime, time, timedelta
 
 from sqlalchemy import ColumnElement, and_, not_, or_, select, true
 
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
 from photobook_db.services.search._parser import All, DateMatch, Node, Not, TagMatch
-from photobook_db.services.tags import name_starts_with, owned_by, tag_id_query
+from photobook_db.services.tags import ALBUM_NAMESPACE, name_starts_with, owned_by, tag_id_query
 
 
-def matching_condition(node: Node) -> ColumnElement[bool]:
+def matching_condition(node: Node, hidden_albums: Collection[str] = ()) -> ColumnElement[bool]:
+    """hidden_albums: tags no media have, for a user the albums do not exist for."""
     if isinstance(node, TagMatch):
-        return _has_tag(node)
+        return _has_tag(node, hidden_albums)
 
     if isinstance(node, DateMatch):
         return _taken_within(node)
 
     if isinstance(node, Not):
-        return not_(matching_condition(node.operand))
+        return not_(matching_condition(node.operand, hidden_albums))
 
     if isinstance(node, All):
-        return and_(true(), *(matching_condition(operand) for operand in node.operands))
+        return and_(true(), *(matching_condition(operand, hidden_albums) for operand in node.operands))
 
-    return or_(*(matching_condition(operand) for operand in node.operands))
+    return or_(*(matching_condition(operand, hidden_albums) for operand in node.operands))
 
 
-def _has_tag(match: TagMatch) -> ColumnElement[bool]:
+def _has_tag(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[bool]:
     """Finds the matching tags first, then their media: both steps use an index."""
     matching_tags = tag_id_query(Namespace.name == match.namespace)
     if match.any_name_starting:
@@ -34,6 +36,9 @@ def _has_tag(match: TagMatch) -> ColumnElement[bool]:
             matching_tags = matching_tags.where(name_starts_with(match.name))
     else:
         matching_tags = matching_tags.where(Tag.name == match.name)
+
+    if match.namespace == ALBUM_NAMESPACE and hidden_albums:
+        matching_tags = matching_tags.where(Tag.name.not_in(hidden_albums))
 
     if match.owner is not None:
         matching_tags = matching_tags.where(owned_by(match.owner))

@@ -11,8 +11,12 @@ from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
 from photobook_db.db.models import ALBUM_NAME_MAX_LENGTH, Album, AlbumNamespace, AlbumTag, Tag, album_tag_link
+from photobook_db.services.albums._ratings import album_level
 from photobook_db.services.tags import TagName, normalized_tag_name, split_tag
 from photobook_db.utils.problems import Problem, validation_error
+
+
+AUTOMATIC_RATING = ""  # for AlbumsService.change(): that of the album's strictest media
 
 
 @dataclass(frozen=True)
@@ -28,6 +32,8 @@ class AlbumNamespaceInfo:
 class AlbumDetails:
     tag: str  # the name of its album: tag, unique
     name: str  # as people call it; albums may share one
+    rating: str | None  # who sees it; None for an album without media or a chosen rating, which everyone sees
+    rating_is_chosen: bool  # False: it is that of the album's strictest media, and changes with them
     tags: tuple[TagName, ...]  # its own; sorted by namespace, then name
     created_at: datetime
 
@@ -64,10 +70,16 @@ class AlbumsService:
             return _details(session, _album(session, tag))
 
     def change(
-        self, tag: str, name: str | None = None, add_tags: Collection[str] = (), remove_tags: Collection[str] = ()
+        self,
+        tag: str,
+        name: str | None = None,
+        rating: str | None = None,
+        add_tags: Collection[str] = (),
+        remove_tags: Collection[str] = (),
     ) -> AlbumDetails:
-        """All or nothing. name: None keeps it. In a one-tag namespace an added tag replaces the album's. Raises 404
-        not_found, 422 validation_error for the name, or invalid_tag or tag_read_only for a tag."""
+        """All or nothing. None keeps the name or the rating; AUTOMATIC_RATING takes a chosen rating off. In a one-tag
+        namespace an added tag replaces the album's. Raises 404 not_found, 422 validation_error for the name or the
+        rating, or invalid_tag or tag_read_only for a tag."""
         new_name = None if name is None else checked_album_name(name)
         namespaces = {namespace.name: namespace for namespace in self.namespaces()}
         added = [_checked_tag(text, namespaces) for text in add_tags]
@@ -79,6 +91,9 @@ class AlbumsService:
             album = _album(session, tag)
             if new_name is not None:
                 album.name = new_name
+
+            if rating is not None:
+                album.rating_id = None if rating == AUTOMATIC_RATING else _rating_id(session, rating)
 
             tags = [one for one in _tags_of(session, album.id) if one not in removed]
             for one in added:
@@ -142,6 +157,14 @@ def _album(session: Session, tag: str) -> Album:
     return album
 
 
+def _rating_id(session: Session, name: str) -> int:
+    ratings = dict(session.execute(select(Tag.name, Tag.id).where(Tag.level.is_not(None)).order_by(Tag.level)).all())
+    if name not in ratings:
+        raise validation_error("body.rating", f"One of: {', '.join(ratings)}")
+
+    return ratings[name]
+
+
 def _tags_of(session: Session, album_id: int) -> list[TagName]:
     query = (
         select(AlbumNamespace.name, AlbumTag.name)
@@ -170,4 +193,7 @@ def _stored_tag_id(session: Session, tag: TagName) -> int:
 
 def _details(session: Session, album: Album) -> AlbumDetails:
     tag = session.scalars(select(Tag.name).where(Tag.id == album.tag_id)).one()
-    return AlbumDetails(tag, album.name, tuple(_tags_of(session, album.id)), album.created_at)
+    level = album_level(session, album.tag_id)
+    rating = None if level is None else session.scalar(select(Tag.name).where(Tag.level == level))
+    tags = tuple(_tags_of(session, album.id))
+    return AlbumDetails(tag, album.name, rating, album.rating_id is not None, tags, album.created_at)
