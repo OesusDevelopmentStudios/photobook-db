@@ -226,3 +226,10 @@ def test_an_empty_album_merged_into_an_empty_one_passes_its_rating_on(library: L
     library.rename("album:trip", "album:journey")
 
     assert rating_of(albums, "journey") == ("private", True)
+
+
+def test_a_new_album_leaves_one_of_that_tag_alone(albums: AlbumsService) -> None:
+    problem = raised_problem(lambda: albums.create("Florida 2015", "Another"))
+
+    assert (problem.status, problem.code) == (409, "album_exists")
+    assert albums.details("florida_2015").name == "florida 2015"

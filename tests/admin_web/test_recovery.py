@@ -142,7 +142,7 @@ def test_undo_asks_first_then_brings_them_back(admin_browser: TestClient, app_us
         admin_browser.get(f"/api/v1/media/{media_id}", headers=app_user).status_code == 200 for media_id in media_ids
     )
     albums = admin_browser.get("/api/v1/albums", headers=app_user).json()["items"]
-    assert [(album["name"], album["media_count"]) for album in albums] == [("trip", 3)]
+    assert [(album["tag"], album["media_count"]) for album in albums] == [("trip", 3)]
 
 
 def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict[str, str]) -> None:

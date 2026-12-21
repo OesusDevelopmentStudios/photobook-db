@@ -62,7 +62,7 @@ def delete(setup: Setup, media_id: int) -> None:
 
 def test_it_is_not_listed(setup: Setup) -> None:
     def names(user: dict[str, str]) -> set[str]:
-        return {album["name"] for album in setup.get("/albums", user).json()["items"]}
+        return {album["tag"] for album in setup.get("/albums", user).json()["items"]}
 
     assert names(setup.admin) == {"holiday", "surprise"}
     assert names(setup.kid) == {"holiday"}
@@ -115,22 +115,22 @@ def test_nothing_can_be_put_in_it(setup: Setup) -> None:
 
 
 def test_it_can_be_neither_changed_nor_guessed(setup: Setup) -> None:
-    def post(path: str, body: dict[str, object]) -> tuple[int, str]:
-        response = setup.client.post(f"/api/v1/albums/{path}", json=body, headers=setup.kid)
+    def answer(method: str, path: str, body: dict[str, object] | None = None) -> tuple[int, str]:
+        response = setup.client.request(method, f"/api/v1/albums{path}", json=body, headers=setup.kid)
         return response.status_code, response.json()["code"]
 
     move = {"media_ids": [setup.beach], "before_media_id": None}
-    assert post("surprise/order", move) == post("nowhere/order", move) == (404, "not_found")
-    rename = {"name": "party"}
-    assert post("surprise/rename", rename) == post("nowhere/rename", rename) == (404, "not_found")
-    assert post("holiday/rename", {"name": "surprise"}) == (422, "invalid_tag")  # not that it exists
+    for method, path, body in (("GET", "", None), ("PATCH", "", {"name": "Party"}), ("POST", "/order", move)):
+        assert answer(method, f"/surprise{path}", body) == answer(method, f"/nowhere{path}", body) == (404, "not_found")
+    for method, path in (("PATCH", "/holiday"), ("POST", "")):  # not that it exists
+        assert answer(method, path, {"tag": "surprise"}) == (422, "invalid_tag")
 
 
 def test_it_shows_once_it_is_open_enough(setup: Setup) -> None:
     setup.client.app.state.albums.change("surprise", rating="public")
 
     assert setup.found(q="album:surprise") == {setup.beach}  # its private photo stays hidden
-    [album] = [one for one in setup.get("/albums").json()["items"] if one["name"] == "surprise"]
+    [album] = [one for one in setup.get("/albums").json()["items"] if one["tag"] == "surprise"]
     assert (album["media_count"], album["cover"]["id"]) == (1, setup.beach)
 
 
@@ -140,6 +140,26 @@ def test_an_album_rated_strictly_is_hidden_though_its_photos_are_not(setup: Setu
     assert setup.get("/albums").json()["items"] == []
     assert setup.found() == {setup.beach, setup.lake}
     assert not any(tag.startswith("album:") for tag in setup.tags(setup.beach))
+
+
+def test_nobody_rates_an_album_out_of_their_sight(setup: Setup) -> None:
+    """Nor learns which stricter ratings there are."""
+    def answer(method: str, path: str, body: dict[str, object]) -> Response:
+        return setup.client.request(method, f"/api/v1/albums{path}", json=body, headers=setup.kid)
+
+    setup.client.app.state.albums.change("surprise", rating="public")
+    for response in (
+        answer("PATCH", "/holiday", {"rating": "private"}),
+        answer("PATCH", "/holiday", {"rating": "nonsense"}),
+        answer("PATCH", "/surprise", {"rating": None}),  # it would be as strict as its private photo
+        answer("POST", "", {"tag": "party", "rating": "private"}),
+    ):
+        assert response.status_code == 422
+        assert response.json()["errors"] == [{"field": "body.rating", "message": "One of: public"}]
+
+    assert {album["tag"] for album in setup.get("/albums").json()["items"]} == {"holiday", "surprise"}
+    assert answer("PATCH", "/holiday", {"rating": "public"}).json()["rating_is_chosen"] is True
+    assert answer("PATCH", "/holiday", {"rating": None}).json()["rating_is_chosen"] is False
 
 
 def test_who_emptied_an_album_can_fill_it_again(setup: Setup) -> None:

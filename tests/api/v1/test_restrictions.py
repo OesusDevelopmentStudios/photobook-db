@@ -94,17 +94,19 @@ def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setu
     assert len(found(client, setup.admin, {})) == 2  # only the two of the setup
 
 
-def test_an_album_cannot_get_a_restricted_name(client: TestClient, setup: Setup) -> None:
-    """Even when an album has that name already: album_exists would tell that it exists."""
+@pytest.mark.parametrize("exists", [True, False])
+def test_an_album_cannot_get_a_restricted_tag(client: TestClient, setup: Setup, exists: bool) -> None:
+    """The same if an album has that tag already: album_exists would tell."""
     restrict(client.app.state, setup.restricted_user_id, ["rating:private", "album:sweets"])
-    change_tags(client, setup.admin, setup.private_id, ["album:sweets"])
+    if exists:
+        change_tags(client, setup.admin, setup.private_id, ["album:sweets"])
     change_tags(client, setup.admin, setup.safe_id, ["album:trip"])
 
-    response = client.post("/api/v1/albums/trip/rename", json={"name": "Sweets"}, headers=setup.restricted_user)
+    changed = client.patch("/api/v1/albums/trip", json={"tag": "Sweets"}, headers=setup.restricted_user)
+    made = client.post("/api/v1/albums", json={"tag": "Sweets"}, headers=setup.restricted_user)
 
-    assert (response.status_code, response.json()["code"], response.json()["title"]) == (
-        422, "invalid_tag", "Invalid name"
-    )
+    for response in (changed, made):
+        assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
     assert "album:trip" in tags_of(client, setup, setup.safe_id)
 
 
@@ -180,7 +182,7 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
 
     response = client.get("/api/v1/albums", headers=setup.restricted_user)
 
-    albums = [(album["name"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
+    albums = [(album["tag"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
     assert albums == [("trip", 1, setup.safe_id)]
 
 
@@ -206,17 +208,53 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
     assert client.post(move, json=body, headers=setup.restricted_user).status_code == 204
 
 
-def check_album_rename_needs_a_visible_item(client: TestClient, setup: Setup) -> None:
-    """An album of private items only does not exist for the user; with one item to see, it may be renamed, and the
-    private one goes with it."""
-    change_tags(client, setup.admin, setup.private_id, ["album:secret", "album:trip"])
+def fill_albums(client: TestClient, setup: Setup) -> None:
+    """hidden has only the private item, and trip both: open though they are, the user sees nothing in hidden."""
+    change_tags(client, setup.admin, setup.private_id, ["album:hidden", "album:trip"])  # first: an admin's cover
     change_tags(client, setup.admin, setup.safe_id, ["album:trip"])
-    client.app.state.albums.change("trip", rating="public")
+    for tag in ("hidden", "trip"):
+        client.app.state.albums.change(tag, rating="public", add_tags=[f"about_{tag}"])
 
-    rename = {"name": "journey"}
-    assert client.post("/api/v1/albums/secret/rename", json=rename, headers=setup.restricted_user).status_code == 404
-    assert client.post("/api/v1/albums/trip/rename", json=rename, headers=setup.restricted_user).status_code == 200
+
+def check_album_leaves_it_out(client: TestClient, setup: Setup) -> None:
+    fill_albums(client, setup)
+
+    album = client.get("/api/v1/albums/trip", headers=setup.restricted_user).json()
+    assert (album["media_count"], album["cover"]["id"]) == (1, setup.safe_id)
+    assert client.get("/api/v1/albums/hidden", headers=setup.restricted_user).status_code == 404
+
+
+def check_new_album_does_not_tell(client: TestClient, setup: Setup) -> None:
+    """409 only for an album the user knows."""
+    fill_albums(client, setup)
+
+    def code(tag: str) -> tuple[int, str]:
+        response = client.post("/api/v1/albums", json={"tag": tag}, headers=setup.restricted_user)
+        return response.status_code, response.json()["code"]
+
+    assert code("hidden") == (422, "invalid_tag")
+    assert code("trip") == (409, "album_exists")
+
+
+def check_album_change_needs_a_visible_item(client: TestClient, setup: Setup) -> None:
+    """With one item to see, the album may get another tag, and the private one goes with it."""
+    fill_albums(client, setup)
+
+    change = {"tag": "journey"}
+    assert client.patch("/api/v1/albums/hidden", json=change, headers=setup.restricted_user).status_code == 404
+    assert client.patch("/api/v1/albums/trip", json=change, headers=setup.restricted_user).status_code == 200
     assert "album:journey" in tags_of(client, setup, setup.private_id)
+
+
+def check_album_tags_leave_its_albums_out(client: TestClient, setup: Setup) -> None:
+    fill_albums(client, setup)
+
+    response = client.get("/api/v1/album-tags", headers=setup.restricted_user)
+    assert response.json()["items"] == [{"tag": "general:about_trip", "album_count": 1}]
+
+
+def tells_of_no_item(client: TestClient, setup: Setup) -> None:
+    """The route gives neither media nor albums."""
 
 
 def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClient, Setup], None]:
@@ -250,8 +288,12 @@ ACCESS_RULES = {
     ("POST", "/api/v1/media/{media_id}/rotation"): expect_not_found("POST", "/api/v1/media/{media_id}/rotation"),
     ("GET", "/api/v1/tags"): check_autocomplete_hides,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
-    ("POST", "/api/v1/albums/{name}/order"): check_album_move_refuses,
-    ("POST", "/api/v1/albums/{name}/rename"): check_album_rename_needs_a_visible_item,
+    ("POST", "/api/v1/albums"): check_new_album_does_not_tell,
+    ("GET", "/api/v1/albums/{tag}"): check_album_leaves_it_out,
+    ("PATCH", "/api/v1/albums/{tag}"): check_album_change_needs_a_visible_item,
+    ("POST", "/api/v1/albums/{tag}/order"): check_album_move_refuses,
+    ("GET", "/api/v1/album-tags"): check_album_tags_leave_its_albums_out,
+    ("GET", "/api/v1/album-namespaces"): tells_of_no_item,
 }
 
 
@@ -267,7 +309,7 @@ def test_every_media_route_is_checked(client: TestClient) -> None:
     image_routes = {
         (method.upper(), path)
         for path, operations in client.app.openapi()["paths"].items()
-        if path.startswith(("/api/v1/media", "/api/v1/tags", "/api/v1/albums"))
+        if path.startswith(("/api/v1/media", "/api/v1/tags", "/api/v1/album"))
         for method in operations
     }
 

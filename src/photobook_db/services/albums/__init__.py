@@ -12,6 +12,7 @@ from photobook_db.services.albums._service import (
     AlbumDetails,
     AlbumNamespaceInfo,
     AlbumsService,
+    album_exists,
 )
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "AlbumDetails",
     "AlbumNamespaceInfo",
     "AlbumsService",
+    "album_exists",
     "follow_renamed_tag",
     "merge_into",
     "stricter_albums",

@@ -5,7 +5,6 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from itertools import groupby
 
 from sqlalchemy import ColumnElement, Select, Subquery, and_, func, or_, select, true
 
@@ -54,15 +53,6 @@ class SearchRequest:
 class SearchPage:
     media_ids: list[int]
     next_cursor: str | None  # None on the last page
-
-
-@dataclass(frozen=True)
-class AlbumSummary:
-    name: str
-    media_count: int
-    cover_id: int
-    cover_revision: int
-    last_changed_at: datetime
 
 
 class SearchService:
@@ -115,30 +105,6 @@ class SearchService:
         statement = statement.where(matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind))
         with self._database.session() as session:
             return session.scalar(statement) or 0
-
-    def albums(
-        self, visible_media: ColumnElement[bool], hidden_albums: Collection[str] = ()
-    ) -> list[AlbumSummary]:
-        """Most recently changed first."""
-        links = (
-            select(Tag.name, Media.id, Media.revision, media_tag.c.added_at)
-            .join(media_tag, media_tag.c.media_id == Media.id)
-            .join(Tag, Tag.id == media_tag.c.tag_id)
-            .join(Namespace, Namespace.id == Tag.namespace_id)
-            .where(Namespace.name == ALBUM_NAMESPACE, Tag.name.not_in(hidden_albums), visible_media)
-            .order_by(Tag.name, media_tag.c.position, Media.id)
-        )
-        with self._database.session() as session:
-            rows = session.execute(links).all()
-
-        albums = []
-        for name, album_rows in groupby(rows, key=lambda row: row[0]):
-            album_media = list(album_rows)
-            _name, cover_id, cover_revision, _added_at = album_media[0]
-            last_changed_at = max(added_at for _name, _id, _revision, added_at in album_media)
-            albums.append(AlbumSummary(name, len(album_media), cover_id, cover_revision, last_changed_at))
-
-        return sorted(albums, key=lambda album: album.last_changed_at, reverse=True)
 
 
 def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:

@@ -112,8 +112,17 @@ def check_suggestions_do_not_count_it(client: TestClient, setup: Setup) -> None:
 def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
     for headers in everyone(setup):
         response = client.get("/api/v1/albums", headers=headers)
-        albums = [(album["name"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
+        albums = [(album["tag"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
         assert albums == [("trip", 1, setup.kept_id)]
+
+
+def check_album_tags_leave_it_out(client: TestClient, setup: Setup) -> None:
+    client.app.state.albums.change("gone", add_tags=["summer"])
+    assert client.get("/api/v1/album-tags", headers=setup.admin).json()["items"] == []
+
+
+def tells_of_no_item(client: TestClient, setup: Setup) -> None:
+    """The route gives neither media nor albums."""
 
 
 def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
@@ -123,11 +132,22 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
         assert client.post(move, json=body, headers=setup.admin).status_code == 404
 
 
-def check_album_rename(client: TestClient, setup: Setup) -> None:
-    """An album of a deleted item only is gone; another one takes it along, so Undo finds it in the renamed album."""
-    rename = {"name": "journey"}
-    assert client.post("/api/v1/albums/gone/rename", json=rename, headers=setup.admin).status_code == 404
-    assert client.post("/api/v1/albums/trip/rename", json=rename, headers=setup.admin).status_code == 200
+def check_album_leaves_it_out(client: TestClient, setup: Setup) -> None:
+    """An album of a deleted item only is an empty one."""
+    for tag, media_count, cover in (("trip", 1, setup.kept_id), ("gone", 0, None)):
+        album = client.get(f"/api/v1/albums/{tag}", headers=setup.admin).json()
+        assert album["media_count"] == media_count
+        assert (album["cover"] or {"id": None})["id"] == cover
+
+
+def check_new_album(client: TestClient, setup: Setup) -> None:
+    """The album is still there for Undo, so another cannot have its tag."""
+    assert client.post("/api/v1/albums", json={"tag": "gone"}, headers=setup.admin).status_code == 409
+
+
+def check_album_change(client: TestClient, setup: Setup) -> None:
+    """The album takes it along, so Undo finds it there."""
+    assert client.patch("/api/v1/albums/trip", json={"tag": "journey"}, headers=setup.admin).status_code == 200
     assert "album:journey" in [str(tag) for tag in client.app.state.media.get_media(setup.deleted_id).tags]
 
 
@@ -150,8 +170,12 @@ DELETED_RULES = {
     ("POST", "/api/v1/media/{media_id}/rotation"): expect_not_found("POST", "/api/v1/media/{media_id}/rotation"),
     ("GET", "/api/v1/tags"): check_suggestions_do_not_count_it,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
-    ("POST", "/api/v1/albums/{name}/order"): check_album_move_refuses,
-    ("POST", "/api/v1/albums/{name}/rename"): check_album_rename,
+    ("POST", "/api/v1/albums"): check_new_album,
+    ("GET", "/api/v1/albums/{tag}"): check_album_leaves_it_out,
+    ("PATCH", "/api/v1/albums/{tag}"): check_album_change,
+    ("POST", "/api/v1/albums/{tag}/order"): check_album_move_refuses,
+    ("GET", "/api/v1/album-tags"): check_album_tags_leave_it_out,
+    ("GET", "/api/v1/album-namespaces"): tells_of_no_item,
 }
 
 
@@ -165,7 +189,7 @@ def test_every_media_route_is_checked(client: TestClient) -> None:
     media_routes = {
         (method.upper(), path)
         for path, operations in client.app.openapi()["paths"].items()
-        if path.startswith(("/api/v1/media", "/api/v1/tags", "/api/v1/albums"))
+        if path.startswith(("/api/v1/media", "/api/v1/tags", "/api/v1/album"))
         for method in operations
     }
 

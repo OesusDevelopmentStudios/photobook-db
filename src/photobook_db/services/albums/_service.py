@@ -6,13 +6,14 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import Select, delete, insert, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
 from photobook_db.db.models import ALBUM_NAME_MAX_LENGTH, Album, AlbumNamespace, AlbumTag, Tag, album_tag_link
-from photobook_db.services.albums._ratings import album_level
-from photobook_db.services.tags import TagName, normalized_tag_name, split_tag
+from photobook_db.services.albums._ratings import album_level, album_levels, media_level
+from photobook_db.services.tags import ALBUM_NAMESPACE, TagName, normalized_tag_name, split_tag, stored_tag_id
 from photobook_db.utils.problems import Problem, validation_error
 
 
@@ -69,6 +70,46 @@ class AlbumsService:
         with self._database.session() as session:
             return _details(session, _album(session, tag))
 
+    def all_details(self) -> dict[str, AlbumDetails]:
+        """By the name of the album: tag"""
+        with self._database.session() as session:
+            levels = album_levels(session)
+            ratings = _rating_names(session)
+            tags: dict[int, list[TagName]] = {}
+            for album_id, namespace, name in session.execute(_tag_links()):
+                tags.setdefault(album_id, []).append(TagName(namespace, name))
+
+            return {
+                tag: _album_details(tag, album, ratings.get(levels[tag]), tags.get(album.id, []))
+                for tag, album in session.execute(select(Tag.name, Album).join(Album, Album.tag_id == Tag.id))
+            }
+
+    def media_rating(self, tag: str) -> str | None:
+        """What the album's rating is without a chosen one. Raises 404 not_found."""
+        with self._database.session() as session:
+            return _rating_names(session).get(media_level(session, _album(session, tag).tag_id))
+
+    def create(self, tag: str, name: str | None = None, rating: str | None = None, tags: Collection[str] = ()) -> None:
+        """Without media: whoever gives one the tag puts it in. The name is made from the tag if None. Raises 409
+        album_exists, or as change()."""
+        change = self._checked(name, rating, tags, ())
+        with self._database.session() as session:
+            tag_name = TagName(ALBUM_NAMESPACE, normalized_tag_name(tag))
+            if session.scalar(_album_query(tag_name.name)) is not None:
+                raise album_exists(tag_name.name)
+
+            try:
+                stored_tag_id(session, tag_name)
+            except IntegrityError:  # made meanwhile
+                raise album_exists(tag_name.name) from None
+
+            self._apply(session, _album(session, tag), change)
+            session.commit()
+
+    def check_change(self, name: str | None, add_tags: Collection[str], remove_tags: Collection[str]) -> None:
+        """Raises what change() would for them."""
+        self._checked(name, None, add_tags, remove_tags)
+
     def change(
         self,
         tag: str,
@@ -80,35 +121,66 @@ class AlbumsService:
         """All or nothing. None keeps the name or the rating; AUTOMATIC_RATING takes a chosen rating off. In a one-tag
         namespace an added tag replaces the album's. Raises 404 not_found, 422 validation_error for the name or the
         rating, or invalid_tag or tag_read_only for a tag."""
-        new_name = None if name is None else checked_album_name(name)
-        namespaces = {namespace.name: namespace for namespace in self.namespaces()}
-        added = [_checked_tag(text, namespaces) for text in add_tags]
-        removed = {_parsed(text, namespaces) for text in remove_tags}
-        for one in removed:
-            _check_editable(one, namespaces)
-
+        change = self._checked(name, rating, add_tags, remove_tags)
         with self._database.session() as session:
             album = _album(session, tag)
-            if new_name is not None:
-                album.name = new_name
-
-            if rating is not None:
-                album.rating_id = None if rating == AUTOMATIC_RATING else _rating_id(session, rating)
-
-            tags = [one for one in _tags_of(session, album.id) if one not in removed]
-            for one in added:
-                if namespaces[one.namespace].single_value:
-                    tags = [other for other in tags if other.namespace != one.namespace]
-                if one not in tags:
-                    tags.append(one)
-
-            session.execute(delete(album_tag_link).where(album_tag_link.c.album_id == album.id))
-            if tags:
-                links = [{"album_id": album.id, "tag_id": _stored_tag_id(session, one)} for one in tags]
-                session.execute(insert(album_tag_link), links)
-
+            self._apply(session, album, change)
             session.commit()
             return _details(session, album)
+
+    def _checked(
+        self, name: str | None, rating: str | None, add_tags: Collection[str], remove_tags: Collection[str]
+    ) -> "_Change":
+        namespaces = {namespace.name: namespace for namespace in self.namespaces()}
+        removed = {_parsed(text, namespaces) for text in remove_tags}
+        for tag in removed:
+            _check_editable(tag, namespaces)
+
+        return _Change(
+            None if name is None else checked_album_name(name),
+            rating,
+            [_checked_tag(text, namespaces) for text in add_tags],
+            removed,
+            {namespace.name for namespace in namespaces.values() if namespace.single_value},
+        )
+
+    @staticmethod
+    def _apply(session: Session, album: Album, change: "_Change") -> None:
+        """Does not commit."""
+        if change.name is not None:
+            album.name = change.name
+
+        if change.rating is not None:
+            album.rating_id = None if change.rating == AUTOMATIC_RATING else _rating_id(session, change.rating)
+
+        tags = [tag for tag in _tags_of(session, album.id) if tag not in change.removed]
+        for tag in change.added:
+            if tag.namespace in change.one_tag_namespaces:
+                tags = [other for other in tags if other.namespace != tag.namespace]
+            if tag not in tags:
+                tags.append(tag)
+
+        session.execute(delete(album_tag_link).where(album_tag_link.c.album_id == album.id))
+        if tags:
+            links = [{"album_id": album.id, "tag_id": _stored_tag_id(session, tag)} for tag in tags]
+            session.execute(insert(album_tag_link), links)
+
+
+@dataclass(frozen=True)
+class _Change:
+    """Checked, except for the rating"""
+
+    name: str | None
+    rating: str | None
+    added: list[TagName]
+    removed: set[TagName]
+    one_tag_namespaces: set[str]
+
+
+def album_exists(tag_name: str) -> Problem:
+    return Problem(
+        409, "album_exists", "Album exists", f"An album has the tag {tag_name} already; choose another.", tag=tag_name
+    )
 
 
 def checked_album_name(name: str) -> str:
@@ -148,13 +220,20 @@ def _check_editable(tag: TagName, namespaces: dict[str, AlbumNamespaceInfo]) -> 
 
 
 def _album(session: Session, tag: str) -> Album:
-    album = session.scalars(
-        select(Album).join(Tag, Tag.id == Album.tag_id).where(Tag.name == normalized_tag_name(tag))
-    ).one_or_none()
+    album = session.scalar(_album_query(normalized_tag_name(tag)))
     if album is None:
         raise Problem(404, "not_found", "Album not found")
 
     return album
+
+
+def _album_query(tag_name: str) -> Select[tuple[Album]]:
+    return select(Album).join(Tag, Tag.id == Album.tag_id).where(Tag.name == tag_name)
+
+
+def _rating_names(session: Session) -> dict[int | None, str]:
+    """By level"""
+    return dict(session.execute(select(Tag.level, Tag.name).where(Tag.level.is_not(None))).all())
 
 
 def _rating_id(session: Session, name: str) -> int:
@@ -166,14 +245,18 @@ def _rating_id(session: Session, name: str) -> int:
 
 
 def _tags_of(session: Session, album_id: int) -> list[TagName]:
-    query = (
-        select(AlbumNamespace.name, AlbumTag.name)
-        .join(AlbumTag, AlbumTag.namespace_id == AlbumNamespace.id)
-        .join(album_tag_link, album_tag_link.c.tag_id == AlbumTag.id)
-        .where(album_tag_link.c.album_id == album_id)
+    query = _tag_links().where(album_tag_link.c.album_id == album_id)
+    return [TagName(namespace, name) for _album_id, namespace, name in session.execute(query)]
+
+
+def _tag_links() -> Select[tuple[int, str, str]]:
+    """Each album's id with the namespace and the name of one of its tags; sorted by these"""
+    return (
+        select(album_tag_link.c.album_id, AlbumNamespace.name, AlbumTag.name)
+        .join(AlbumTag, album_tag_link.c.tag_id == AlbumTag.id)
+        .join(AlbumNamespace, AlbumTag.namespace_id == AlbumNamespace.id)
         .order_by(AlbumNamespace.name, AlbumTag.name)
     )
-    return [TagName(namespace, name) for namespace, name in session.execute(query)]
 
 
 def _stored_tag_id(session: Session, tag: TagName) -> int:
@@ -193,7 +276,9 @@ def _stored_tag_id(session: Session, tag: TagName) -> int:
 
 def _details(session: Session, album: Album) -> AlbumDetails:
     tag = session.scalars(select(Tag.name).where(Tag.id == album.tag_id)).one()
-    level = album_level(session, album.tag_id)
-    rating = None if level is None else session.scalar(select(Tag.name).where(Tag.level == level))
-    tags = tuple(_tags_of(session, album.id))
-    return AlbumDetails(tag, album.name, rating, album.rating_id is not None, tags, album.created_at)
+    rating = _rating_names(session).get(album_level(session, album.tag_id))
+    return _album_details(tag, album, rating, _tags_of(session, album.id))
+
+
+def _album_details(tag: str, album: Album, rating: str | None, tags: list[TagName]) -> AlbumDetails:
+    return AlbumDetails(tag, album.name, rating, album.rating_id is not None, tuple(tags), album.created_at)

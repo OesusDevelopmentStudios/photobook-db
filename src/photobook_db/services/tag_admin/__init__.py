@@ -8,7 +8,7 @@ copyright tags follow as for any rename."""
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from photobook_db.services.access import AccessService, Restrictions
+from photobook_db.services.access import AccessService
 from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.jobs import JobInfo, Relayout
 from photobook_db.services.media import MediaService
@@ -30,7 +30,6 @@ from photobook_db.services.tags import (
     TagsService,
     conflicting_values,
     implied_tags,
-    normalized_tag_name,
 )
 from photobook_db.utils.problems import Problem
 
@@ -121,29 +120,6 @@ class TagAdmin:
     def set_owner(self, tag: TagName, owner: str | None, user_id: int | None) -> tuple[TagName, JobInfo | None]:
         """For every item with the tag: a rename to name@owner, or to the name alone; merged if that exists."""
         return self.rename_tag(tag, str(TagName(tag.namespace, tag.name, owner)), user_id)
-
-    def rename_album(self, name: str, new_name: str, user_id: int, restrictions: Restrictions) -> TagName:
-        """A user's rename, as rename_tag() does it: the album keeps its order, and the media the user cannot see go
-        with it. Any user who sees one of its media may. Never a merge: raises 409 album_exists for a name a tag has
-        already; 422 invalid_tag for a name restricted for the user, as for a malformed one; also 404 not_found."""
-        if not self._media.album_is_visible(name, restrictions):
-            raise Problem(404, "not_found", "Album not found")
-
-        old_tag = TagName(ALBUM_NAMESPACE, normalized_tag_name(name))
-        [new_tag] = self._tags.resolve_tags([f"{ALBUM_NAMESPACE}:{new_name}"])  # always an album: the first ":" counts
-        if restrictions.is_tag_hidden(new_tag):  # before album_exists, which would tell that such an album exists
-            raise Problem(422, "invalid_tag", "Invalid name", "This name cannot be used.", tag=new_name)
-
-        if new_tag == old_tag:
-            return new_tag
-
-        if self._tags.tag_exists(new_tag):
-            raise Problem(
-                409, "album_exists", "Album exists", f"An album is called {new_tag.name} already; choose another name."
-            )
-
-        renamed, _job = self.rename_tag(old_tag, str(new_tag), user_id)
-        return renamed
 
     def create_tag(self, tag_text: str) -> TagName:
         """A tag no media item has yet, so that it is suggested; also an owner. Raises 409 already_exists,

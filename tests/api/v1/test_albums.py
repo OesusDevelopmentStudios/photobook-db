@@ -1,0 +1,281 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""Finding, making and changing albums. What restricted users may see of them is in test_restrictions.py and
+test_album_ratings.py; their photos' order in test_album_media.py."""
+
+from collections.abc import Callable
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from sqlalchemy import update
+
+from photobook_db.db.models import Media
+
+from ...helpers import upload_jpeg
+
+Request = Callable[..., Response]
+
+
+@pytest.fixture
+def request_albums(client: TestClient, user_headers: dict[str, str]) -> Request:
+    """As a user who is no admin: request_albums("GET", "/trip")"""
+
+    def send(method: str, path: str = "", body: dict[str, object] | None = None, **params: object) -> Response:
+        return client.request(method, f"/api/v1/albums{path}", json=body, params=params, headers=user_headers)
+
+    return send
+
+
+@pytest.fixture
+def photos(client: TestClient, admin_headers: dict[str, str]) -> dict[str, int]:
+    """trip_2015: three photos from 2015 to 2019, a comic; beach, called Sunny Days: two of 2018; zoo, called Zoo: one
+    of 2020"""
+    tags = {
+        "blue": ("trip_2015", datetime(2019, 1, 2, 12)),
+        "green": ("trip_2015", datetime(2015, 7, 14, 23, 30)),
+        "yellow": ("trip_2015", datetime(2015, 8, 1)),
+        "red": ("beach", datetime(2018, 5, 1)),
+        "grey": ("beach", datetime(2018, 5, 1)),
+        "pink": ("zoo", datetime(2020, 1, 1)),
+    }
+    ids = {colour: upload_jpeg(client, admin_headers, colour, [f"album:{tag}"]) for colour, (tag, _) in tags.items()}
+    with client.app.state.database.session() as session:
+        for colour, (_, taken_at) in tags.items():
+            session.execute(update(Media).where(Media.id == ids[colour]).values(taken_at=taken_at))
+        session.commit()
+
+    client.app.state.albums.change("trip_2015", add_tags=["category:comic", "summer"])
+    client.app.state.albums.change("beach", name="Sunny Days", add_tags=["summer"])
+    client.app.state.albums.change("zoo", name="Zoo")
+    return ids
+
+
+def test_an_album_says_all_about_itself(request_albums: Request, photos: dict[str, int]) -> None:
+    album = request_albums("GET", "/trip_2015").json()
+
+    assert album.pop("last_changed_at").endswith("Z")
+    assert album == {
+        "tag": "trip_2015",
+        "name": "trip 2015",
+        "rating": "public",
+        "rating_is_chosen": False,
+        "tags": ["category:comic", "general:summer"],
+        "media_count": 3,
+        "cover": {"id": photos["blue"], "thumbnail": f"/api/v1/media/{photos['blue']}/thumbnail"},
+        "taken_from": "2015-07-14T23:30:00",
+        "taken_to": "2019-01-02T12:00:00",
+    }
+    listed = {one["tag"]: one for one in request_albums("GET").json()["items"]}
+    del listed["trip_2015"]["last_changed_at"]
+    assert listed["trip_2015"] == album
+
+
+@pytest.mark.parametrize(
+    ("query", "tags"),
+    [
+        ("", {"trip_2015", "beach", "zoo"}),
+        ("category:comic", {"trip_2015"}),
+        ("summer", {"trip_2015", "beach"}),
+        ("general:summer", {"trip_2015", "beach"}),
+        ("summer -category:comic", {"beach"}),
+        ("category:*", {"trip_2015"}),
+        ("DAYS", {"beach"}),  # a part of the name
+        ("ip_20", {"trip_2015"}),  # a part of the tag
+        ("trip 2015", {"trip_2015"}),
+        ("general:days", set()),  # a tag only
+        ("zoo|days", {"beach", "zoo"}),
+        ("zoo@sample_artist", set()),
+        ("year:2015", {"trip_2015"}),
+        ("date:2015-12-24", {"trip_2015"}),  # between its photos
+        ("date:2015-07-14", {"trip_2015"}),
+        ("date:2015-07-13", set()),
+        ("date:2019-01-03", set()),
+        ("year:2019..2020", {"trip_2015", "zoo"}),
+    ],
+)
+def test_finds_albums(request_albums: Request, photos: dict[str, int], query: str, tags: set[str]) -> None:
+    assert {album["tag"] for album in request_albums("GET", q=query).json()["items"]} == tags
+
+
+def test_a_broken_query_says_where(request_albums: Request) -> None:
+    response = request_albums("GET", q="category:(comic")
+
+    assert (response.status_code, response.json()["code"], response.json()["position"]) == (400, "invalid_query", 15)
+
+
+@pytest.mark.parametrize(
+    ("params", "tags"),
+    [
+        ({}, ["zoo", "beach", "trip_2015"]),
+        ({"order": "asc"}, ["trip_2015", "beach", "zoo"]),
+        ({"sort": "taken_at"}, ["zoo", "beach", "trip_2015"]),
+        ({"sort": "taken_at", "order": "asc"}, ["trip_2015", "beach", "zoo"]),
+        ({"sort": "media_count"}, ["trip_2015", "beach", "zoo"]),
+        ({"sort": "media_count", "order": "asc"}, ["zoo", "beach", "trip_2015"]),
+        ({"sort": "name"}, ["beach", "trip_2015", "zoo"]),  # by the name, whatever its case
+        ({"sort": "name", "order": "desc"}, ["zoo", "trip_2015", "beach"]),
+    ],
+)
+def test_sorts_albums(
+    request_albums: Request, photos: dict[str, int], params: dict[str, str], tags: list[str]
+) -> None:
+    assert [album["tag"] for album in request_albums("GET", **params).json()["items"]] == tags
+
+
+def test_makes_an_album_and_fills_it(
+    client: TestClient, request_albums: Request, user_headers: dict[str, str], photos: dict[str, int]
+) -> None:
+    new = {"tag": "Summer Party", "name": "Party!", "rating": "private", "tags": ["category:portfolio", "Friends"]}
+
+    response = request_albums("POST", body=new)
+
+    assert response.status_code == 201
+    album = response.json()
+    assert (album["tag"], album["name"], album["rating"]) == ("summer_party", "Party!", "private")
+    assert album["tags"] == ["category:portfolio", "general:friends"]
+    assert (album["media_count"], album["cover"], album["taken_from"], album["taken_to"]) == (0, None, None, None)
+    assert album["last_changed_at"].endswith("Z")
+    assert request_albums("GET", "/summer_party").json() == album
+    assert "summer_party" not in [one["tag"] for one in request_albums("GET").json()["items"]]
+
+    body = {"media_ids": [photos["red"]], "add_tags": ["album:summer_party"]}
+    client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
+    assert request_albums("GET").json()["items"][0]["name"] == "Party!"
+
+
+def test_a_new_album_needs_only_a_tag(request_albums: Request) -> None:
+    album = request_albums("POST", body={"tag": "summer_party"}).json()
+
+    assert (album["name"], album["rating"], album["rating_is_chosen"], album["tags"]) == (
+        "summer party", None, False, []
+    )
+
+
+@pytest.mark.parametrize(
+    ("new", "status", "code"),
+    [
+        ({"tag": "Zoo"}, 409, "album_exists"),
+        ({"tag": "a/b"}, 422, "invalid_tag"),
+        ({"tag": "party", "name": " "}, 422, "validation_error"),
+        ({"tag": "party", "rating": "nonsense"}, 422, "validation_error"),
+        ({"tag": "party", "tags": ["category:nonsense"]}, 422, "invalid_tag"),
+        ({"tag": "party", "tags": ["meta:2015"]}, 422, "tag_read_only"),
+    ],
+)
+def test_a_new_album_that_will_not_do_is_not_made(
+    request_albums: Request, photos: dict[str, int], new: dict[str, object], status: int, code: str
+) -> None:
+    response = request_albums("POST", body=new)
+
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    assert request_albums("GET", "/party").status_code == 404
+
+
+def test_changes_only_what_is_given(request_albums: Request, photos: dict[str, int]) -> None:
+    def change(**changes: object) -> tuple[object, ...]:
+        album = request_albums("PATCH", "/beach", changes).json()
+        return album["name"], album["rating"], album["rating_is_chosen"], album["tags"]
+
+    assert change(rating="private") == ("Sunny Days", "private", True, ["general:summer"])
+    assert change(name="At sea") == ("At sea", "private", True, ["general:summer"])
+    assert change(add_tags=["category:comic"], remove_tags=["summer"]) == (
+        "At sea", "private", True, ["category:comic"]
+    )
+    assert change(rating=None) == ("At sea", "public", False, ["category:comic"])
+    assert change() == ("At sea", "public", False, ["category:comic"])
+
+
+def test_a_new_tag_keeps_the_photos_and_their_order(
+    client: TestClient, request_albums: Request, user_headers: dict[str, str], photos: dict[str, int]
+) -> None:
+    response = request_albums("PATCH", "/trip_2015", {"tag": "Our Journey"})
+
+    assert response.status_code == 200
+    assert (response.json()["tag"], response.json()["name"]) == ("our_journey", "our journey")  # nobody had named it
+    assert request_albums("GET", "/trip_2015").status_code == 404
+    params = {"album": "our_journey", "sort": "album"}
+    found = client.get("/api/v1/media", params=params, headers=user_headers).json()["items"]
+    assert [item["id"] for item in found] == [photos["blue"], photos["green"], photos["yellow"]]
+
+
+def test_a_name_given_with_a_new_tag_stays_as_given(request_albums: Request, photos: dict[str, int]) -> None:
+    """Also one that looks as if made from the old tag."""
+    album = request_albums("PATCH", "/trip_2015", {"tag": "journey", "name": "trip 2015"}).json()
+
+    assert (album["tag"], album["name"]) == ("journey", "trip 2015")
+
+
+def test_the_same_tag_written_otherwise_is_no_new_one(request_albums: Request, photos: dict[str, int]) -> None:
+    response = request_albums("PATCH", "/Trip 2015", {"tag": "Trip 2015"})
+
+    assert (response.status_code, response.json()["tag"]) == (200, "trip_2015")
+
+
+@pytest.mark.parametrize(
+    ("changes", "status", "code"),
+    [
+        ({"tag": "Zoo"}, 409, "album_exists"),
+        ({"tag": "a/b"}, 422, "invalid_tag"),
+        ({"tag": "journey", "name": " "}, 422, "validation_error"),
+        ({"tag": "journey", "rating": "nonsense"}, 422, "validation_error"),
+        ({"tag": "journey", "name": "Journey", "add_tags": ["category:nonsense"]}, 422, "invalid_tag"),
+        ({"tag": "journey", "remove_tags": ["meta:2015"]}, 422, "tag_read_only"),
+    ],
+)
+def test_a_change_that_will_not_do_changes_nothing(
+    request_albums: Request, photos: dict[str, int], changes: dict[str, object], status: int, code: str
+) -> None:
+    before = request_albums("GET", "/beach").json()
+
+    response = request_albums("PATCH", "/beach", changes)
+
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    assert request_albums("GET", "/beach").json() == before
+
+
+def test_an_unknown_album_is_not_found(request_albums: Request) -> None:
+    assert request_albums("GET", "/nowhere").status_code == 404
+    assert request_albums("PATCH", "/nowhere", {"name": "Somewhere"}).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("params", "tags"),
+    [
+        ({}, ["general:summer", "category:comic"]),
+        ({"limit": 1}, ["general:summer"]),
+        ({"prefix": "Co"}, ["category:comic"]),
+        ({"prefix": "category:"}, ["category:comic"]),
+        ({"prefix": "category:sum"}, []),
+        ({"prefix": "general:sum"}, ["general:summer"]),
+        ({"prefix": "omic"}, []),
+    ],
+)
+def test_suggests_album_tags(
+    client: TestClient, user_headers: dict[str, str], photos: dict[str, int], params: dict[str, object], tags: list[str]
+) -> None:
+    items = client.get("/api/v1/album-tags", params=params, headers=user_headers).json()["items"]
+
+    assert [item["tag"] for item in items] == tags
+    assert all(item["album_count"] == {"general:summer": 2, "category:comic": 1}[item["tag"]] for item in items)
+
+
+def test_lists_the_album_namespaces(client: TestClient, user_headers: dict[str, str]) -> None:
+    items = client.get("/api/v1/album-namespaces", headers=user_headers).json()["items"]
+
+    assert [item["name"] for item in items] == ["category", "general", "meta", "copyright"]
+    assert items[0] == {
+        "name": "category",
+        "single_value": True,
+        "is_builtin": True,
+        "user_editable": True,
+        "allowed_values": ["comic", "friends_and_family", "portfolio"],
+    }
+    assert items[1]["allowed_values"] is None
+
+
+@pytest.mark.parametrize("path", ["albums", "albums/trip", "album-tags", "album-namespaces"])
+def test_needs_a_token(client: TestClient, path: str) -> None:
+    assert client.get(f"/api/v1/{path}").status_code == 401

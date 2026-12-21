@@ -7,6 +7,8 @@ from fastapi import Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from photobook_db.services.access import AccessService, Restrictions
+from photobook_db.services.album_library import AlbumLibrary
+from photobook_db.services.albums import AlbumsService
 from photobook_db.services.auth import AuthService, Authentication, Role, StreamService, not_authenticated
 from photobook_db.services.media import MediaService, RotationService
 from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
@@ -16,7 +18,6 @@ from photobook_db.services.updates import UpdateCheck
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.storage import StorageService
-from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
@@ -37,12 +38,16 @@ def tags_service(request: Request) -> TagsService:
     return request.app.state.tags
 
 
+def album_library(request: Request) -> AlbumLibrary:
+    return request.app.state.album_library
+
+
+def albums_service(request: Request) -> AlbumsService:
+    return request.app.state.albums
+
+
 def media_service(request: Request) -> MediaService:
     return request.app.state.media
-
-
-def tag_admin(request: Request) -> TagAdmin:
-    return request.app.state.tag_admin
 
 
 def importer_service(request: Request) -> ImporterService:
@@ -137,6 +142,8 @@ def current_admin(authentication: Annotated[Authentication, Depends(current_auth
     return authentication
 
 
+AlbumLibraryDependency = Annotated[AlbumLibrary, Depends(album_library)]
+AlbumsServiceDependency = Annotated[AlbumsService, Depends(albums_service)]
 AccessServiceDependency = Annotated[AccessService, Depends(access_service)]
 AuthServiceDependency = Annotated[AuthService, Depends(auth_service)]
 TagsServiceDependency = Annotated[TagsService, Depends(tags_service)]
@@ -152,7 +159,6 @@ SameMachineDependency = Annotated[SameMachine, Depends(same_machine)]
 SearchServiceDependency = Annotated[SearchService, Depends(search_service)]
 StorageServiceDependency = Annotated[StorageService, Depends(storage_service)]
 StreamServiceDependency = Annotated[StreamService, Depends(stream_service)]
-TagAdminDependency = Annotated[TagAdmin, Depends(tag_admin)]
 CurrentAuthentication = Annotated[Authentication, Depends(current_authentication)]
 CurrentAdmin = Annotated[Authentication, Depends(current_admin)]
 CurrentRestrictions = Annotated[Restrictions, Depends(current_restrictions)]

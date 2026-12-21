@@ -1513,8 +1513,60 @@
         "tags": [
           "albums"
         ],
-        "summary": "Albums, most recently changed first",
+        "summary": "Albums with photos or videos you may see",
         "operationId": "list_albums_api_v1_albums_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "As for media, but over the album tags. A word without namespace also finds a part of an album's name or tag; a date finds albums with photos or videos around that time.",
+              "examples": [
+                "category:comic summer"
+              ],
+              "default": "",
+              "title": "Q"
+            },
+            "description": "As for media, but over the album tags. A word without namespace also finds a part of an album's name or tag; a date finds albums with photos or videos around that time."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumSort",
+              "description": "taken_at: by the oldest photo or video",
+              "default": "last_changed"
+            },
+            "description": "taken_at: by the oldest photo or video"
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Order"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Without it: asc for name, desc for the others",
+              "title": "Order"
+            },
+            "description": "Without it: asc for name, desc for the others"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1526,32 +1578,111 @@
               }
             }
           },
-          "401": {
-            "description": "Problem details (RFC 9457)",
+          "400": {
             "content": {
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemModel"
                 }
               }
-            }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/albums/{name}/order": {
+        }
+      },
       "post": {
         "tags": [
           "albums"
         ],
-        "summary": "Move photos and videos within an album; those you cannot see keep their places",
-        "description": "404 not_found if one of them, or before_media_id, is not in the album or not visible to you.",
-        "operationId": "move_in_album_api_v1_albums__name__order_post",
+        "summary": "Make an album; it is listed once a photo or video has its tag",
+        "description": "409 album_exists if an album has that tag already.",
+        "operationId": "create_album_api_v1_albums_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAlbum"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{tag}": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "One album, also an empty one",
+        "operationId": "get_album_api_v1_albums__tag__get",
         "security": [
           {
             "HTTPBearer": []
@@ -1559,12 +1690,166 @@
         ],
         "parameters": [
           {
-            "name": "name",
+            "name": "tag",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Name"
+              "title": "Tag"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Change an album for everyone",
+        "description": "Anyone who sees it may, all or nothing. A new tag keeps the order and takes along the photos and videos you\ncannot see. 409 album_exists for one another album has: albums are never merged here. A rating must leave you\nthe album.",
+        "operationId": "change_album_api_v1_albums__tag__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{tag}/order": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Move photos and videos within an album; those you cannot see keep their places",
+        "description": "404 not_found if one of them, or before_media_id, is not in the album or not visible to you.",
+        "operationId": "move_in_album_api_v1_albums__tag__order_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag"
             }
           }
         ],
@@ -1615,14 +1900,13 @@
         }
       }
     },
-    "/api/v1/albums/{name}/rename": {
-      "post": {
+    "/api/v1/album-tags": {
+      "get": {
         "tags": [
           "albums"
         ],
-        "summary": "Rename an album for everyone; its order and the items you cannot see go with it",
-        "description": "Any user who sees one of its items. 409 album_exists for a name another album has: albums are never merged\nhere.",
-        "operationId": "rename_album_api_v1_albums__name__rename_post",
+        "summary": "Tags of the albums you see, most used first",
+        "operationId": "list_album_tags_api_v1_album_tags_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1630,57 +1914,43 @@
         ],
         "parameters": [
           {
-            "name": "name",
-            "in": "path",
-            "required": true,
+            "name": "prefix",
+            "in": "query",
+            "required": false,
             "schema": {
               "type": "string",
-              "title": "Name"
+              "maxLength": 200,
+              "description": "May include a namespace: category:co",
+              "default": "",
+              "title": "Prefix"
+            },
+            "description": "May include a namespace: category:co"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AlbumRename"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlbumName"
+                  "$ref": "#/components/schemas/AlbumTagList"
                 }
               }
             }
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "409": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1701,6 +1971,42 @@
             "description": "Problem details (RFC 9457)"
           }
         }
+      }
+    },
+    "/api/v1/album-namespaces": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "The namespaces of the albums' tags",
+        "operationId": "list_album_namespaces_api_v1_album_namespaces_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumNamespaceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/namespaces": {
@@ -1820,37 +2126,191 @@
     "schemas": {
       "Album": {
         "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag",
+            "description": "Without album:, unique; its photos and videos have this tag. Search them with `album`",
+            "examples": [
+              "vacation_2015"
+            ]
+          },
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Of its album: tag; search with `album`",
+            "description": "As people call it; albums may share one",
             "examples": [
-              "vacation_2015"
+              "Vacation 2015"
+            ]
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "Users with a more open highest rating do not know of the album. null: an empty one, open to all",
+            "examples": [
+              "private"
+            ]
+          },
+          "rating_is_chosen": {
+            "type": "boolean",
+            "title": "Rating Is Chosen",
+            "description": "False: it is that of its strictest photo or video"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags",
+            "description": "Its own, of the album namespaces; sorted by namespace, then name",
+            "examples": [
+              [
+                "category:comic"
+              ]
             ]
           },
           "media_count": {
             "type": "integer",
             "title": "Media Count",
-            "description": "The photos and videos you may see"
+            "description": "The photos and videos you may see, as in all below"
           },
           "cover": {
-            "$ref": "#/components/schemas/AlbumCover"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlbumCover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: an empty album"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken From",
+            "description": "taken_at of the oldest one; null: an empty album"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken To",
+            "description": "taken_at of the newest one; null: an empty album"
           },
           "last_changed_at": {
             "type": "string",
             "format": "date-time",
             "title": "Last Changed At",
-            "description": "When a photo or video was last added to it"
+            "description": "When a photo or video was last added to it; for an empty one, when it was made"
           }
         },
         "type": "object",
         "required": [
+          "tag",
           "name",
+          "rating",
+          "rating_is_chosen",
+          "tags",
           "media_count",
           "cover",
+          "taken_from",
+          "taken_to",
           "last_changed_at"
         ],
         "title": "Album"
+      },
+      "AlbumChanges": {
+        "properties": {
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "Its photos and videos get this one instead"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "null: that of its strictest photo or video"
+          },
+          "add_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Add Tags",
+            "default": [],
+            "examples": [
+              [
+                "category:comic"
+              ]
+            ]
+          },
+          "remove_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Remove Tags",
+            "default": [],
+            "examples": [
+              [
+                "general:summer"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "title": "AlbumChanges",
+        "description": "What is left out stays."
       },
       "AlbumCover": {
         "properties": {
@@ -1922,38 +2382,122 @@
         ],
         "title": "AlbumMove"
       },
-      "AlbumName": {
+      "AlbumNamespaceDetails": {
         "properties": {
           "name": {
             "type": "string",
-            "title": "Name",
-            "description": "As the tag rules wrote it, e.g. in lowercase"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "title": "AlbumName"
-      },
-      "AlbumRename": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Name",
-            "description": "Without album:",
+            "title": "Name"
+          },
+          "single_value": {
+            "type": "boolean",
+            "title": "Single Value",
+            "description": "An album has at most one tag in this namespace"
+          },
+          "is_builtin": {
+            "type": "boolean",
+            "title": "Is Builtin",
+            "description": "Built-in namespaces cannot be deleted"
+          },
+          "user_editable": {
+            "type": "boolean",
+            "title": "User Editable",
+            "description": "False: the server alone sets its tags"
+          },
+          "allowed_values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Values",
+            "description": "The only names its tags may have. null: any",
             "examples": [
-              "summer_2025"
+              [
+                "comic",
+                "portfolio"
+              ]
             ]
           }
         },
         "type": "object",
         "required": [
+          "name",
+          "single_value",
+          "is_builtin",
+          "user_editable",
+          "allowed_values"
+        ],
+        "title": "AlbumNamespaceDetails"
+      },
+      "AlbumNamespaceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumNamespaceDetails"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AlbumNamespaceList"
+      },
+      "AlbumSort": {
+        "type": "string",
+        "enum": [
+          "last_changed",
+          "taken_at",
+          "media_count",
           "name"
         ],
-        "title": "AlbumRename"
+        "title": "AlbumSort"
+      },
+      "AlbumTag": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag",
+            "examples": [
+              "category:comic"
+            ]
+          },
+          "album_count": {
+            "type": "integer",
+            "title": "Album Count",
+            "description": "The albums you see with this tag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "album_count"
+        ],
+        "title": "AlbumTag"
+      },
+      "AlbumTagList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumTag"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AlbumTagList"
       },
       "BulkDeletion": {
         "properties": {
@@ -2520,6 +3064,64 @@
           "items"
         ],
         "title": "NamespaceList"
+      },
+      "NewAlbum": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Tag",
+            "description": "Without album:, unique; its photos and videos have this tag",
+            "examples": [
+              "vacation_2015"
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "null: made from the tag"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "null: that of its strictest photo or video"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Tags",
+            "default": [],
+            "examples": [
+              [
+                "category:comic"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag"
+        ],
+        "title": "NewAlbum"
       },
       "NewUser": {
         "properties": {

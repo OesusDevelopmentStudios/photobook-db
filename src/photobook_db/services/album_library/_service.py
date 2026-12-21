@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+from collections import Counter
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from itertools import groupby
+
+from sqlalchemy import select
+
+from photobook_db.db import Database
+from photobook_db.db.models import NOT_DELETED, Media, Namespace, Tag, media_tag
+from photobook_db.services.access import Restrictions
+from photobook_db.services.album_library._filter import album_matches, parse_album_query
+from photobook_db.services.albums import AUTOMATIC_RATING, AlbumDetails, AlbumsService, album_exists
+from photobook_db.services.search import Order
+from photobook_db.services.tag_admin import TagAdmin
+from photobook_db.services.tags import (
+    ALBUM_NAMESPACE,
+    TagName,
+    TagsService,
+    normalized_name_prefix,
+    normalized_tag_name,
+)
+from photobook_db.utils.problems import Problem, validation_error
+
+
+class AlbumSort(StrEnum):
+    LAST_CHANGED = "last_changed"
+    TAKEN_AT = "taken_at"
+    MEDIA_COUNT = "media_count"
+    NAME = "name"
+
+
+@dataclass(frozen=True)
+class AlbumMedia:
+    """Those the user sees; at least one"""
+
+    count: int
+    cover_id: int  # the first one in the album's order
+    cover_revision: int
+    taken_from: datetime  # the oldest one's
+    taken_to: datetime
+    last_added_at: datetime
+
+
+@dataclass(frozen=True)
+class UserAlbum:
+    details: AlbumDetails
+    media: AlbumMedia | None  # None: it is empty
+
+
+@dataclass(frozen=True)
+class AlbumTagCount:
+    tag: TagName
+    album_count: int
+
+
+class AlbumLibrary:
+    """An album the user may not see, or sees nothing in, is not found, and its tag is refused as if malformed: nothing
+    says that it exists. An empty one is found, but not listed. Whoever finds an album may change it."""
+
+    def __init__(self, database: Database, albums: AlbumsService, tags: TagsService, tag_admin: TagAdmin) -> None:
+        self._database = database
+        self._albums = albums
+        self._tags = tags
+        self._tag_admin = tag_admin
+
+    def list_albums(
+        self,
+        restrictions: Restrictions,
+        query: str = "",
+        sort: AlbumSort = AlbumSort.LAST_CHANGED,
+        order: Order | None = None,
+    ) -> list[UserAlbum]:
+        """order: None for A to Z, or the newest or largest first. Raises 400 invalid_query."""
+        condition = parse_album_query(query, [namespace.name for namespace in self._albums.namespaces()])
+        details = self._albums.all_details()
+        found = [
+            UserAlbum(details[tag], media)
+            for tag, media in sorted(self._seen_media(restrictions).items())
+            if tag in details  # else it was made since they were read
+            and album_matches(condition, details[tag], media.taken_from.date(), media.taken_to.date())
+        ]
+        descending = sort != AlbumSort.NAME if order is None else order == Order.DESC
+        return sorted(found, key=_SORT_KEYS[sort], reverse=descending)
+
+    def album(self, tag: str, restrictions: Restrictions) -> UserAlbum:
+        """By the name of its album: tag, as typed. Raises 404 not_found, or 422 invalid_tag."""
+        album = self._find(normalized_tag_name(tag), restrictions)
+        if album is None:
+            raise Problem(404, "not_found", "Album not found")
+
+        return album
+
+    def create(
+        self, tag: str, name: str | None, rating: str | None, tags: Collection[str], restrictions: Restrictions
+    ) -> UserAlbum:
+        """Empty. Raises 409 album_exists, 422 validation_error or 422 invalid_tag, also for the album's tag."""
+        new_tag = self._checked_tag(tag, restrictions)
+        if rating is not None:
+            self._check_rating(rating, restrictions)
+
+        self._albums.create(new_tag.name, name, rating, tags)
+        return self.album(new_tag.name, restrictions)
+
+    def change(
+        self,
+        tag: str,
+        restrictions: Restrictions,
+        user_id: int,
+        new_tag: str | None = None,
+        name: str | None = None,
+        rating: str | None = None,
+        add_tags: Collection[str] = (),
+        remove_tags: Collection[str] = (),
+    ) -> UserAlbum:
+        """As AlbumsService.change(). A new tag replaces the old one on all its media, also those the user cannot see;
+        never a merge: raises 409 album_exists. All is checked before anything changes."""
+        old_tag = TagName(ALBUM_NAMESPACE, self.album(tag, restrictions).details.tag)
+        wanted_tag = old_tag if new_tag is None else self._checked_tag(new_tag, restrictions, old_tag)
+        self._albums.check_change(name, add_tags, remove_tags)
+        if rating is not None:
+            # Without a chosen one, the album would be as strict as its media, also those the user cannot see
+            automatic = rating == AUTOMATIC_RATING
+            self._check_rating(self._albums.media_rating(old_tag.name) if automatic else rating, restrictions)
+
+        # The tag first: a name nobody chose follows it, but not one given now
+        self._tag_admin.rename_tag(old_tag, str(wanted_tag), user_id)
+        self._albums.change(wanted_tag.name, name, rating, add_tags, remove_tags)
+        return self.album(wanted_tag.name, restrictions)
+
+    def tag_counts(self, restrictions: Restrictions, prefix: str = "") -> list[AlbumTagCount]:
+        """The tags of the albums the user sees that start with the prefix, which may include a namespace; the most
+        used first."""
+        namespace, separator, name = prefix.partition(":")
+        namespace = namespace.strip().lower()
+        if not separator or namespace not in {one.name for one in self._albums.namespaces()}:
+            namespace, name = "", prefix
+
+        name = normalized_name_prefix(name)
+        counts = Counter(tag for album in self.list_albums(restrictions) for tag in album.details.tags)
+        found = [
+            AlbumTagCount(tag, count)
+            for tag, count in counts.items()
+            if tag.name.startswith(name) and namespace in ("", tag.namespace)
+        ]
+        return sorted(found, key=lambda one: (-one.album_count, str(one.tag)))
+
+    def _find(self, tag: str, restrictions: Restrictions) -> UserAlbum | None:
+        """The tag as the tag rules write it"""
+        if restrictions.is_tag_hidden(TagName(ALBUM_NAMESPACE, tag)) or not self._exists(tag):
+            return None
+
+        media = self._seen_media(restrictions, tag).get(tag)
+        if media is None and self._has_media(tag):
+            return None
+
+        return UserAlbum(self._albums.details(tag), media)
+
+    def _exists(self, tag: str) -> bool:
+        return self._tags.tag_exists(TagName(ALBUM_NAMESPACE, tag))
+
+    def _checked_tag(self, text: str, restrictions: Restrictions, own_tag: TagName | None = None) -> TagName:
+        """For an album that is to have it; own_tag: what it has now"""
+        [tag] = self._tags.resolve_tags([f"{ALBUM_NAMESPACE}:{text}"])  # always an album: the first ":" counts
+        if tag == own_tag:
+            return tag
+
+        if restrictions.is_tag_hidden(tag) or (self._exists(tag.name) and self._find(tag.name, restrictions) is None):
+            raise Problem(422, "invalid_tag", "Invalid tag", "This tag cannot be used.", tag=text)
+
+        if self._exists(tag.name):
+            raise album_exists(tag.name)
+
+        return tag
+
+    def _check_rating(self, rating: str | None, restrictions: Restrictions) -> None:
+        """One the user may give, so that the album stays theirs to see. None: that of an empty album"""
+        allowed = [one.name for one in self._tags.ratings() if not restrictions.is_tag_hidden(one)]
+        if rating is not None and rating not in allowed:
+            raise validation_error("body.rating", f"One of: {', '.join(allowed)}")
+
+    def _seen_media(self, restrictions: Restrictions, tag: str | None = None) -> dict[str, AlbumMedia]:
+        """Of one album, or of all; by the name of the album: tag"""
+        links = (
+            select(Tag.name, Media.id, Media.revision, Media.taken_at, media_tag.c.added_at)
+            .join(media_tag, media_tag.c.media_id == Media.id)
+            .join(Tag, Tag.id == media_tag.c.tag_id)
+            .join(Namespace, Namespace.id == Tag.namespace_id)
+            .where(Namespace.name == ALBUM_NAMESPACE, restrictions.visible_media_filter())
+            .order_by(Tag.name, media_tag.c.position, Media.id)
+        )
+        if tag is None:
+            links = links.where(Tag.name.not_in(restrictions.hidden_albums))
+        else:
+            links = links.where(Tag.name == tag)
+
+        with self._database.session() as session:
+            rows = session.execute(links).all()
+
+        albums = {}
+        for name, album_rows in groupby(rows, key=lambda row: row[0]):
+            _names, ids, revisions, taken, added = zip(*album_rows)
+            albums[name] = AlbumMedia(len(ids), ids[0], revisions[0], min(taken), max(taken), max(added))
+
+        return albums
+
+    def _has_media(self, tag: str) -> bool:
+        """Also ones the user cannot see, but no deleted ones"""
+        media = (
+            select(Media.id)
+            .join(media_tag, media_tag.c.media_id == Media.id)
+            .join(Tag, Tag.id == media_tag.c.tag_id)
+            .join(Namespace, Namespace.id == Tag.namespace_id)
+            .where(Namespace.name == ALBUM_NAMESPACE, Tag.name == tag, NOT_DELETED)
+            .limit(1)
+        )
+        with self._database.session() as session:
+            return session.scalar(media) is not None
+
+
+_SORT_KEYS = {
+    AlbumSort.LAST_CHANGED: lambda album: album.media.last_added_at,
+    AlbumSort.TAKEN_AT: lambda album: album.media.taken_from,
+    AlbumSort.MEDIA_COUNT: lambda album: album.media.count,
+    AlbumSort.NAME: lambda album: album.details.name.casefold(),
+}

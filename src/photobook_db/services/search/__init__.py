@@ -22,7 +22,6 @@ from photobook_db.services.search._terms import MAX_TERMS, TERM_MAX_LENGTH, tag_
 from photobook_db.services.search._service import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
-    AlbumSummary,
     MediaKind,
     Order,
     SearchPage,
@@ -32,7 +31,6 @@ from photobook_db.services.search._service import (
 )
 
 __all__ = [
-    "AlbumSummary",
     "All",
     "AnyOf",
     "DEFAULT_LIMIT",

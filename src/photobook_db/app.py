@@ -14,6 +14,7 @@ from photobook_db.api import v1
 from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, SettingsStore, open_database
 from photobook_db.services.access import AccessService
+from photobook_db.services.album_library import AlbumLibrary
 from photobook_db.services.albums import AlbumsService
 from photobook_db.services.auth import AuthService, StreamService
 from photobook_db.services.auto_tagging import (
@@ -116,6 +117,9 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
             app.state.storage,
             relayout,
             app.state.auto_tagging,
+        )
+        app.state.album_library = AlbumLibrary(
+            database, app.state.albums, app.state.tags, app.state.tag_admin
         )
         app.state.same_machine = SameMachine(
             config.host_machine_id_file, config.host_library_dir or config.library_dir
