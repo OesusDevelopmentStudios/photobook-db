@@ -50,10 +50,10 @@ def test_overview_lists_running_and_finished_jobs_apart(admin_browser: TestClien
 def test_overview_without_jobs(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin").text
 
-    assert "No running jobs." in page and "No finished jobs." in page
+    assert "Running jobs" not in page and "No finished jobs." in page
     assert 'class="uploads"' not in page
     assert REFRESH not in page
-    assert not re.search(r'<p class="hint">\s*</p>', page)  # no empty line where the reload note would be
+    assert not re.search(r'<p class="hint">\s*</p>', page)
 
 
 def test_job_page_leads_back_to_the_overview(admin_browser: TestClient) -> None:
@@ -104,7 +104,7 @@ def test_relayout_job_is_linked_from_the_settings(admin_browser: TestClient) -> 
 
 def test_removes_the_finished_jobs(admin_browser: TestClient) -> None:
     finished_job(admin_browser)
-    assert "24 hours after they finish." in admin_browser.get("/admin").text
+    assert "Successful ones go after 24 hours." in admin_browser.get("/admin").text
 
     response = post(admin_browser, "/admin/jobs/remove-finished")
 

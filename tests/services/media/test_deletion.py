@@ -16,7 +16,7 @@ from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import Deletion, Media, User, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, UserInfo
-from photobook_db.services.media import MediaService, NewMedia
+from photobook_db.services.media import KindSize, MediaService, NewMedia
 from photobook_db.services.search import parse_query
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
@@ -101,7 +101,7 @@ def test_deleted_media_are_hidden_from_everyone(media: MediaService, user: UserI
     assert not media.is_visible(deleted, NO_RESTRICTIONS)  # also for an admin, who has no restrictions
     assert media.is_visible(kept, NO_RESTRICTIONS)
     assert raised_problem(lambda: media.get_visible_media(deleted, NO_RESTRICTIONS)).status == 404
-    assert media.media_count() == 1
+    assert media.library_size() == {"image": KindSize(1, 1234), "video": KindSize(0, 0)}
     assert deletions(database) == [(user.id, 1)]
 
 

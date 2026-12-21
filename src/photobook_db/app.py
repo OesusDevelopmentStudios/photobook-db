@@ -40,6 +40,7 @@ from photobook_db.services.server_management import ServerManagement
 from photobook_db.services.updates import UpdateCheck
 from photobook_db.utils.access_log import hide_signatures_in_access_log
 from photobook_db.utils.problems import install_problem_handlers
+from photobook_db.utils.time import utc_now
 
 _logger = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         database = open_database(config.data_dir / DATABASE_FILE_NAME)
         app.state.database = database
+        app.state.started_at = utc_now()
         app.state.auth = AuthService(database)
         app.state.video_probe = VideoProbe()
         settings = app.state.settings = SettingsStore(database)

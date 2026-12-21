@@ -74,7 +74,7 @@ def test_an_unexpected_error_shows_its_trace_id(admin_browser: TestClient, monke
     def broken() -> int:
         raise RuntimeError("a bug")
 
-    monkeypatch.setattr(admin_browser.app.state.media, "media_count", broken)
+    monkeypatch.setattr(admin_browser.app.state.media, "library_size", broken)
     browser = TestClient(admin_browser.app, raise_server_exceptions=False, cookies=admin_browser.cookies)
 
     response = browser.get("/admin")

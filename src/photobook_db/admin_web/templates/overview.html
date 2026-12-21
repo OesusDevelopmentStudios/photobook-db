@@ -6,19 +6,67 @@
 {% block title %}Overview{% endblock %}
 {% block heading %}Overview{% endblock %}
 {% block content %}
-<dl>
-    <dt>Version</dt><dd>{{ version }}</dd>
-    <dt>Photos and videos</dt><dd>{{ media_count }}</dd>
-    <dt>Users</dt><dd>{{ user_count }}</dd>
-    <dt>Library folder</dt><dd>{{ host_folder(folders.library) }}</dd>
-    <dt>Database folder</dt><dd>{{ host_folder(folders.data) }}</dd>
-    <dt>Path template</dt><dd><code>{{ settings.path_template }}</code></dd>
-</dl>
+<div class="tiles">
+    {% for kind, name in [("image", "Photos"), ("video", "Videos")] %}
+    <div class="tile">
+        <span class="tile-name">{{ name }}</span>
+        <strong>{{ library_size[kind].count | number }}</strong>
+        <span class="hint">({{ library_size[kind].file_size | filesizeformat }})</span>
+    </div>
+    {% endfor %}
+    <a class="tile" href="/admin/users">
+        <span class="tile-name">Users</span>
+        <strong>{{ user_count | number }}</strong>
+    </a>
+</div>
 
-<hr class="separator"/>
+<div class="panels">
+    <section class="panel">
+        <h2>Server</h2>
+        <dl>
+            <dt>Version</dt>
+            <dd>
+                {{ version }}
+                <span class="hint">· {% if has_tagging %}auto-tagging{% else %}standard{% endif %} edition</span>
+            </dd>
+            <dt>Updates</dt>
+            <dd>
+                <a href="/admin/settings?section=updates#last-update-check">
+                    {%- if available_update is not none %}{{ available_update.version }} is available
+                    {%- elif not update_check %}Not checked
+                    {%- elif last_update_check is none %}Not checked yet
+                    {%- elif last_update_check.error %}The last check failed
+                    {%- else %}Up to date{% endif -%}
+                </a>
+            </dd>
+            <dt>Address</dt><dd>{{ request.url.scheme }}://{{ request.url.netloc }}</dd>
+            <dt>Running since</dt><dd>{{ started_at | utc }}</dd>
+        </dl>
+    </section>
+    <section class="panel">
+        <h2>Storage</h2>
+        <dl>
+            <dt>Library folder</dt><dd>{{ host_folder(folders.library) }}</dd>
+            <dt>Database folder</dt><dd>{{ host_folder(folders.data) }}</dd>
+            <dt>Path template</dt><dd><code>{{ settings.path_template }}</code></dd>
+            {% for folder, disk in disks.items() %}
+            {% set name = "Library disk" if folder == "library_dir" else "Database disk" %}
+            <dt>{{ "Disk" if disks | length == 1 else name }}</dt>
+            {% if disk is none %}
+            <dd class="status-failed">cannot be read</dd>
+            {% else %}
+            <dd>
+                <progress max="{{ disk.total }}" value="{{ disk.total - disk.free }}" aria-label="Used"></progress>
+                {{ disk.free | filesizeformat }} free <span class="hint">of {{ disk.total | filesizeformat }}</span>
+            </dd>
+            {% endif %}
+            {% endfor %}
+        </dl>
+    </section>
+</div>
 
+{% if running_jobs or uploads %}
 <h2>Running jobs</h2>
-{% if refresh_seconds %}<p class="hint">This page reloads every {{ refresh_seconds }} seconds meanwhile.</p>{% endif %}
 {% if running_jobs %}
 <table>
     <tr><th>Job</th><th>What</th><th>Status</th><th>Progress</th><th>Started</th><th>By</th></tr>
@@ -50,8 +98,6 @@
     {% endfor %}
 </table>
 {% endif %}
-{% if not running_jobs and not uploads %}
-<p class="hint">No running jobs.</p>
 {% endif %}
 
 {% if import_failures %}
@@ -89,10 +135,9 @@
 </table>
 {% endif %}
 
-<hr class="separator"/>
-
 <div class="toolbar">
     <h2>Finished jobs</h2>
+    <span class="hint">Successful ones go after {{ lifetime_hours }} hours.</span>
     <div class="toolbar-actions">
         {% if finished_jobs %}
         <form method="post" action="/admin/jobs/remove-finished">
@@ -126,5 +171,4 @@
 {% else %}
 <p class="hint">No finished jobs.</p>
 {% endif %}
-<p class="hint">Successful jobs are removed {{ lifetime_hours }} hours after they finish.</p>
 {% endblock %}

@@ -131,7 +131,24 @@ button.log-out:hover { filter: none; background: var(--hover); border-color: var
     #menu-switch:checked ~ .sidebar-menu { display: flex; }
 }
 
-hr.separator {border-top: 2px solid var(--accent);}
+/* --- The overview: its numbers as tiles, what they rest on in panels */
+
+.tiles, .panels { display: grid; gap: 1rem; margin-bottom: 1rem; }
+.tiles { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
+.panels { grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); }
+.tile, .panel {
+    padding: 0.8rem 1.1rem; background: var(--header); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.tile { color: var(--text); text-decoration: none; }
+a.tile:hover { border-color: var(--accent); background: var(--hover); }
+.tile-name { display: block; color: var(--muted-text); }
+.tile strong { font-size: 1.7rem; font-weight: 600; }
+.tile .hint { white-space: nowrap; }
+.panel h2 { margin: 0; font-size: 1.1rem; }
+.panel dl { margin: 0.6rem 0 0; }
+.panel dd { overflow-wrap: anywhere; }
+.panel dd code { font-size: 0.85em; }
+.panel progress { display: block; box-sizing: border-box; width: 100%; margin: 0.45rem 0 0.2rem; }
 
 /* --- Forms */
 

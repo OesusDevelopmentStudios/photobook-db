@@ -123,7 +123,7 @@ def test_the_overview_shows_the_folders_the_environment_names(config: Config) ->
 def test_a_folder_only_known_inside_the_container_says_so(admin_browser: TestClient, shared: Path) -> None:
     folders = folders_on(admin_browser.get("/admin").text)  # no helper, nothing in the environment
 
-    assert folders["Database folder"].endswith("/data · in the container")
+    assert folders["Database folder"].endswith("/data · only in the container, lost with it")
 
 
 def test_a_server_outside_the_container_has_no_server_management(admin_browser: TestClient) -> None:

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
 from photobook_db.db.models import (
-    NOT_DELETED, AutoTagBlock, Deletion, Media, Namespace, Tag, TagImplication, User, media_tag
+    MEDIA_KINDS, NOT_DELETED, AutoTagBlock, Deletion, Media, Namespace, Tag, TagImplication, User, media_tag
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
@@ -110,6 +110,12 @@ POSITION_STEP = 1024
 # How long a deletion can be undone; then its media are deleted for good.
 DELETIONS_KEPT_FOR = timedelta(days=7)
 DELETION_PREVIEWS = 6  # media shown per deletion in the admin's history
+
+
+@dataclass(frozen=True)
+class KindSize:
+    count: int
+    file_size: int  # bytes, of all their files
 
 
 @dataclass(frozen=True)
@@ -550,10 +556,13 @@ class MediaService:
 
             return _record(session, media)
 
-    def media_count(self) -> int:
-        """Not counting deleted media"""
+    def library_size(self) -> dict[str, KindSize]:
+        """By media kind, "image" and "video"; without deleted media"""
+        query = select(Media.media_kind, func.count(), func.sum(Media.file_size)).where(NOT_DELETED)
         with self._database.session() as session:
-            return session.scalar(select(func.count()).select_from(Media).where(NOT_DELETED)) or 0
+            rows = session.execute(query.group_by(Media.media_kind)).all()
+
+        return dict.fromkeys(MEDIA_KINDS, KindSize(0, 0)) | {kind: KindSize(count, size) for kind, count, size in rows}
 
     def all_media_ids(self) -> list[int]:
         with self._database.session() as session:

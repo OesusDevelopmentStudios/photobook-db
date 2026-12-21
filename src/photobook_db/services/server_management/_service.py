@@ -3,6 +3,7 @@
 
 import os
 import re
+import shutil
 import threading
 import uuid
 from collections.abc import Callable
@@ -11,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
+from photobook_db.services.server_management._mounts import MOUNTS_FILE, source_of
 from photobook_db.services.server_management._status import HelperStatus, read_status
 from photobook_db.services.updates import AvailableUpdate
 from photobook_db.utils.problems import Problem, validation_error
@@ -25,6 +27,7 @@ MOVE_RESTART_TIME = timedelta(seconds=30)
 PORT_RANGE = range(1024, 65536)
 # Podman's volume syntax, systemd's specifiers and the helper's own rules leave these out of a folder name.
 _FORBIDDEN_IN_FOLDERS = re.compile(r"[\s\x00-\x1f\x7f:%\\\"'$`]")
+_VOLUME_FOLDER = re.compile(r"/volumes/([^/]+)/_data$")  # where Podman keeps a named volume
 _RELEASE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[.-][0-9A-Za-z.-]+)?")  # as the helper takes them
 
 
@@ -68,13 +71,20 @@ class HostFolder:
 
     path: str
     is_volume: bool = False  # the path is a Podman volume's name
-    in_container: bool = False  # the path inside the container, as nothing says where it is on the host
+    is_partial: bool = False  # its place on its disk: nothing says where the host has the disk mounted
+    in_container: bool = False  # a folder of the container alone, lost with it
 
 
 @dataclass(frozen=True)
 class HostFolders:
     library: HostFolder
     data: HostFolder  # the database and the thumbnails
+
+
+@dataclass(frozen=True)
+class DiskSpace:
+    free: int  # bytes
+    total: int
 
 
 class ServerManagement:
@@ -88,11 +98,13 @@ class ServerManagement:
         data_dir: Path,
         now: Callable[[], datetime] = utc_now,
         host_folders: tuple[Path | None, Path | None] = (None, None),
+        mounts_file: Path = MOUNTS_FILE,
     ) -> None:
         """library_dir and data_dir: the folders as the server sees them, to measure what a move takes; host_folders:
         the same two on the host, as far as the environment names them."""
         self._dir = manage_dir
         self._named_folders = host_folders
+        self._mounts_file = mounts_file
         self._folders = {RequestKind.LIBRARY_DIR: library_dir, RequestKind.DATA_DIR: data_dir}
         self._now = now
         self._lock = threading.Lock()  # between looking whether the helper is free and writing the request
@@ -104,7 +116,8 @@ class ServerManagement:
         return ManagementState(configured=True, status=read_status(self._dir / "status.json"), waiting=self._waiting())
 
     def host_folders(self) -> HostFolders:
-        """As the helper reports them, so right after a move too; else as the environment names them."""
+        """As the helper reports them, so right after a move too; else as the environment names them; else as far as
+        the container itself can tell."""
         status = self.current().status
         unit = None if status is None else status.unit
         library, data = self._named_folders
@@ -120,7 +133,25 @@ class ServerManagement:
         if named is not None:
             return HostFolder(str(named))
 
-        return HostFolder(str(own), in_container=self._dir is not None)  # only the container image sets the folder
+        if self._dir is None:  # only the container image sets the folder
+            return HostFolder(str(own))
+
+        source = source_of(own, self._mounts_file)
+        if source is None:
+            return HostFolder(str(own), in_container=True)
+
+        volume = _VOLUME_FOLDER.search(source)
+        return HostFolder(source, is_partial=True) if volume is None else HostFolder(volume.group(1), is_volume=True)
+
+    def disk_space(self) -> dict[RequestKind, DiskSpace | None]:
+        """Of the library folder's disk, and of the database folder's if that is another; None for a folder that
+        cannot be read, e.g. on a drive that is not there."""
+        library, data = (_disk_space(folder) for folder in self._folders.values())
+        spaces = {RequestKind.LIBRARY_DIR: library}
+        if library is None or data is None or data.total != library.total:
+            spaces[RequestKind.DATA_DIR] = data
+
+        return spaces
 
     def request_port(self, port: int) -> str:
         """The request's id. Raises 409 server_management_unavailable or server_management_busy, 422
@@ -240,3 +271,12 @@ class ServerManagement:
             written_at=written_at,
             timed_out=self._now() - written_at > REQUEST_TIMEOUT,
         )
+
+
+def _disk_space(folder: Path) -> DiskSpace | None:
+    try:
+        usage = shutil.disk_usage(folder)
+    except OSError:
+        return None
+
+    return DiskSpace(usage.free, usage.total)
