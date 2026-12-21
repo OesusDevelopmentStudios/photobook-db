@@ -3,6 +3,7 @@
 
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_, update
@@ -73,6 +74,12 @@ RATING_NAMESPACE = "rating"  # single-valued; every media item has one, and they
 CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
 # Besides these, namespaces with fixed values (ratings) have no owners
 _WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
+YEAR_TAG_PATTERN = "[0-9][0-9][0-9][0-9]"  # the name of a meta tag from year_tag(), as SQLite's GLOB finds it
+
+
+def year_tag(taken_at: datetime) -> TagName:
+    """The server gives it to every media item, also where only the file's date is known, as search and sorting do."""
+    return TagName(META_NAMESPACE, f"{taken_at.year:04}")
 
 
 # How many media have each tag, but not deleted ones. All its links, which SQLite counts in the index alone, less those

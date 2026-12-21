@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from sqlalchemy import delete, select
+from sqlalchemy import delete, insert, select
 
 from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag, media_tag
@@ -19,7 +19,7 @@ from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.media import MediaRecord
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.jobs import JobInfo, JobKind, MetaTagging
-from photobook_db.services.tags import TagName
+from photobook_db.services.tags import TagName, stored_tag_id, year_tag
 
 from ...helpers import PASSWORD, wait_for_job
 from ..library_services import LibraryServices
@@ -88,8 +88,12 @@ def test_gives_older_media_their_meta_tags(library: Library, worker: None) -> No
 
     assert job is not None
     assert library.finished(job).result == {"tagged": 2, "failed": []}
-    assert library.tags_of(still) == ["general:summer", "meta:gif", "meta:low_res", "meta:still_image", "rating:public"]
-    assert library.tags_of(moving) == ["general:summer", "meta:animated", "meta:gif", "meta:low_res", "rating:public"]
+    assert library.tags_of(still) == [
+        "general:summer", str(year_tag(still.taken_at)), "meta:gif", "meta:low_res", "meta:still_image", "rating:public"
+    ]
+    assert library.tags_of(moving) == [
+        "general:summer", str(year_tag(moving.taken_at)), "meta:animated", "meta:gif", "meta:low_res", "rating:public"
+    ]
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg is not installed")
@@ -99,7 +103,9 @@ def test_a_video_gets_the_meta_tags_of_a_video(library: Library, worker: None) -
     job = library.finished(library.meta_tagging.start_if_needed())  # type: ignore[arg-type]
 
     assert job.result == {"tagged": 1, "failed": []}
-    assert library.tags_of(video) == ["meta:low_res", "meta:mp4", "meta:no_sound", "meta:video", "rating:public"]
+    assert library.tags_of(video) == [
+        str(year_tag(video.taken_at)), "meta:low_res", "meta:mp4", "meta:no_sound", "meta:video", "rating:public"
+    ]
 
 
 def test_nothing_to_do_when_every_item_has_them(library: Library) -> None:
@@ -107,6 +113,17 @@ def test_nothing_to_do_when_every_item_has_them(library: Library) -> None:
     library.media.set_meta_tags(image.id, [TagName("meta", "gif")])
 
     assert library.meta_tagging.start_if_needed() is None
+
+
+def test_a_year_alone_does_not_mean_the_file_was_read(library: Library) -> None:
+    """The update to 0.4.0 gives every item its year, also in a library that never had the other meta tags."""
+    image = library.add_older_media("red")
+    with library.database.session() as session:
+        year_id = stored_tag_id(session, year_tag(image.taken_at))
+        session.execute(insert(media_tag), {"media_id": image.id, "tag_id": year_id})
+        session.commit()
+
+    assert library.meta_tagging.start_if_needed() is not None
 
 
 def test_is_not_queued_twice(library: Library) -> None:
@@ -134,4 +151,6 @@ def test_new_meta_tags_replace_the_old_ones_only(library: Library) -> None:
 
     library.media.set_meta_tags(image.id, [TagName("meta", "gif"), TagName("meta", "animated")])
 
-    assert library.tags_of(image) == ["general:summer", "meta:animated", "meta:gif", "rating:public"]
+    assert library.tags_of(image) == [
+        "general:summer", str(year_tag(image.taken_at)), "meta:animated", "meta:gif", "rating:public"
+    ]

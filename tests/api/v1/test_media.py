@@ -70,10 +70,12 @@ def test_upload_returns_the_media_object(client: TestClient, user_headers: dict[
 
 
 def test_upload_gets_its_meta_tags_from_the_server(client: TestClient, user_headers: dict[str, str]) -> None:
-    response = upload(client, user_headers, jpeg_bytes(size=(1600, 1200)))
+    metadata = {"original_filename": "beach.jpg", "file_mtime": "2015-07-14T12:00:00Z"}
+
+    response = upload(client, user_headers, jpeg_bytes(size=(1600, 1200)), metadata)
 
     assert [tag for tag in response.json()["tags"] if tag.startswith("meta:")] == [
-        "meta:hi_res", "meta:jpeg", "meta:still_image"
+        "meta:2015", "meta:hi_res", "meta:jpeg", "meta:still_image"
     ]
 
 

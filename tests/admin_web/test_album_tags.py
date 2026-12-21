@@ -3,14 +3,19 @@
 
 import html
 import re
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
+from photobook_db.db.models import Media
 from photobook_db.services.albums import AlbumNamespaceInfo, AlbumsService
 
+from ..helpers import upload_jpeg
 from .conftest import post
 from .test_menu import current_section
+from .test_recovery import delete, log_in_app
 
 PATH = "/admin/album-tags"
 
@@ -235,6 +240,24 @@ def test_deletes_a_tag_after_asking(admin_browser: TestClient, albums: AlbumsSer
     assert (response.status_code, response.headers["location"]) == (303, f"{PATH}/category/tags?deleted=true")
     assert tags_of(albums, "zoo") == ["general:summer"]
     assert ("comic", 0) not in listed(admin_browser, name="category")
+
+
+def test_shows_the_years_of_the_albums(admin_browser: TestClient, albums: AlbumsService) -> None:
+    """Of the oldest photo of each, but not of a deleted one; empty has none."""
+    user = log_in_app(admin_browser)
+    photos = {"red": ("trip", 2019), "blue": ("trip", 2015), "green": ("zoo", 2015), "teal": ("zoo", 2001)}
+    ids = {colour: upload_jpeg(admin_browser, user, colour, [f"album:{tag}"]) for colour, (tag, _) in photos.items()}
+    with admin_browser.app.state.database.session() as session:
+        for colour, (_tag, year) in photos.items():
+            session.execute(update(Media).where(Media.id == ids[colour]).values(taken_at=datetime(year, 5, 1)))
+        session.commit()
+
+    assert listed(admin_browser, name="meta") == [("2001", 1), ("2015", 1)]
+
+    delete(admin_browser, user, [ids["teal"]])
+
+    assert listed(admin_browser, name="meta") == [("2015", 2)]
+    assert listed(admin_browser, "?search=2016", name="meta") == []
 
 
 def test_the_servers_tags_are_only_shown(admin_browser: TestClient, albums: AlbumsService) -> None:

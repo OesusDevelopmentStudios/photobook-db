@@ -62,7 +62,7 @@ def test_an_album_says_all_about_itself(request_albums: Request, photos: dict[st
         "name": "trip 2015",
         "rating": "public",
         "rating_is_chosen": False,
-        "tags": ["category:comic", "general:summer"],
+        "tags": ["category:comic", "general:summer", "meta:2015"],  # the year of its oldest photo
         "media_count": 3,
         "cover": {"id": photos["blue"], "thumbnail": f"/api/v1/media/{photos['blue']}/thumbnail"},
         "taken_from": "2015-07-14T23:30:00",
@@ -89,6 +89,9 @@ def test_an_album_says_all_about_itself(request_albums: Request, photos: dict[st
         ("zoo|days", {"beach", "zoo"}),
         ("zoo@sample_artist", set()),
         ("year:2015", {"trip_2015"}),
+        ("meta:2015", {"trip_2015"}),
+        ("meta:2019", set()),  # its newest photo's
+        ("-meta:2015 summer", {"beach"}),
         ("date:2015-12-24", {"trip_2015"}),  # between its photos
         ("date:2015-07-14", {"trip_2015"}),
         ("date:2015-07-13", set()),
@@ -177,7 +180,8 @@ def test_a_new_album_that_will_not_do_is_not_made(
 def test_changes_only_what_is_given(request_albums: Request, photos: dict[str, int]) -> None:
     def change(**changes: object) -> tuple[object, ...]:
         album = request_albums("PATCH", "/beach", changes).json()
-        return album["name"], album["rating"], album["rating_is_chosen"], album["tags"]
+        own_tags = [tag for tag in album["tags"] if tag != "meta:2018"]
+        return album["name"], album["rating"], album["rating_is_chosen"], own_tags
 
     assert change(rating="private") == ("Sunny Days", "private", True, ["general:summer"])
     assert change(name="At sea") == ("At sea", "private", True, ["general:summer"])
@@ -186,6 +190,15 @@ def test_changes_only_what_is_given(request_albums: Request, photos: dict[str, i
     )
     assert change(rating=None) == ("At sea", "public", False, ["category:comic"])
     assert change() == ("At sea", "public", False, ["category:comic"])
+
+
+def test_an_albums_year_follows_its_photos(
+    client: TestClient, request_albums: Request, user_headers: dict[str, str], photos: dict[str, int]
+) -> None:
+    body = {"media_ids": [photos["green"], photos["yellow"]], "remove_tags": ["album:trip_2015"]}
+    client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
+
+    assert request_albums("GET", "/trip_2015").json()["tags"] == ["category:comic", "general:summer", "meta:2019"]
 
 
 def test_a_new_tag_keeps_the_photos_and_their_order(
@@ -244,7 +257,8 @@ def test_an_unknown_album_is_not_found(request_albums: Request) -> None:
 @pytest.mark.parametrize(
     ("params", "tags"),
     [
-        ({}, ["general:summer", "category:comic"]),
+        ({}, ["general:summer", "category:comic", "meta:2015", "meta:2018", "meta:2020"]),
+        ({"prefix": "20"}, ["meta:2015", "meta:2018", "meta:2020"]),
         ({"limit": 1}, ["general:summer"]),
         ({"prefix": "Co"}, ["category:comic"]),
         ({"prefix": "category:"}, ["category:comic"]),
@@ -259,7 +273,7 @@ def test_suggests_album_tags(
     items = client.get("/api/v1/album-tags", params=params, headers=user_headers).json()["items"]
 
     assert [item["tag"] for item in items] == tags
-    assert all(item["album_count"] == {"general:summer": 2, "category:comic": 1}[item["tag"]] for item in items)
+    assert all(item["album_count"] == (2 if item["tag"] == "general:summer" else 1) for item in items)
 
 
 def test_lists_the_album_namespaces(client: TestClient, user_headers: dict[str, str]) -> None:

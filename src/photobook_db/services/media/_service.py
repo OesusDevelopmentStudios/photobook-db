@@ -39,6 +39,7 @@ from photobook_db.services.tags import (
     TagName,
     TagsService,
     MergedImplications,
+    YEAR_TAG_PATTERN,
     is_tag,
     conflicting_values,
     implied_tags,
@@ -48,6 +49,7 @@ from photobook_db.services.tags import (
     stored_tag_id,
     tag_id_query,
     with_owner,
+    year_tag,
 )
 from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
@@ -257,23 +259,30 @@ class MediaService:
         return len(unique_ids)
 
     def set_meta_tags(self, media_id: int, meta_tags: list[TagName]) -> None:
-        """No restrictions apply: the tags describe the file, and no user asked for them. Raises 404 not_found."""
+        """The file's; its year stays. No restrictions apply: they describe the file, and no user asked for them. Raises
+        404 not_found."""
         with self._database.session() as session:
             media = session.get(Media, media_id)
             if media is None:
                 raise Problem(404, "not_found", "Not found")
 
+            meta_tags = [*meta_tags, year_tag(media.taken_at)]
             current = _tags_of(session, [media_id]).get(media_id, [])
             outdated = {tag for tag in current if tag.namespace == META_NAMESPACE and tag not in meta_tags}
             self._change_tags(session, [media], [media_id], meta_tags, outdated, _no_check)
             session.commit()
 
     def ids_without_meta_tags(self) -> list[int]:
+        """Whose files were not read for them; the year does not come from there."""
         has_meta_tag = (
             select(media_tag.c.media_id)
             .join(Tag, Tag.id == media_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
-            .where(Namespace.name == META_NAMESPACE, media_tag.c.media_id == Media.id)
+            .where(
+                Namespace.name == META_NAMESPACE,
+                Tag.name.op("NOT GLOB")(YEAR_TAG_PATTERN),
+                media_tag.c.media_id == Media.id,
+            )
             .exists()
         )
         with self._database.session() as session:

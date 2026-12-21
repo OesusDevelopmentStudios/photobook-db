@@ -994,6 +994,30 @@ def test_the_update_marks_copyright_tags_as_following_from_owners(database_path:
     assert schema(database_path) == before
 
 
+def test_the_update_gives_every_item_the_tag_of_its_year(database_path: Path) -> None:
+    add_ratings(database_path)
+    migrate(database_path, "0011_copyright_by_hand")
+    execute(database_path, "UPDATE media SET taken_at = '1999-12-31 23:59:59.000000' WHERE id = 1")
+    before = rows(database_path, "SELECT media_id, tag_id, added_at, origin FROM media_tag ORDER BY 1, 2")
+    tags = rows(database_path, "SELECT id, namespace_id, name FROM tag ORDER BY id")
+    years = rows(database_path, "SELECT id, substr(taken_at, 1, 4), 'user' FROM media ORDER BY id")
+
+    migrate(database_path, "0012_year_tags")
+
+    assert ("1999" in {year for _id, year, _origin in years}) and len({year for _id, year, _origin in years}) > 1
+    assert rows(
+        database_path,
+        "SELECT media_id, tag.name, origin FROM media_tag JOIN tag ON tag.id = media_tag.tag_id "
+        "JOIN namespace ON namespace.id = tag.namespace_id "
+        "WHERE namespace.name = 'meta' AND tag.name GLOB '[0-9][0-9][0-9][0-9]' ORDER BY media_id",
+    ) == years
+
+    migrate(database_path, "0011_copyright_by_hand", downgrade=True)
+
+    assert rows(database_path, "SELECT media_id, tag_id, added_at, origin FROM media_tag ORDER BY 1, 2") == before
+    assert rows(database_path, "SELECT id, namespace_id, name FROM tag ORDER BY id") == tags
+
+
 @pytest.mark.parametrize(
     "statement",
     [

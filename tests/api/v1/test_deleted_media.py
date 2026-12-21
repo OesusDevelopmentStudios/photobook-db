@@ -118,7 +118,8 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
 
 def check_album_tags_leave_it_out(client: TestClient, setup: Setup) -> None:
     client.app.state.albums.change("gone", add_tags=["summer"])
-    assert client.get("/api/v1/album-tags", headers=setup.admin).json()["items"] == []
+    params = {"prefix": "general:"}
+    assert client.get("/api/v1/album-tags", params=params, headers=setup.admin).json()["items"] == []
 
 
 def tells_of_no_item(client: TestClient, setup: Setup) -> None:

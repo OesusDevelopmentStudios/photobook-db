@@ -21,7 +21,7 @@ from photobook_db.services.importer._meta_tags import meta_tags
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.storage import StorageService, file_name
-from photobook_db.services.tags import TagName, TagsService
+from photobook_db.services.tags import TagName, TagsService, year_tag
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
@@ -166,8 +166,8 @@ class ImporterService:
             self._check_size(incoming, facts)
             given_tags = self._tags.resolve_tags(list(metadata.tags))
             restrictions.check_tags_given(given_tags)
-            given_tags += meta_tags(facts)
             taken_at = self._taken_at(metadata, facts)
+            given_tags += [*meta_tags(facts), year_tag(taken_at.time)]
             # The final tags: they choose the folder, and an implied tag may be one the user is restricted from
             tags = self._media.completed_tags(given_tags, restrictions.check_tags_allowed)
         except Exception:

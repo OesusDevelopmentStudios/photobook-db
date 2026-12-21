@@ -35,9 +35,11 @@ from photobook_db.services.tags._service import (
     TagPage,
     TagSort,
     TagsService,
+    YEAR_TAG_PATTERN,
     conflicting_values,
     implied_tags,
     merged_implications,
+    year_tag,
 )
 
 __all__ = [
@@ -57,6 +59,7 @@ __all__ = [
     "TagPage",
     "TagSort",
     "TagsService",
+    "YEAR_TAG_PATTERN",
     "conflicting_values",
     "default_album_name",
     "implied_tags",
@@ -73,4 +76,5 @@ __all__ = [
     "stored_tag_id",
     "tag_id_query",
     "with_owner",
+    "year_tag",
 ]

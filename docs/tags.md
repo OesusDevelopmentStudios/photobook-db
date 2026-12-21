@@ -19,7 +19,7 @@ A tag is written `namespace:name`, e.g. `author:sample_artist` or `general:beach
 | `character` | any number | who is in it |
 | `general` | any number | anything else |
 | `album` | any number | the albums it is in, in their own order |
-| `meta` | any number | set by the server from the file (e.g. `meta:video`); nobody else changes them |
+| `meta` | any number | set by the server: the year it was taken (`meta:2015`) and facts of the file (e.g. `meta:video`) |
 | `copyright` | any number | whose it is: set by hand, and by the owners of its other tags (see below) |
 
 Every photo and video has a rating: without one it gets the most open. Another rating replaces it, but it cannot be
@@ -33,7 +33,7 @@ Each user can have a **highest rating** (under **Users**): they see photos and v
 not exist for them. When that rating is deleted, the user's limit becomes the next more open one, so nobody sees more.
 
 Albums have tags of their own too, on the **Album Tags** page: `category` (one; the admin sets its values), `general`,
-`copyright`, `meta` (set by the server) and namespaces you add. They are apart from the photos' and videos' tags, even
+`copyright`, `meta` (set by the server: the year of its oldest photo or video) and namespaces you add. They are apart from the photos' and videos' tags, even
 where a namespace has the same name, and have no owners or implications. The `album` tags of photos and videos stay
 under **Media Tags**.
 

@@ -3,7 +3,7 @@
 
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from itertools import groupby
@@ -23,6 +23,7 @@ from photobook_db.services.tags import (
     TagsService,
     normalized_name_prefix,
     normalized_tag_name,
+    year_tag,
 )
 from photobook_db.utils.problems import Problem, validation_error
 
@@ -48,7 +49,7 @@ class AlbumMedia:
 
 @dataclass(frozen=True)
 class UserAlbum:
-    details: AlbumDetails
+    details: AlbumDetails  # with the year of its oldest media among its tags
     media: AlbumMedia | None  # None: it is empty
 
 
@@ -78,11 +79,15 @@ class AlbumLibrary:
         """order: None for A to Z, or the newest or largest first. Raises 400 invalid_query."""
         condition = parse_album_query(query, [namespace.name for namespace in self._albums.namespaces()])
         details = self._albums.all_details()
-        found = [
-            UserAlbum(details[tag], media)
+        albums = [
+            _with_year(details[tag], media)
             for tag, media in sorted(self._seen_media(restrictions).items())
             if tag in details  # else it was made since they were read
-            and album_matches(condition, details[tag], media.taken_from.date(), media.taken_to.date())
+        ]
+        found = [
+            album
+            for album in albums
+            if album_matches(condition, album.details, album.media.taken_from.date(), album.media.taken_to.date())
         ]
         descending = sort != AlbumSort.NAME if order is None else order == Order.DESC
         return sorted(found, key=_SORT_KEYS[sort], reverse=descending)
@@ -158,7 +163,8 @@ class AlbumLibrary:
         if media is None and self._has_media(tag):
             return None
 
-        return UserAlbum(self._albums.details(tag), media)
+        details = self._albums.details(tag)
+        return UserAlbum(details, None) if media is None else _with_year(details, media)
 
     def _exists(self, tag: str) -> bool:
         return self._tags.tag_exists(TagName(ALBUM_NAMESPACE, tag))
@@ -220,6 +226,12 @@ class AlbumLibrary:
         )
         with self._database.session() as session:
             return session.scalar(media) is not None
+
+
+def _with_year(details: AlbumDetails, media: AlbumMedia) -> UserAlbum:
+    """Not stored: it depends on what the user sees, and changes as media come and go."""
+    tags = sorted([*details.tags, year_tag(media.taken_from)], key=lambda tag: (tag.namespace, tag.name))
+    return UserAlbum(replace(details, tags=tuple(tags)), media)
 
 
 _SORT_KEYS = {

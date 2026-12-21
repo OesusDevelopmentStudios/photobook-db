@@ -3,14 +3,15 @@
 
 from dataclasses import dataclass
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import Select, delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import AlbumNamespace, AlbumTag, album_tag_link
+from photobook_db.db.models import NOT_DELETED, Album, AlbumNamespace, AlbumTag, Media, album_tag_link, media_tag
 from photobook_db.services.albums._service import AlbumNamespaceInfo, AlbumsService
 from photobook_db.services.tags import (
+    META_NAMESPACE,
     RATING_NAMESPACE,
     TagName,
     TagSort,
@@ -90,7 +91,7 @@ class AlbumTagAdmin:
 
     def tags(self, namespace: str, prefix: str = "", sort: TagSort = TagSort.MOST_USED) -> list[AlbumTagUse]:
         """Those starting with the prefix; equally used ones by name"""
-        query = (
+        query = _years() if namespace == META_NAMESPACE else (
             select(AlbumTag.name, func.count(album_tag_link.c.album_id))
             .join(AlbumNamespace)
             .outerjoin(album_tag_link, album_tag_link.c.tag_id == AlbumTag.id)
@@ -192,6 +193,20 @@ class AlbumTagAdmin:
             raise Problem(
                 422, "namespace_read_only", "The server sets these tags", f"Nobody else changes {namespace} tags."
             )
+
+
+def _years() -> Select[tuple[str, int]]:
+    """The albums' meta tags are not stored: each has the year of its oldest media."""
+    links = media_tag.c
+    oldest = (
+        select(func.min(Media.taken_at).label("taken_at"))
+        .join(media_tag, links.media_id == Media.id)
+        .where(links.tag_id.in_(select(Album.tag_id)), NOT_DELETED)
+        .group_by(links.tag_id)
+        .subquery()
+    )
+    year = func.strftime("%Y", oldest.c.taken_at)
+    return select(year, func.count()).group_by(year).order_by(year)
 
 
 def _namespace_id(session: Session, name: str) -> int:

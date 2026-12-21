@@ -4,11 +4,14 @@
 """An album above a user's highest rating does not exist for them, while its photos they may see do."""
 
 from dataclasses import dataclass
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from sqlalchemy import update
 
+from photobook_db.db.models import Media
 from photobook_db.services.auth import Role, UserLimits
 
 from ...helpers import PASSWORD, jpeg_bytes, upload, upload_jpeg
@@ -160,6 +163,18 @@ def test_nobody_rates_an_album_out_of_their_sight(setup: Setup) -> None:
     assert {album["tag"] for album in setup.get("/albums").json()["items"]} == {"holiday", "surprise"}
     assert answer("PATCH", "/holiday", {"rating": "public"}).json()["rating_is_chosen"] is True
     assert answer("PATCH", "/holiday", {"rating": None}).json()["rating_is_chosen"] is False
+
+
+def test_its_year_is_that_of_the_photos_the_user_sees(setup: Setup) -> None:
+    """Else the year of a stricter photo would show."""
+    with setup.client.app.state.database.session() as session:
+        for media_id, year in ((setup.private, 2001), (setup.beach, 2015)):
+            session.execute(update(Media).where(Media.id == media_id).values(taken_at=datetime(year, 5, 1)))
+        session.commit()
+    setup.client.app.state.albums.change("surprise", rating="public")
+
+    assert setup.get("/albums/surprise").json()["tags"] == ["meta:2015"]
+    assert setup.get("/albums/surprise", setup.admin).json()["tags"] == ["meta:2001"]
 
 
 def test_who_emptied_an_album_can_fill_it_again(setup: Setup) -> None:

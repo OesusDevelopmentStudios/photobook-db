@@ -250,7 +250,8 @@ def check_album_tags_leave_its_albums_out(client: TestClient, setup: Setup) -> N
     fill_albums(client, setup)
 
     response = client.get("/api/v1/album-tags", headers=setup.restricted_user)
-    assert response.json()["items"] == [{"tag": "general:about_trip", "album_count": 1}]
+    counts = {item["tag"]: item["album_count"] for item in response.json()["items"] if item["tag"][:5] != "meta:"}
+    assert counts == {"general:about_trip": 1}
 
 
 def tells_of_no_item(client: TestClient, setup: Setup) -> None:

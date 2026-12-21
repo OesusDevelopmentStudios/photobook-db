@@ -117,7 +117,7 @@ def test_gives_older_media_their_meta_tags_when_it_starts(config: Config) -> Non
 
         tags = [str(tag) for tag in media.get_media(1).tags]
 
-    assert tags == ["meta:low_res", "meta:png", "meta:still_image", "rating:public"]
+    assert tags == ["meta:2026", "meta:low_res", "meta:png", "meta:still_image", "rating:public"]
 
 
 def _png_bytes() -> bytes:
