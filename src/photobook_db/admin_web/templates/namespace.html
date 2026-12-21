@@ -90,7 +90,7 @@ so they cannot be added, renamed or deleted here.</p>
 <p class="hint">Most used first. A {{ kind }}'s own page has more, such as Delete.
 {% if fixed %}Renaming a value renames it on every photo and video; deleting one takes it off all of them.
 {% elif admin_may_change %}Renaming to an existing tag merges the two. A tag stays in its namespace.
-Restricted tags and hidden filters follow.{% endif %}
+Restricted tags follow.{% endif %}
 </p>
 {% if next_cursor or cursor %}
 {% set first_page_path = tags_path ~ "?search=" ~ (search | urlencode) %}

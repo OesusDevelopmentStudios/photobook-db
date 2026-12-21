@@ -14,7 +14,6 @@ from photobook_db.services.auth import AuthService
 from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.jobs import Relayout
 from photobook_db.services.media import AutomaticChange, MediaRecord
-from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagName
 
@@ -38,12 +37,9 @@ class Library(LibraryServices):
         super().__init__(database, tmp_path)
         self.access = AccessService(database, self.tags.namespace_names)
         self.auth = AuthService(database)
-        preferences = PreferencesService(database, self.tags.namespace_names)
         relayout = Relayout(self.jobs, self.media)
         self.auto_tagging = AutoTaggingSettings(database, self.settings, self.tags, self.access)
-        self.tag_admin = TagAdmin(
-            self.tags, self.media, self.access, preferences, self.storage, relayout, self.auto_tagging
-        )
+        self.tag_admin = TagAdmin(self.tags, self.media, self.access, self.storage, relayout, self.auto_tagging)
 
     def rename(self, old_tag: str, new_tag: str) -> None:
         """As the admin does: no file moves here, the worker does not run."""

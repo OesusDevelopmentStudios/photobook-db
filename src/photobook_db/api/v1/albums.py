@@ -2,16 +2,14 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 from datetime import datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, Field
 
 from photobook_db.api.v1.dependencies import (
     CurrentAuthentication,
     CurrentRestrictions,
     MediaServiceDependency,
-    PreferencesServiceDependency,
     TagAdminDependency,
     SearchServiceDependency,
 )
@@ -52,25 +50,8 @@ class AlbumMove(BaseModel):
     before_media_id: Int64 | None = Field(description="They go just before this one; null: at the end of the album")
 
 
-@router.get("", summary="Albums, most recently changed first", responses=problem_responses(401, 422))
-def list_albums(
-    authentication: CurrentAuthentication,
-    restrictions: CurrentRestrictions,
-    search: SearchServiceDependency,
-    preferences: PreferencesServiceDependency,
-    include_hidden: Annotated[
-        bool,
-        Query(
-            description=(
-                "Also albums with photos or videos that your hidden-by-default filters match. Deprecated: apps from "
-                "0.3.2 on send true; removed in 0.4.0, when nothing is hidden by default any more."
-            ),
-            deprecated=True,
-        ),
-    ] = False,
-) -> AlbumList:
-    hidden_filters = () if include_hidden else tuple(preferences.hidden_filters(authentication.user.id))
-    albums = search.albums(restrictions.visible_media_filter(), hidden_filters)
+@router.get("", summary="Albums, most recently changed first", responses=problem_responses(401))
+def list_albums(restrictions: CurrentRestrictions, search: SearchServiceDependency) -> AlbumList:
     return AlbumList(
         items=[
             Album(
@@ -82,7 +63,7 @@ def list_albums(
                 ),
                 last_changed_at=as_utc(album.last_changed_at),
             )
-            for album in albums
+            for album in search.albums(restrictions.visible_media_filter())
         ]
     )
 

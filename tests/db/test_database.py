@@ -778,10 +778,30 @@ def test_a_database_of_the_pre_release_is_taken_as_of_0_3_3(database_path: Path)
     add_category_settings(database_path)
     execute(database_path, "UPDATE alembic_version SET version_num = '0006_auto_tag_categories'")
 
-    open_database(database_path).close()
+    migrate(database_path, RELEASE_0_3_3)
 
     assert rows(database_path, "SELECT version_num FROM alembic_version") == [(RELEASE_0_3_3,)]
     assert rows(database_path, "SELECT mode, model FROM auto_tag_category") == [("tagging", "photos")]
+
+
+def test_the_hidden_filters_go_and_restrictions_stay(database_path: Path, tmp_path: Path) -> None:
+    migrate(database_path, RELEASE_0_3_0)
+    add_0_2_0_rows(database_path)
+    add_tags_with_at_signs(database_path)
+    migrate(database_path, RELEASE_0_3_3)
+    restrictions = rows(database_path, "SELECT * FROM user_restriction ORDER BY user_id, term")
+    assert restrictions and rows(database_path, "SELECT * FROM user_pref")
+
+    migrate(database_path, "head")
+
+    assert "user_pref" not in [name for _type, name, _sql in schema(database_path)]
+    assert rows(database_path, "SELECT * FROM user_restriction ORDER BY user_id, term") == restrictions
+
+    migrate(database_path, RELEASE_0_3_3, downgrade=True)
+
+    fresh_0_3_3 = tmp_path / "fresh.sqlite3"
+    migrate(fresh_0_3_3, RELEASE_0_3_3)
+    assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_3))
 
 
 @pytest.mark.parametrize(

@@ -11,7 +11,7 @@
 <p>You are about to merge <code>{{ old }}</code> into the existing tag <code>{{ new }}</code>. Its
 {{ old_count | photos_and_videos }} {{ "gets" if old_count == 1 else "get" }} <code>{{ new }}</code> instead
 {%- if new_count %} ({{ new_count | photos_and_videos }} {{ "has" if new_count == 1 else "have" }} it now){% endif %}, and
-<code>{{ old }}</code> is deleted; this cannot be undone. Restricted tags and hidden filters follow.</p>
+<code>{{ old }}</code> is deleted; this cannot be undone. Restricted tags follow.</p>
 {% include "_merge_details.html" %}
 
 <form method="post" action="{{ tag_path }}/rename">

@@ -271,13 +271,6 @@ class FileMove(Base):
     created_at: Mapped[datetime]
 
 
-class UserPreferences(Base):
-    __tablename__ = "user_pref"
-
-    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
-    hidden_filters: Mapped[list[str]] = mapped_column(JSON)
-
-
 class UserRestriction(Base):
     __tablename__ = "user_restriction"
 

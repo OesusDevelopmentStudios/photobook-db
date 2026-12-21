@@ -29,25 +29,9 @@ def test_the_api_calls_them_media(config: Config) -> None:
     assert [name for name in names if "image" in name.lower()] == []
 
 
-def test_only_the_hidden_filters_are_deprecated(config: Config) -> None:
-    """Apps before 0.3.2 use them; later ones keep library tabs instead. Removed in 0.4.0."""
-    schema = create_app(config).openapi()
-    deprecated = [
-        f"{method.upper()} {path}{'' if detail is operation else '?' + detail['name']}"
-        for path, path_item in schema["paths"].items()
-        for method, operation in path_item.items()
-        for detail in [operation, *operation.get("parameters", [])]
-        if detail.get("deprecated")
-    ]
-
-    assert sorted(deprecated) == [
-        "GET /api/v1/albums?include_hidden",
-        "GET /api/v1/media?include_hidden",
-        "GET /api/v1/preferences",
-        "PUT /api/v1/preferences",
-    ]
-    preferences = schema["paths"]["/api/v1/preferences"]
-    assert all("Removed in 0.4.0." in preferences[method]["description"] for method in ("get", "put"))
+def test_nothing_is_deprecated(config: Config) -> None:
+    """Before 1.0 a new 0.x line may change the API, so what goes is removed there at once."""
+    assert '"deprecated"' not in json.dumps(create_app(config).openapi())
 
 
 def test_every_number_the_api_takes_has_limits(config: Config) -> None:

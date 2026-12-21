@@ -10,8 +10,7 @@ from sqlalchemy import select
 
 from photobook_db.db import Database
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
-from photobook_db.services.search import TagMatch, apply_hidden_filters, matching_condition, parse_query, tag_matches
-from photobook_db.services.search._hidden_filters import mentioned_tags
+from photobook_db.services.search import TagMatch, matching_condition, parse_query, tag_matches
 from photobook_db.services.tags import TagName
 
 from ...helpers import NAMESPACES
@@ -73,13 +72,10 @@ def library(database: Database) -> Database:
     return database
 
 
-def found(database: Database, query: str, hidden_filters: list[str] | None = None) -> set[str]:
-    tree = parse_query(query, NAMESPACES)
-    if hidden_filters:
-        tree = apply_hidden_filters(query, tree, hidden_filters, NAMESPACES).tree
-
+def found(database: Database, query: str) -> set[str]:
+    condition = matching_condition(parse_query(query, NAMESPACES))
     with database.session() as session:
-        file_names = session.scalars(select(Media.original_filename).where(matching_condition(tree)))
+        file_names = session.scalars(select(Media.original_filename).where(condition))
         return {file_name.removesuffix(".jpg") for file_name in file_names}
 
 
@@ -107,49 +103,6 @@ def found(database: Database, query: str, hidden_filters: list[str] | None = Non
 )
 def test_finds_the_matching_media(library: Database, query: str, expected: set[str]) -> None:
     assert found(library, query) == expected
-
-
-def effective_query(query: str, hidden_filters: list[str]) -> str:
-    return apply_hidden_filters(query, parse_query(query, NAMESPACES), hidden_filters, NAMESPACES).effective_query
-
-
-def test_hidden_filter_hides_media_from_the_default_view(library: Database) -> None:
-    assert found(library, "", ["rating:private"]) == {"beach", "duo", "family", "untagged"}
-    assert effective_query("", ["rating:private"]) == "-rating:private"
-
-
-def test_searching_for_a_hidden_tag_shows_it(library: Database) -> None:
-    assert found(library, "rating:private", ["rating:private"]) == {"sunset_art"}
-    assert effective_query("rating:private", ["rating:private"]) == "rating:private"
-
-
-def test_mentioning_the_tag_negatively_also_skips_the_filter() -> None:
-    assert effective_query("-rating:private", ["rating:private"]) == "-rating:private"
-
-
-def test_filter_and_query_overlap_through_wildcards() -> None:
-    assert effective_query("character:hero", ["character:*"]) == "character:hero"
-    assert effective_query("character:*", ["character:hero"]) == "character:*"
-
-
-def test_filter_with_several_tags_is_added_as_one_term(library: Database) -> None:
-    hidden_filters = ["rating:private|restricted"]
-
-    assert found(library, "category:artwork", hidden_filters) == set()
-    assert effective_query("category:artwork", hidden_filters) == "category:artwork -rating:private|restricted"
-
-
-def test_each_filter_is_checked_on_its_own() -> None:
-    assert effective_query("rating:private", ["rating:private", "category:refs"]) == "rating:private -category:refs"
-
-
-def test_lists_the_tags_a_query_mentions() -> None:
-    tree = parse_query("-rating:private|(album:a*,year:2025)", NAMESPACES)
-
-    assert mentioned_tags(tree) == [
-        TagMatch("rating", "private"),
-        TagMatch("album", "a", any_name_starting=True),
-    ]
 
 
 @pytest.mark.parametrize("query", ["category:artwork", "author:first*", "character:*", "summer"])

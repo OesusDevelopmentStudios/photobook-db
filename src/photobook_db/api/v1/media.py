@@ -18,7 +18,6 @@ from photobook_db.api.v1.dependencies import (
     ImporterServiceDependency,
     ImportFailuresDependency,
     UploadsInProgressDependency,
-    PreferencesServiceDependency,
     PreviewsServiceDependency,
     RotationServiceDependency,
     SearchServiceDependency,
@@ -43,16 +42,6 @@ router = APIRouter(prefix="/media", tags=["media"])
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
 SearchText = Annotated[str, Query(max_length=2000, description="Search query, e.g. category:artwork -rating:private")]
-IncludeHidden = Annotated[
-    bool,
-    Query(
-        description=(
-            "Also the media your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true, as hidden "
-            "filters became their library tabs; removed in 0.4.0, when nothing is hidden by default any more."
-        ),
-        deprecated=True,
-    ),
-]
 AlbumName = Annotated[
     str | None, Query(max_length=200, description="Only this album's media: the name of an album: tag, e.g. trip")
 ]
@@ -111,12 +100,6 @@ class MediaObject(BaseModel):
 class MediaList(BaseModel):
     items: list[MediaObject]
     next_cursor: str | None = Field(description="Pass as `cursor` for the next page; null on the last page")
-    effective_query: str = Field(
-        description="The query with the hidden-by-default filters that were added. Deprecated: apps from 0.3.2 on "
-        "send include_hidden=true, so it is the query as sent; removed in 0.4.0, when nothing is hidden by default any "
-        "more.",
-        deprecated=True,
-    )
     total: int | None = Field(description="All media the search finds, over all its pages; on the first page only")
 
 
@@ -197,22 +180,18 @@ _UPLOAD_REQUEST_BODY = {
 
 @router.get("", summary="Search and list photos and videos", responses=problem_responses(400, 401, 422))
 def search_media(
-    authentication: CurrentAuthentication,
     restrictions: CurrentRestrictions,
     search: SearchServiceDependency,
     media_service: MediaServiceDependency,
-    preferences: PreferencesServiceDependency,
     q: SearchText = "",
     sort: Annotated[Sort, Query(description="album: the order media were added to `album`; needs it")] = Sort.TAKEN_AT,
     order: Annotated[Order, Query(description="Ignored for sort=random and sort=album")] = Order.DESC,
     seed: Annotated[Int64 | None, Query(description="Required for sort=random: same seed, same order")] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: Annotated[str | None, Query(max_length=500, description="next_cursor of the previous page")] = None,
-    include_hidden: IncludeHidden = False,
     album: AlbumName = None,
     media_kind: MediaKindFilter = None,
 ) -> MediaList:
-    hidden_filters = [] if include_hidden else preferences.hidden_filters(authentication.user.id)
     request = SearchRequest(
         query=q,
         sort=sort,
@@ -220,20 +199,15 @@ def search_media(
         seed=seed,
         limit=limit,
         cursor=cursor,
-        hidden_filters=tuple(hidden_filters),
         album=album,
         media_kind=media_kind,
     )
     visible_media = restrictions.visible_media_filter()
     page = search.search(request, visible_media)
-    total = None
-    if cursor is None:
-        total = search.count(q, tuple(hidden_filters), visible_media, album, media_kind)
-
+    total = search.count(q, visible_media, album, media_kind) if cursor is None else None
     return MediaList(
         items=[_media_object(record) for record in media_service.get_media_list(page.media_ids)],
         next_cursor=page.next_cursor,
-        effective_query=page.effective_query,
         total=total,
     )
 

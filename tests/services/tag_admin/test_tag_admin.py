@@ -14,7 +14,6 @@ from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.media import MediaRecord
 from photobook_db.services.jobs import JobInfo, JobKind, Relayout
-from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagName
 
@@ -26,13 +25,10 @@ class Library(LibraryServices):
     def __init__(self, database: Database, tmp_path: Path) -> None:
         super().__init__(database, tmp_path)
         self.access = AccessService(database, self.tags.namespace_names)
-        self.preferences = PreferencesService(database, self.tags.namespace_names)
         relayout = Relayout(self.jobs, self.media)
         self.jobs.register(JobKind.RELAYOUT, relayout.run)
         self.auto_tagging = AutoTaggingSettings(database, self.settings, self.tags, self.access)
-        self.tag_admin = TagAdmin(
-            self.tags, self.media, self.access, self.preferences, self.storage, relayout, self.auto_tagging
-        )
+        self.tag_admin = TagAdmin(self.tags, self.media, self.access, self.storage, relayout, self.auto_tagging)
         self.auth = AuthService(database)
         self.admin = self.auth.create_user("admin_user", PASSWORD, Role.ADMIN)
         self.restricted_user = self.auth.create_user("restricted_user", PASSWORD, Role.USER)
@@ -188,15 +184,13 @@ def test_deleting_a_folder_tag_moves_the_files(library: Library) -> None:
     assert library.folder_of(image) == "photo/_unknown/2024"
 
 
-def test_restrictions_and_hidden_filters_follow_a_rename(library: Library) -> None:
+def test_restrictions_follow_a_rename(library: Library) -> None:
     restrict(library, library.restricted_user.id, ["rating:private", "character:*"])
-    library.preferences.set_hidden_filters(library.restricted_user.id, ["rating:private|public", "beach"])
     image = library.add_media("red", ("rating:private",))
 
     library.rename("rating:private", "rating:secret")
 
     assert library.access.restricted_tags(library.restricted_user.id) == ["character:*", "rating:secret"]
-    assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:secret|rating:public", "beach"]
     restricted_user_restrictions = library.access.restrictions_for(library.restricted_user)
     assert not library.media.is_visible(image.id, restricted_user_restrictions)
 
@@ -205,15 +199,12 @@ def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -
     library.tags.create_namespace("weather", single_value=False)
     image = library.add_media("red", ("weather:sunny", "beach"))
     restrict(library, library.restricted_user.id, ["weather:*", "rating:private"])
-    # "weather:sunny|beach" would mean weather:beach too: a prefix at a term's start applies to all of it
-    library.preferences.set_hidden_filters(library.restricted_user.id, ["weather:sunny|general:beach", "weather:*"])
 
     library.tag_admin.delete_namespace("weather")
 
     assert "weather" not in library.tags.namespace_names()
     assert library.tags_of(image) == ["general:beach"]
     assert library.access.restricted_tags(library.restricted_user.id) == ["rating:private"]
-    assert library.preferences.hidden_filters(library.restricted_user.id) == ["general:beach"]
 
 
 @pytest.mark.parametrize("name", ["album", "author"])  # built in; in the path template
@@ -226,25 +217,14 @@ def test_namespaces_that_cannot_go_change_nothing(library: Library, name: str) -
     assert library.access.restricted_tags(library.restricted_user.id) == [f"{name}:*"]
 
 
-def test_restrictions_and_hidden_filters_lose_a_deleted_tag(library: Library) -> None:
+def test_restrictions_lose_a_deleted_tag(library: Library) -> None:
     restrict(library, library.restricted_user.id, ["rating:private", "character:*"])
-    library.preferences.set_hidden_filters(library.restricted_user.id, ["rating:private|public"])
     image = library.add_media("red", ("rating:private",))
 
     library.delete("rating:private")
 
     assert library.access.restricted_tags(library.restricted_user.id) == ["character:*"]
-    assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:public"]
     assert library.media.is_visible(image.id, library.access.restrictions_for(library.restricted_user))
-
-
-def test_deleting_an_excepted_tag_keeps_the_hidden_filter(library: Library) -> None:
-    library.preferences.set_hidden_filters(library.restricted_user.id, ["rating:private,-album:shared"])
-    library.add_media("red", ("rating:private", "album:shared"))
-
-    library.delete("album:shared")
-
-    assert library.preferences.hidden_filters(library.restricted_user.id) == ["rating:private"]
 
 
 def test_unknown_tag_leaves_the_lists_alone(library: Library) -> None:

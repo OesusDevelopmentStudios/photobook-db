@@ -71,19 +71,6 @@ def test_a_restriction_without_owner_hides_every_owners_tag(
     assert found(client, user_headers, "") == {heroes[tag] for tag in set(heroes) - hidden}
 
 
-def test_a_hidden_filter_shows_again_for_a_search_naming_any_owners_tag(
-    client: TestClient, user_headers: dict[str, str], heroes: dict[str, int]
-) -> None:
-    client.put("/api/v1/preferences", json={"hidden_filters": ["character:hero@studio_a"]}, headers=user_headers)
-
-    def effective_query(query: str) -> str:
-        return client.get("/api/v1/media", params={"q": query}, headers=user_headers).json()["effective_query"]
-
-    assert heroes["character:hero@studio_a"] not in found(client, user_headers, "")
-    assert effective_query("character:hero") == "character:hero"  # names it too: the filter steps aside
-    assert effective_query("character:hero@studio_b") == "character:hero@studio_b -character:hero@studio_a"
-
-
 def test_a_restricted_owners_tag_cannot_be_given_but_another_owners_can(
     client: TestClient, user_headers: dict[str, str], heroes: dict[str, int]
 ) -> None:

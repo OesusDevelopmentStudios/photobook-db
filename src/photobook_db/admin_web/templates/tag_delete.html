@@ -8,10 +8,10 @@
 {% block content %}
 <p>The {{ kind }} is taken off {{ media_count | photos_and_videos }}
 and deleted; this cannot be undone.{% if kind == "value" %} Nothing can be given it any more.{% endif %} The photos and videos stay in the
-library. Restricted tags and hidden filters lose it too.</p>
+library. Restricted tags lose it too.</p>
 {% if tag.namespace == "copyright" %}
 <p>The tags this owner owns stay, without an owner: <code>hero@{{ tag.name }}</code> becomes <code>hero</code>, merged
-into <code>hero</code> if that exists. A restriction or hidden filter naming the owner names those tags instead.</p>
+into <code>hero</code> if that exists. A restriction naming the owner names those tags instead.</p>
 {% endif %}
 
 <form method="post" action="{{ tag_path }}/delete">

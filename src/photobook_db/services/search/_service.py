@@ -8,12 +8,10 @@ from enum import StrEnum
 from itertools import groupby
 
 from sqlalchemy import ColumnElement, Select, Subquery, and_, func, or_, select, true
-from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
 from photobook_db.services.search._conditions import matching_condition
-from photobook_db.services.search._hidden_filters import FilteredQuery, apply_hidden_filters
 from photobook_db.services.search._parser import parse_query
 from photobook_db.services.tags import ALBUM_NAMESPACE, normalized_tag_name
 from photobook_db.utils.cursor import decode_cursor, encode_cursor
@@ -48,7 +46,6 @@ class SearchRequest:
     seed: int | None = None  # required for random
     limit: int = DEFAULT_LIMIT
     cursor: str | None = None
-    hidden_filters: tuple[str, ...] = ()
     album: str | None = None
     media_kind: MediaKind | None = None  # None: both
 
@@ -57,7 +54,6 @@ class SearchRequest:
 class SearchPage:
     media_ids: list[int]
     next_cursor: str | None  # None on the last page
-    effective_query: str
 
 
 @dataclass(frozen=True)
@@ -77,15 +73,14 @@ class SearchService:
         self._namespace_names = namespace_names
 
     def search(self, request: SearchRequest, visible_media: ColumnElement[bool]) -> SearchPage:
-        """`visible_media` is not shown in effective_query. Raises 400 invalid_query, 422 validation_error for a missing
-        seed, a damaged cursor or sort=album without an album, or 422 invalid_tag for an album name the tag rules
-        refuse."""
-        filtered = self._filtered(request.query, request.hidden_filters)
+        """Raises 400 invalid_query, 422 validation_error for a missing seed, a damaged cursor or sort=album without an
+        album, or 422 invalid_tag for an album name the tag rules refuse."""
+        tree = parse_query(request.query, self._namespace_names())
         links = None if request.album is None else _album_links(request.album)
         sort_key = _sort_key(request.sort, request.seed, links)
         descending = request.sort not in (Sort.RANDOM, Sort.ALBUM) and request.order == Order.DESC
         statement = _in_album(select(Media.id, sort_key), links)
-        statement = statement.where(matching_condition(filtered.tree), visible_media, _of_kind(request.media_kind))
+        statement = statement.where(matching_condition(tree), visible_media, _of_kind(request.media_kind))
         if request.cursor is not None:
             last_value, last_id = _page_end(request.cursor, request.sort)
             statement = statement.where(_after(sort_key, last_value, last_id, descending))
@@ -99,26 +94,25 @@ class SearchService:
         page_rows = rows[: request.limit]
         has_next_page = len(rows) > request.limit
         next_cursor = _cursor_after(*page_rows[-1]) if has_next_page else None
-        return SearchPage([media_id for media_id, _sort_value in page_rows], next_cursor, filtered.effective_query)
+        return SearchPage([media_id for media_id, _sort_value in page_rows], next_cursor)
 
     def count(
         self,
         query: str,
-        hidden_filters: tuple[str, ...],
         visible_media: ColumnElement[bool],
         album: str | None = None,
         media_kind: MediaKind | None = None,
     ) -> int:
         """Raises 400 invalid_query or 422 invalid_tag."""
-        filtered = self._filtered(query, hidden_filters)
+        tree = parse_query(query, self._namespace_names())
         links = None if album is None else _album_links(album)
         statement = _in_album(select(func.count(Media.id)), links)
-        statement = statement.where(matching_condition(filtered.tree), visible_media, _of_kind(media_kind))
+        statement = statement.where(matching_condition(tree), visible_media, _of_kind(media_kind))
         with self._database.session() as session:
             return session.scalar(statement) or 0
 
-    def albums(self, visible_media: ColumnElement[bool], hidden_filters: tuple[str, ...]) -> list[AlbumSummary]:
-        """Most recently changed first. An album with a media item that one of `hidden_filters` matches is left out."""
+    def albums(self, visible_media: ColumnElement[bool]) -> list[AlbumSummary]:
+        """Most recently changed first."""
         links = (
             select(Tag.name, Media.id, Media.revision, media_tag.c.added_at)
             .join(media_tag, media_tag.c.media_id == Media.id)
@@ -129,40 +123,15 @@ class SearchService:
         )
         with self._database.session() as session:
             rows = session.execute(links).all()
-            hidden_ids = self._hidden_album_media(session, hidden_filters, visible_media)
 
         albums = []
         for name, album_rows in groupby(rows, key=lambda row: row[0]):
             album_media = list(album_rows)
-            if any(media_id in hidden_ids for _name, media_id, _revision, _added_at in album_media):
-                continue
-
             _name, cover_id, cover_revision, _added_at = album_media[0]
             last_changed_at = max(added_at for _name, _id, _revision, added_at in album_media)
             albums.append(AlbumSummary(name, len(album_media), cover_id, cover_revision, last_changed_at))
 
         return sorted(albums, key=lambda album: album.last_changed_at, reverse=True)
-
-    def _hidden_album_media(
-        self, session: Session, hidden_filters: tuple[str, ...], visible_media: ColumnElement[bool]
-    ) -> set[int]:
-        if not hidden_filters:
-            return set()
-
-        namespace_names = self._namespace_names()
-        hidden = or_(*(matching_condition(parse_query(term, namespace_names)) for term in hidden_filters))
-        album_media_ids = (
-            select(media_tag.c.media_id)
-            .join(Tag, Tag.id == media_tag.c.tag_id)
-            .join(Namespace, Namespace.id == Tag.namespace_id)
-            .where(Namespace.name == ALBUM_NAMESPACE)
-        )
-        return set(session.scalars(select(Media.id).where(Media.id.in_(album_media_ids), hidden, visible_media)))
-
-    def _filtered(self, query: str, hidden_filters: tuple[str, ...]) -> FilteredQuery:
-        namespace_names = self._namespace_names()
-        tree = parse_query(query, namespace_names)
-        return apply_hidden_filters(query, tree, list(hidden_filters), namespace_names)
 
 
 def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:

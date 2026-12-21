@@ -389,20 +389,6 @@
             "description": "next_cursor of the previous page"
           },
           {
-            "name": "include_hidden",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "description": "Also the media your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true, as hidden filters became their library tabs; removed in 0.4.0, when nothing is hidden by default any more.",
-              "deprecated": true,
-              "default": false,
-              "title": "Include Hidden"
-            },
-            "description": "Also the media your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true, as hidden filters became their library tabs; removed in 0.4.0, when nothing is hidden by default any more.",
-            "deprecated": true
-          },
-          {
             "name": "album",
             "in": "query",
             "required": false,
@@ -1528,27 +1514,6 @@
         ],
         "summary": "Albums, most recently changed first",
         "operationId": "list_albums_api_v1_albums_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "include_hidden",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "description": "Also albums with photos or videos that your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true; removed in 0.4.0, when nothing is hidden by default any more.",
-              "deprecated": true,
-              "default": false,
-              "title": "Include Hidden"
-            },
-            "description": "Also albums with photos or videos that your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true; removed in 0.4.0, when nothing is hidden by default any more.",
-            "deprecated": true
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1561,26 +1526,21 @@
             }
           },
           "401": {
+            "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemModel"
                 }
               }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
+            }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/albums/{name}/order": {
@@ -1771,100 +1731,6 @@
             }
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/preferences": {
-      "get": {
-        "tags": [
-          "preferences"
-        ],
-        "summary": "Your preferences",
-        "description": "Deprecated: hidden filters are used by apps before 0.3.2; the 0.3.2 app reads them once, to make them part of its library tabs. Removed in 0.4.0.",
-        "operationId": "get_preferences_api_v1_preferences_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Preferences"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            }
-          }
-        },
-        "deprecated": true,
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      },
-      "put": {
-        "tags": [
-          "preferences"
-        ],
-        "summary": "Replace your preferences",
-        "description": "Deprecated: hidden filters are used by apps before 0.3.2; the 0.3.2 app reads them once, to make them part of its library tabs. Removed in 0.4.0.",
-        "operationId": "put_preferences_api_v1_preferences_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Preferences"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Preferences"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationProblemModel"
-                }
-              }
-            }
-          }
-        },
-        "deprecated": true,
         "security": [
           {
             "HTTPBearer": []
@@ -2418,12 +2284,6 @@
             "title": "Next Cursor",
             "description": "Pass as `cursor` for the next page; null on the last page"
           },
-          "effective_query": {
-            "type": "string",
-            "title": "Effective Query",
-            "description": "The query with the hidden-by-default filters that were added. Deprecated: apps from 0.3.2 on send include_hidden=true, so it is the query as sent; removed in 0.4.0, when nothing is hidden by default any more.",
-            "deprecated": true
-          },
           "total": {
             "anyOf": [
               {
@@ -2441,7 +2301,6 @@
         "required": [
           "items",
           "next_cursor",
-          "effective_query",
           "total"
         ],
         "title": "MediaList"
@@ -2706,30 +2565,6 @@
           "asc"
         ],
         "title": "Order"
-      },
-      "Preferences": {
-        "properties": {
-          "hidden_filters": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 50,
-            "title": "Hidden Filters",
-            "description": "Search terms hidden from the default view unless a search mentions one of their tags; one term each, without '-', at most 200 characters",
-            "examples": [
-              [
-                "rating:private",
-                "category:refs"
-              ]
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "hidden_filters"
-        ],
-        "title": "Preferences"
       },
       "ProblemModel": {
         "properties": {

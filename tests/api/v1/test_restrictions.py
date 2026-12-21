@@ -40,9 +40,9 @@ def setup(client: TestClient) -> Setup:
     return Setup(admin, restricted_user, restricted_user_id, safe_id, private_id, private_bytes)
 
 
-def found(client: TestClient, headers: dict[str, str], params: dict[str, object]) -> tuple[set[int], str]:
+def found(client: TestClient, headers: dict[str, str], params: dict[str, object]) -> set[int]:
     body = client.get("/api/v1/media", params=params, headers=headers).json()
-    return {item["id"] for item in body["items"]}, body["effective_query"]
+    return {item["id"] for item in body["items"]}
 
 
 def tags_of(client: TestClient, setup: Setup, media_id: int) -> list[str]:
@@ -51,18 +51,15 @@ def tags_of(client: TestClient, setup: Setup, media_id: int) -> list[str]:
 
 @pytest.mark.parametrize(
     "params",
-    [{}, {"q": "rating:private"}, {"q": "summer", "include_hidden": True}],
-    ids=["everything", "searching for the restricted tag", "without hidden filters"],
+    [{}, {"q": "rating:private"}, {"q": "summer"}],
+    ids=["everything", "searching for the restricted tag", "searching for another of its tags"],
 )
 def test_search_never_shows_restricted_media(client: TestClient, setup: Setup, params: dict[str, object]) -> None:
-    media_ids, effective_query = found(client, setup.restricted_user, params)
-
-    assert setup.private_id not in media_ids
-    assert effective_query == params.get("q", "")  # restricted_user has no hidden filters; restrictions are never shown
+    assert setup.private_id not in found(client, setup.restricted_user, params)
 
 
 def test_admin_sees_everything(client: TestClient, setup: Setup) -> None:
-    assert found(client, setup.admin, {})[0] == {setup.safe_id, setup.private_id}
+    assert found(client, setup.admin, {}) == {setup.safe_id, setup.private_id}
 
 
 @pytest.mark.parametrize("suffix", ["", "/file", "/thumbnail"])
@@ -84,7 +81,7 @@ def test_restricted_tags_are_never_suggested(client: TestClient, setup: Setup) -
 def test_lifting_a_restriction_applies_at_once(client: TestClient, setup: Setup) -> None:
     restrict(client.app.state, setup.restricted_user_id, [])
 
-    assert setup.private_id in found(client, setup.restricted_user, {"include_hidden": True})[0]
+    assert setup.private_id in found(client, setup.restricted_user, {})
 
 
 def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setup, config: Config) -> None:
@@ -94,7 +91,7 @@ def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setu
     assert response.json()["tag"] == "rating:private"
     assert "restrict" not in response.text  # as for a malformed tag: nothing says the tag is restricted
     assert os.listdir(config.library_dir / ".incoming") == []
-    assert len(found(client, setup.admin, {})[0]) == 2  # only the two of the setup
+    assert len(found(client, setup.admin, {})) == 2  # only the two of the setup
 
 
 def test_an_album_cannot_get_a_restricted_name(client: TestClient, setup: Setup) -> None:
@@ -154,8 +151,8 @@ def expect_not_found(method: str, path: str) -> Callable[[TestClient, Setup], No
 
 
 def check_search_excludes(client: TestClient, setup: Setup) -> None:
-    params = {"q": "summer", "include_hidden": True}
-    assert setup.private_id not in found(client, setup.restricted_user, params)[0]
+    params = {"q": "summer"}
+    assert setup.private_id not in found(client, setup.restricted_user, params)
     assert client.get("/api/v1/media", params=params, headers=setup.restricted_user).json()["total"] == 1
     assert client.get("/api/v1/media", params=params, headers=setup.admin).json()["total"] == 2
 
@@ -180,7 +177,7 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
     for media_id in (setup.private_id, setup.safe_id):  # the private one first: for an admin, the cover
         change_tags(client, setup.admin, media_id, ["album:trip"])
 
-    response = client.get("/api/v1/albums", params={"include_hidden": True}, headers=setup.restricted_user)
+    response = client.get("/api/v1/albums", headers=setup.restricted_user)
 
     albums = [(album["name"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
     assert albums == [("trip", 1, setup.safe_id)]

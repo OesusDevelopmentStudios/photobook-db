@@ -431,7 +431,6 @@ def test_search_returns_media_objects(client: TestClient, user_headers: dict[str
     assert [item["id"] for item in body["items"]] == [uploaded["id"]]
     assert user_tags(body["items"][0]["tags"]) == ["category:photo", "general:summer"]
     assert body["next_cursor"] is None
-    assert body["effective_query"] == "category:photo summer"
 
 
 def test_search_pages_with_the_cursor(client: TestClient, user_headers: dict[str, str]) -> None:

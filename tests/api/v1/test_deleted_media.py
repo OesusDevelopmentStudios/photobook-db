@@ -73,7 +73,7 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
 
 def check_search_leaves_it_out(client: TestClient, setup: Setup) -> None:
     for headers in everyone(setup):
-        body = client.get("/api/v1/media", params={"q": "summer", "include_hidden": True}, headers=headers).json()
+        body = client.get("/api/v1/media", params={"q": "summer"}, headers=headers).json()
         assert ([item["id"] for item in body["items"]], body["total"]) == ([setup.kept_id], 1)
 
 
@@ -111,7 +111,7 @@ def check_suggestions_do_not_count_it(client: TestClient, setup: Setup) -> None:
 
 def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
     for headers in everyone(setup):
-        response = client.get("/api/v1/albums", params={"include_hidden": True}, headers=headers)
+        response = client.get("/api/v1/albums", headers=headers)
         albums = [(album["name"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
         assert albums == [("trip", 1, setup.kept_id)]
 

@@ -25,7 +25,6 @@ from photobook_db.services.auto_tagging import (
     tagger_command,
     this_machine,
 )
-from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
@@ -83,7 +82,6 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.media = MediaService(database, app.state.tags, app.state.storage)
         app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.previews)
         app.state.search = SearchService(database, app.state.tags.namespace_names)
-        app.state.preferences = PreferencesService(database, app.state.tags.namespace_names)
         app.state.access = AccessService(database, app.state.tags.namespace_names)
         app.state.importer = ImporterService(
             app.state.media, app.state.tags, app.state.storage, app.state.previews, settings, app.state.video_probe
@@ -111,7 +109,6 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
             app.state.tags,
             app.state.media,
             app.state.access,
-            app.state.preferences,
             app.state.storage,
             relayout,
             app.state.auto_tagging,

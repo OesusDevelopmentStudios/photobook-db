@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Restrictions and hidden filters follow tag changes: they name the new tag after a rename, and lose a deleted one.
+"""Restrictions follow tag changes: they name the new tag after a rename, and lose a deleted one.
 An owner (a copyright tag) is renamed, merged or deleted through the tags it owns, so that their items, terms and
 copyright tags follow as for any rename."""
 
@@ -12,7 +12,6 @@ from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.jobs import JobInfo, Relayout
 from photobook_db.services.media import MediaService
-from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.search import (
     renamed_in_term,
     replaced_in_term,
@@ -59,7 +58,6 @@ class TagAdmin:
         tags: TagsService,
         media: MediaService,
         access: AccessService,
-        preferences: PreferencesService,
         storage: StorageService,
         relayout: Relayout,
         auto_tagging: AutoTaggingSettings,
@@ -67,7 +65,6 @@ class TagAdmin:
         self._tags = tags
         self._media = media
         self._access = access
-        self._preferences = preferences
         self._storage = storage
         self._relayout = relayout
         self._auto_tagging = auto_tagging
@@ -296,7 +293,6 @@ class TagAdmin:
     def _rewrite_terms(self, rewrite: Callable[[str], str | None]) -> None:
         """Before the media change: after a crash in between, the tag still exists and the change can be repeated."""
         self._access.rewrite_restricted_tags(rewrite)
-        self._preferences.rewrite_hidden_filters(rewrite)
         self._auto_tagging.rewrite_terms(rewrite)
 
     def _relayout_if_needed(self, changed_ids: list[int], namespaces: set[str], user_id: int | None) -> JobInfo | None:
