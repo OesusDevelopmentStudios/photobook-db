@@ -66,6 +66,18 @@ ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
 _WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
 
 
+# How many media have each tag, but not deleted ones. All its links, which SQLite counts in the index alone, less those
+# of the few deleted media: looking up every linked media item instead takes ten times as long.
+_DELETED_LINKS = (
+    select(media_tag.c.tag_id, func.count().label("media_count"))
+    .where(media_tag.c.media_id.in_(select(Media.id).where(Media.deletion_id.is_not(None))))
+    .group_by(media_tag.c.tag_id)
+    .subquery("deleted_links")
+)
+_LINK_COUNT = select(func.count()).select_from(media_tag).where(media_tag.c.tag_id == Tag.id).correlate(Tag)
+_MEDIA_COUNT = (_LINK_COUNT.scalar_subquery() - func.coalesce(_DELETED_LINKS.c.media_count, 0)).label("media_count")
+
+
 class TagsService:
     def __init__(self, database: Database, path_template_namespaces: Callable[[], frozenset[str]]) -> None:
         self._database = database
@@ -203,30 +215,22 @@ class TagsService:
 
     def media_count(self, tag: TagName) -> int | None:
         """Counts all media, also hidden ones, but not deleted ones; None if the tag does not exist."""
-        query = (
-            _with_media(select(func.count(Media.id)).select_from(Tag).join(Namespace, Tag.namespace_id == Namespace.id))
-            .where(is_tag(tag))
-            .group_by(Tag.id)
-        )
+        tags = select(_MEDIA_COUNT).select_from(Tag).join(Namespace, Tag.namespace_id == Namespace.id)
         with self._database.session() as session:
-            return session.scalar(query)
+            return session.scalar(_with_deleted_links(tags).where(is_tag(tag)))
 
     def media_counts(self, tags: list[TagName]) -> list[TagCount]:
         """In one query: the viewer asks for every tag of the media item on screen."""
         if not tags:
             return []
 
-        query = (
-            _with_media(
-                with_owner(
-                    select(Namespace.name, Tag.name, Owner.name, func.count(Media.id))
-                    .select_from(Tag)
-                    .join(Namespace, Tag.namespace_id == Namespace.id)
-                )
+        query = _with_deleted_links(
+            with_owner(
+                select(Namespace.name, Tag.name, Owner.name, _MEDIA_COUNT)
+                .select_from(Tag)
+                .join(Namespace, Tag.namespace_id == Namespace.id)
             )
-            .where(or_(*(is_tag(tag) for tag in dict.fromkeys(tags))))
-            .group_by(Tag.id)
-        )
+        ).where(or_(*(is_tag(tag) for tag in dict.fromkeys(tags))))
         with self._database.session() as session:
             counts = {
                 TagName(namespace, name, owner): count for namespace, name, owner, count in session.execute(query)
@@ -275,18 +279,13 @@ class TagsService:
         if len(namespaces) > 1:
             return []  # the namespace filter and the prefix's namespace disagree
 
-        media_count = func.count(Media.id)
-        query = (
-            _with_media(
-                with_owner(
-                    select(Namespace.name, Tag.name, Owner.name, media_count).join(
-                        Namespace, Tag.namespace_id == Namespace.id
-                    )
+        query = _with_deleted_links(
+            with_owner(
+                select(Namespace.name, Tag.name, Owner.name, _MEDIA_COUNT).join(
+                    Namespace, Tag.namespace_id == Namespace.id
                 )
             )
-            .group_by(Tag.id)
-            .order_by(media_count.desc(), Namespace.name, Tag.name, owner_sort_key())
-        )
+        ).order_by(_MEDIA_COUNT.desc(), Namespace.name, Tag.name, owner_sort_key())
         if namespaces:
             query = query.where(Namespace.name == namespaces.pop())
 
@@ -295,11 +294,11 @@ class TagsService:
 
         if after is not None:
             same_count_later = and_(
-                media_count == after.media_count,
+                _MEDIA_COUNT == after.media_count,
                 tuple_(Namespace.name, Tag.name, owner_sort_key())
                 > tuple_(after.tag.namespace, after.tag.name, after.tag.owner or ""),
             )
-            query = query.having(or_(media_count < after.media_count, same_count_later))
+            query = query.where(or_(_MEDIA_COUNT < after.media_count, same_count_later))
 
         # Hidden tags are dropped after reading, so more rows are read until the page is full.
         found: list[TagCount] = []
@@ -466,11 +465,9 @@ def _page_end(cursor: str) -> TagCount:
         raise validation_error("query.cursor", "Use next_cursor of the previous page.") from None
 
 
-def _with_media(query: Select) -> Select:
-    """Each tag's media that are not deleted, to count with func.count(Media.id); a tag without any counts 0."""
-    return query.outerjoin(media_tag, media_tag.c.tag_id == Tag.id).outerjoin(
-        Media, and_(Media.id == media_tag.c.media_id, NOT_DELETED)
-    )
+def _with_deleted_links(query: Select) -> Select:
+    """For a query of tags that uses _MEDIA_COUNT"""
+    return query.outerjoin(_DELETED_LINKS, _DELETED_LINKS.c.tag_id == Tag.id)
 
 
 def implied_tags(tags: list[TagName], implications: dict[TagName, list[TagName]]) -> list[TagName]:
