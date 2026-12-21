@@ -40,7 +40,7 @@ def rows(page: str) -> dict[str, str]:
 def test_each_tag_shows_how_many_have_it(admin_browser: TestClient, library: None) -> None:
     page = admin_browser.get("/admin/namespaces/author/tags").text
 
-    assert "<th>Photos and videos</th>" in page
+    assert ">Photos and videos</a>" in page
     assert "<td>2</td>" in rows(page)["sample_artist"]
     assert "<td>1</td>" in rows(page)["sam_other"]
 
@@ -502,7 +502,8 @@ def test_some_tags_have_no_implications(admin_browser: TestClient, tags: TagsSer
 
 
 def test_adds_an_implication_on_the_tag_page(admin_browser: TestClient, tags: TagsService, library: None) -> None:
-    response = post(admin_browser, "/admin/namespaces/general/tags/summer/implications", implied="Warm")
+    path = "/admin/namespaces/general/tags/summer/implications"
+    response = post(admin_browser, path, implied_namespace="general", implied="Warm")
 
     assert response.headers["location"] == "/admin/namespaces/general/tags/summer?implied=general%3Awarm"
     assert "It implies <code>general:warm</code> now: its photos and videos have that too." in (
@@ -512,7 +513,8 @@ def test_adds_an_implication_on_the_tag_page(admin_browser: TestClient, tags: Ta
 
 
 def test_an_implied_folder_tag_links_to_the_job_that_moves_the_files(admin_browser: TestClient, library: None) -> None:
-    response = post(admin_browser, "/admin/namespaces/general/tags/summer/implications", implied="author:sample_artist")
+    path = "/admin/namespaces/general/tags/summer/implications"
+    response = post(admin_browser, path, implied_namespace="author", implied="sample_artist")
 
     location = response.headers["location"]
     assert location.startswith("/admin/namespaces/general/tags/summer?implied=author%3Asample_artist&relayout_job=")
@@ -520,11 +522,35 @@ def test_an_implied_folder_tag_links_to_the_job_that_moves_the_files(admin_brows
 
 
 def test_a_refused_implication_shows_on_the_tag_page(admin_browser: TestClient, library: None) -> None:
-    response = post(admin_browser, "/admin/namespaces/general/tags/summer/implications", implied="summer")
+    path = "/admin/namespaces/general/tags/summer/implications"
+    response = post(admin_browser, path, implied_namespace="general", implied="summer")
 
     assert response.status_code == 422
     assert "Invalid implication. general:summer would imply general:summer again" in response.text
-    assert 'placeholder="A tag its photos and videos get too, e.g. category:artwork" value="summer"' in response.text
+    assert 'aria-label="Implied tag" placeholder="Tag" value="summer"' in response.text
+
+
+def test_picks_the_implied_tags_namespace(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    page = admin_browser.get("/admin/namespaces/general/tags/summer").text
+
+    options = re.findall(r'<option value="(\w+)"( selected)?>\w+:</option>', page)
+    assert [name for name, selected in options if selected] == ["general"]
+    assert {name for name, _selected in options}.isdisjoint({"album", "meta", "copyright"})  # these imply nothing
+    assert '<option value="summer">' in page  # suggested without the script too
+
+    path = "/admin/namespaces/general/tags/summer/implications"
+    refused = post(admin_browser, path, implied_namespace="category", implied="painting").text
+
+    assert "category is one of: " in refused
+    assert '<option value="category" selected>' in refused and '<option value="artwork">' in refused
+
+
+def test_a_namespace_typed_before_the_implied_tag_counts(admin_browser: TestClient, library: None) -> None:
+    path = "/admin/namespaces/general/tags/summer/implications"
+
+    response = post(admin_browser, path, implied_namespace="general", implied="category:artwork")
+
+    assert "implied=category%3Aartwork" in response.headers["location"]
 
 
 def test_removes_an_implication_on_the_tag_page(admin_browser: TestClient, tags: TagsService, library: None) -> None:

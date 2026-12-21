@@ -5,19 +5,20 @@ from dataclasses import dataclass
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import NamespaceInfo, TagName, TagsService
+from photobook_db.services.tags import NamespaceInfo, TagName, TagSort, TagsService
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces")
 
 PAGE_SIZE = 100
+SUGGESTIONS = 20
 
 
 @router.get("", response_class=HTMLResponse)
@@ -92,13 +93,22 @@ def namespace_tags_page(
     name: str,
     search: str = "",
     cursor: str | None = None,
+    sort: TagSort = TagSort.MOST_USED,
     added: str | None = None,
     renamed: str | None = None,
     deleted: bool = False,
     relayout_job: int | None = None,
 ) -> HTMLResponse:
     notes = PageNotes(added=added, renamed=renamed, deleted=deleted, relayout_job=relayout_job)
-    return tags_page(request, session, name, search, cursor, notes)
+    return tags_page(request, session, name, search, cursor, sort, notes)
+
+
+@router.get("/{name}/suggestions")
+def suggest_tags(
+    request: Request, _session: AdminPage, name: str, typed: Annotated[str, Query(max_length=200)] = ""
+) -> list[str]:
+    """For tag-suggestions.js: names of the namespace's tags, most used first"""
+    return tag_suggestions(request, name, typed)
 
 
 @router.post("/{name}/tags", response_class=HTMLResponse)
@@ -127,13 +137,14 @@ def tags_page(
     name: str,
     search: str = "",
     cursor: str | None = None,
+    sort: TagSort = TagSort.MOST_USED,
     notes: PageNotes = PageNotes(),
     new_tag_name: str = "",
     renaming: Renaming | None = None,
 ) -> HTMLResponse:
     namespace = namespace_info(request, name)
     try:
-        page = _tags(request).tag_page(search.strip(), namespace.name, PAGE_SIZE, cursor=cursor)
+        page = _tags(request).tag_page(search.strip(), namespace.name, PAGE_SIZE, cursor=cursor, sort=sort)
     except Problem:
         raise PageError(404, "This page of tags does not exist (any more).") from None
 
@@ -145,6 +156,7 @@ def tags_page(
         "tags_path": tags_path(namespace.name),
         "next_cursor": page.next_cursor,
         "cursor": cursor,
+        "sort": sort,
         "search": search,
         "notes": notes,
         "new_tag_name": new_tag_name,
@@ -152,6 +164,11 @@ def tags_page(
         "admin_may_change": _tag_admin(request).may_change(namespace.name),
     }
     return templates.TemplateResponse(request, "namespace.html", context, status_code=notes.status_code)
+
+
+def tag_suggestions(request: Request, namespace: str, typed: str = "") -> list[str]:
+    page = _tags(request).tag_page(typed.strip(), namespace_info(request, namespace).name, SUGGESTIONS)
+    return [match.tag.name_with_owner() for match in page.items]
 
 
 def _tags(request: Request) -> TagsService:

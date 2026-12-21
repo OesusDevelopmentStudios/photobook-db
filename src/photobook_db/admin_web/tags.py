@@ -17,12 +17,13 @@ from photobook_db.admin_web.namespaces import (
     namespace_info,
     tag_kind,
     tag_path,
+    tag_suggestions,
     tags_page,
     tags_path,
 )
 from photobook_db.services.jobs import JobInfo
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, implied_tags, split_owner
+from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, TagSort, implied_tags, split_owner
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces/{namespace}/tags/{name}")
@@ -45,15 +46,22 @@ def tag_page(
 
 @router.post("/implications", response_class=HTMLResponse)
 def add_implication(
-    request: Request, session: AdminForm, namespace: str, name: str, implied: Annotated[str, Form()]
+    request: Request,
+    session: AdminForm,
+    namespace: str,
+    name: str,
+    implied: Annotated[str, Form()],
+    implied_namespace: Annotated[str, Form()],
 ) -> Response:
     """Every item with the tag gets the implied tag, now and from now on."""
     tag = _tag(namespace, name)
+    implied_in = namespace_info(request, implied_namespace).name
+    implied_text = _in_namespace(request, implied_in, implied)
     try:
-        job = _tag_admin(request).add_implication(tag, implied, session.user.id)
-        implied_tag = request.app.state.tags.parse_tag(implied)
+        job = _tag_admin(request).add_implication(tag, implied_text, session.user.id)
+        implied_tag = request.app.state.tags.parse_tag(implied_text)
     except Problem as problem:
-        return _tag_page(request, session, tag, _refused(problem), typed_implied=implied)
+        return _tag_page(request, session, tag, _refused(problem), typed_implied=implied, implied_namespace=implied_in)
 
     target = f"{tag_path(tag)}?{urlencode({'implied': str(implied_tag)})}"
     return RedirectResponse(_with_job(target, job), status_code=303)
@@ -83,11 +91,17 @@ def rename_tag(
     new_tag: Annotated[str, Form()],
     search: Annotated[str, Form()] = "",  # the page the row was on, to show it again afterwards
     cursor: Annotated[str, Form()] = "",
+    sort: Annotated[TagSort, Form()] = TagSort.MOST_USED,
     confirmed: Annotated[bool, Form()] = False,  # a merge, after asking
     from_tag_page: Annotated[bool, Form()] = False,  # else from the namespace's list
 ) -> Response:
     old_tag = _tag(namespace, name)
-    page_query = {"search": search} | ({"cursor": cursor} if cursor else {})
+    page_query = {"search": search}
+    if sort != TagSort.MOST_USED:
+        page_query["sort"] = sort
+    if cursor:
+        page_query["cursor"] = cursor
+
     list_path = f"{tags_path(namespace)}?{urlencode(page_query)}"
     try:
         new_tag_text = _in_namespace(request, namespace, new_tag)
@@ -101,6 +115,7 @@ def rename_tag(
                 "new_tag": new_tag,
                 "search": search,
                 "cursor": cursor,
+                "sort": sort,
                 "from_tag_page": from_tag_page,
             }
             return templates.TemplateResponse(request, "tag_merge.html", context)
@@ -111,7 +126,8 @@ def rename_tag(
             return _tag_page(request, session, old_tag, _refused(problem), typed=new_tag)
 
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)
-        return tags_page(request, session, namespace, search, cursor or None, notes, renaming=Renaming(name, new_tag))
+        renaming = Renaming(name, new_tag)
+        return tags_page(request, session, namespace, search, cursor or None, sort, notes, renaming=renaming)
 
     if from_tag_page:
         target = f"{tag_path(renamed)}?{urlencode({'renamed_from': str(old_tag)})}"
@@ -215,6 +231,7 @@ def _tag_page(
     typed: str | None = None,
     typed_owner: str = "",
     typed_implied: str = "",
+    implied_namespace: str | None = None,
 ) -> HTMLResponse:
     tags = request.app.state.tags
     media_count = tags.media_count(tag)
@@ -228,6 +245,8 @@ def _tag_page(
     implications = tags.implications()
     implies = implications.get(tag, [])
     namespace = namespace_info(request, tag.namespace)
+    takes_implications = _tag_admin(request).takes_implications
+    implied_in = implied_namespace or tag.namespace
     further = [found for found in implied_tags([tag], implications) if found not in implies]
     context = {
         "session": session,
@@ -245,7 +264,10 @@ def _tag_page(
         "owner_path": None if tag.owner is None else tag_path(_owner_tag(tag.owner)),
         "typed_owner": typed_owner,
         "owned": owned,
-        "takes_implications": _tag_admin(request).takes_implications(tag.namespace),
+        "takes_implications": takes_implications(tag.namespace),
+        "implied_namespaces": [info.name for info in tags.list_namespaces() if takes_implications(info.name)],
+        "implied_namespace": implied_in,
+        "suggestions": tag_suggestions(request, implied_in),
         "implies": [(implied, tag_path(implied)) for implied in implies],
         "implied_further": [(implied, tag_path(implied)) for implied in further],
         "implied_by": [(implying, tag_path(implying)) for implying, found in implications.items() if tag in found],

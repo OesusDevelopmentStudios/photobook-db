@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from photobook_db.db import Database
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
-from photobook_db.services.tags import TagName, TagsService
+from photobook_db.services.tags import TagName, TagSort, TagsService
 
 # tag → number of media that carry it
 TAGGED_IMAGES = {
@@ -78,6 +78,28 @@ def test_tags_without_media_come_last(tags: TagsService) -> None:
 
     assert counts == sorted(counts, reverse=True) and counts[-1] == 0
     assert "character:nobody_yet" in [str(match.tag) for match in found if match.media_count == 0]
+
+
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [
+        (TagSort.MOST_USED, ["samurai", "a_b", "axb", "on_the_beach"]),
+        (TagSort.LEAST_USED, ["a_b", "axb", "on_the_beach", "samurai"]),
+        (TagSort.NAME, ["a_b", "axb", "on_the_beach", "samurai"]),
+    ],
+)
+def test_sorts_also_across_pages(tags: TagsService, sort: TagSort, expected: list[str]) -> None:
+    tags.create_tag(TagName("general", "0_first"))  # nothing has it
+    everything = {TagSort.MOST_USED: [*expected, "0_first"]}.get(sort, ["0_first", *expected])
+
+    found = []
+    cursor = None
+    for _page in everything:
+        page = tags.tag_page(namespace="general", limit=1, cursor=cursor, sort=sort)
+        found += [match.tag.name for match in page.items]
+        cursor = page.next_cursor
+
+    assert (found, cursor) == (everything, None)
 
 
 @pytest.mark.parametrize(

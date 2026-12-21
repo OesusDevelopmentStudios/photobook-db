@@ -192,6 +192,49 @@ def test_the_meta_namespace_takes_no_new_tags(admin_browser: TestClient) -> None
     assert post(admin_browser, "/admin/namespaces/meta/tags", tag_name="video").status_code == 422
 
 
+def test_sorts_by_the_columns_clicked(admin_browser: TestClient, tags: TagsService) -> None:
+    for name in ("cat", "ant", "bee"):
+        tags.create_tag(TagName("general", name))
+
+    def links_and_directions(query: str) -> tuple[list[str], list[str]]:
+        page = admin_browser.get(f"/admin/namespaces/general/tags{query}").text
+        links = re.findall(r'<a class="sort" href="[^"]*sort=(\w+)">', page)
+        directions = re.findall(r'aria-sort="(\w+)">', page)
+        return links, directions
+
+    assert links_and_directions("") == (["name", "least_used"], ["descending"])
+    assert links_and_directions("?sort=least_used") == (["name", "most_used"], ["ascending"])
+    assert links_and_directions("?sort=name") == (["name", "most_used"], ["ascending"])
+
+
+def test_a_rename_keeps_the_sort(admin_browser: TestClient, tags: TagsService) -> None:
+    tags.create_tag(TagName("general", "ant"))
+    page = admin_browser.get("/admin/namespaces/general/tags?sort=name").text
+    assert page.count('<input type="hidden" name="sort" value="name">') == 2  # the search's and the row's
+
+    response = post(admin_browser, "/admin/namespaces/general/tags/ant/rename", new_tag="bee", sort="name")
+
+    assert response.headers["location"] == "/admin/namespaces/general/tags?search=&sort=name&renamed=general%3Abee"
+
+
+def test_suggests_a_namespaces_tags(admin_browser: TestClient, tags: TagsService) -> None:
+    for tag in (TagName("general", "beach"), TagName("general", "boat"), TagName("author", "beatrix_sample")):
+        tags.create_tag(tag)
+
+    def suggested(path: str) -> list[str]:
+        return admin_browser.get(f"/admin/namespaces/{path}").json()
+
+    assert suggested("general/suggestions") == ["beach", "boat"]
+    assert suggested("general/suggestions?typed=%20be") == ["beach"]
+    assert suggested("author/suggestions?typed=be") == ["beatrix_sample"]
+
+
+def test_suggests_nothing_without_a_login(client: TestClient) -> None:
+    response = client.get("/admin/namespaces/general/suggestions", follow_redirects=False)
+
+    assert response.status_code == 303 and response.headers["location"].startswith("/admin/")
+
+
 @pytest.mark.parametrize("path", ["/admin/namespaces/nowhere/tags", "/admin/namespaces/general/tags?cursor=broken"])
 def test_unknown_namespace_or_page_is_not_found(admin_browser: TestClient, path: str) -> None:
     assert admin_browser.get(path).status_code == 404

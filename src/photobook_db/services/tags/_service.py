@@ -3,6 +3,7 @@
 
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 
 from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
@@ -57,6 +58,12 @@ class TagPage:
 class TagCount:
     tag: TagName
     media_count: int
+
+
+class TagSort(StrEnum):
+    MOST_USED = "most_used"
+    LEAST_USED = "least_used"
+    NAME = "name"
 
 
 META_NAMESPACE = "meta"
@@ -245,12 +252,13 @@ class TagsService:
         limit: int = 20,
         is_hidden: Callable[[TagName], bool] | None = None,
         cursor: str | None = None,
+        sort: TagSort = TagSort.MOST_USED,
     ) -> TagPage:
         """Tags for which `is_hidden` says so are left out (a restricted user's tags). `media_count` counts all media,
         also ones a restricted user cannot see, but not deleted ones. Media tagged meanwhile may skip or repeat a tag
-        across pages. Raises 422 validation_error for a damaged cursor."""
+        across pages; a cursor belongs to the sort of its page. Raises 422 validation_error for a damaged one."""
         after = None if cursor is None else _page_end(cursor)
-        found = self._most_used(prefix, namespace, limit + 1, is_hidden, after)
+        found = self._sorted_tags(prefix, namespace, limit + 1, is_hidden, after, sort)
         items = found[:limit]
         return TagPage(items, _cursor_after(items[-1]) if len(found) > limit else None)
 
@@ -265,27 +273,30 @@ class TagsService:
             except IntegrityError:
                 raise Problem(409, "already_exists", "Tag exists", f"The tag {tag} exists already.") from None
 
-    def _most_used(
+    def _sorted_tags(
         self,
         prefix: str,
         namespace: str | None,
         limit: int,
         is_hidden: Callable[[TagName], bool] | None,
         after: TagCount | None,
+        sort: TagSort,
     ) -> list[TagCount]:
-        """Most used first, then by namespace and name; with `after`, the tags that come after that one."""
+        """Tags used equally often by namespace and name; with `after`, the tags that come after that one."""
         prefix_namespace, name_prefix = self._split_prefix(prefix)
         namespaces = {name for name in (prefix_namespace, namespace and namespace.lower()) if name}
         if len(namespaces) > 1:
             return []  # the namespace filter and the prefix's namespace disagree
 
+        by_name = (Namespace.name, Tag.name, owner_sort_key())
+        by_count = {TagSort.MOST_USED: [_MEDIA_COUNT.desc()], TagSort.LEAST_USED: [_MEDIA_COUNT.asc()]}.get(sort, [])
         query = _with_deleted_links(
             with_owner(
                 select(Namespace.name, Tag.name, Owner.name, _MEDIA_COUNT).join(
                     Namespace, Tag.namespace_id == Namespace.id
                 )
             )
-        ).order_by(_MEDIA_COUNT.desc(), Namespace.name, Tag.name, owner_sort_key())
+        ).order_by(*by_count, *by_name)
         if namespaces:
             query = query.where(Namespace.name == namespaces.pop())
 
@@ -293,12 +304,16 @@ class TagsService:
             query = query.where(name_starts_with(name_prefix))
 
         if after is not None:
-            same_count_later = and_(
-                _MEDIA_COUNT == after.media_count,
-                tuple_(Namespace.name, Tag.name, owner_sort_key())
-                > tuple_(after.tag.namespace, after.tag.name, after.tag.owner or ""),
-            )
-            query = query.where(or_(_MEDIA_COUNT < after.media_count, same_count_later))
+            later = tuple_(*by_name) > tuple_(after.tag.namespace, after.tag.name, after.tag.owner or "")
+            if sort != TagSort.NAME:
+                same_count = _MEDIA_COUNT == after.media_count
+                further = _MEDIA_COUNT < after.media_count
+                if sort == TagSort.LEAST_USED:
+                    further = _MEDIA_COUNT > after.media_count
+
+                later = or_(further, and_(same_count, later))
+
+            query = query.where(later)
 
         # Hidden tags are dropped after reading, so more rows are read until the page is full.
         found: list[TagCount] = []

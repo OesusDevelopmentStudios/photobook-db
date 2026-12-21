@@ -5,6 +5,11 @@
 {% block title %}Namespace {{ namespace.name }}{% endblock %}
 {% block heading %}Namespace <code>{{ namespace.name }}:</code>{% endblock %}
 {% block back %}{{ back_button("/admin/namespaces", "Back to all namespaces") }}{% endblock %}
+{% macro sort_header(name, next_sort, direction) %}
+<th{% if direction %} aria-sort="{{ direction }}"{% endif %}>
+    <a class="sort" href="{{ tags_path }}?search={{ search | urlencode }}&amp;sort={{ next_sort }}">{{ name }}</a>
+</th>
+{% endmacro %}
 {% block content %}
 {% set fixed = kind == "value" %}
 <dl>
@@ -51,13 +56,19 @@ so they cannot be added, renamed or deleted here.</p>
     <form method="get" action="{{ tags_path }}" role="search">
         <input name="search" type="search" value="{{ search }}" placeholder="{{ kind | capitalize }}s starting with…"
                aria-label="{{ kind | capitalize }}s starting with" spellcheck="false">
+        <input type="hidden" name="sort" value="{{ sort }}">
         <button type="submit" class="secondary">Search</button>
     </form>
 </div>
 
 {% if tags %}
 <table>
-    <tr><th>{{ kind | capitalize }}</th><th>Photos and videos</th>{% if admin_may_change %}<th></th>{% endif %}</tr>
+    <tr>
+        {{ sort_header(kind | capitalize, "name", "ascending" if sort == "name" else none) }}
+        {{ sort_header("Photos and videos", "least_used" if sort == "most_used" else "most_used",
+                       {"most_used": "descending", "least_used": "ascending"}.get(sort)) }}
+        {% if admin_may_change %}<th></th>{% endif %}
+    </tr>
     {% for match, tag_path in tags %}
     {% set refused = renaming is not none and renaming.tag_name == match.tag.name_with_owner() %}
     <tr>
@@ -73,6 +84,7 @@ so they cannot be added, renamed or deleted here.</p>
                     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
                     <input type="hidden" name="search" value="{{ search }}">
                     <input type="hidden" name="cursor" value="{{ cursor or '' }}">
+                    <input type="hidden" name="sort" value="{{ sort }}">
                     <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New tag"
                            value="{{ renaming.new_tag if refused else match.tag.name_with_owner() }}">
                     <button type="submit">Rename</button>
@@ -87,13 +99,13 @@ so they cannot be added, renamed or deleted here.</p>
 <p class="hint">No tags{% if search %} start with that{% endif %}.</p>
 {% endif %}
 
-<p class="hint">Most used first. A {{ kind }}'s own page has more, such as Delete.
+<p class="hint">A {{ kind }}'s own page has more, such as Delete.
 {% if fixed %}Renaming a value renames it on every photo and video; deleting one takes it off all of them.
 {% elif admin_may_change %}Renaming to an existing tag merges the two. A tag stays in its namespace.
 Restricted tags follow.{% endif %}
 </p>
 {% if next_cursor or cursor %}
-{% set first_page_path = tags_path ~ "?search=" ~ (search | urlencode) %}
+{% set first_page_path = tags_path ~ "?search=" ~ (search | urlencode) ~ "&sort=" ~ sort %}
 <div class="toolbar">
     {% if cursor %}
     <a class="button secondary" href="{{ first_page_path }}">First page</a>
