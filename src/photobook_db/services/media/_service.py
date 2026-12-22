@@ -1336,8 +1336,11 @@ def _tags_with_origins_of(
 
 def _automatic(tags: list[tuple[TagName, str]]) -> list[TagName]:
     """Those the tagger gave. A copyright tag nobody set by hand counts as given by the tagger unless a human gave one
-    of its owner's tags; a meta tag describes the file, whoever added it."""
-    owners_by_humans = {tag.owner for tag, origin in tags if tag.owner is not None and origin != "auto"}
+    of its owner's tags, or of a game it owns (hero@sample_game for the studio); a meta tag describes the file, whoever
+    added it."""
+    games = {tag.name: tag.owner for tag, _origin in tags if tag.namespace == COPYRIGHT_NAMESPACE and tag.owner}
+    owners_by_humans = {tag.owner for tag, origin in tags if tag.owner is not None and origin not in ("auto", "owner")}
+    owners_by_humans |= {games[owner] for owner in owners_by_humans if owner in games}
     automatic = []
     for tag, origin in tags:
         if tag.namespace == COPYRIGHT_NAMESPACE:

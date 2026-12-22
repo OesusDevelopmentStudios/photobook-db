@@ -464,3 +464,17 @@ def test_a_games_tag_a_restriction_names_through_its_studio_is_never_taken_back(
     library.tagger(item, take_back=("character:hero@sample_game",))
 
     assert "character:hero@sample_game" in library.origins(item)
+
+
+# A copyright tag is the tagger's unless a human gave a tag that brings it, also through a game of the studio.
+def test_the_studio_of_the_taggers_game_tag_is_automatic_until_a_human_keeps_it(library: Library) -> None:
+    library.add_media("grey", ("copyright:sample_game@sample_studio",))
+    item = library.add_media("red", ("general:summer",)).id
+    library.tagger(item, add=("character:hero@sample_game",))
+    assert library.auto_tags(item) == [
+        "character:hero@sample_game", "copyright:sample_game@sample_studio", "copyright:sample_studio"
+    ]
+
+    library.change(item, add=("character:hero@sample_game",))  # kept
+
+    assert library.auto_tags(item) == []
