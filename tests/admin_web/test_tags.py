@@ -411,6 +411,28 @@ def test_a_copyright_owner_beyond_two_levels_is_refused(
     assert tags.copyright_owners() == {"game_a": "studio_a"}
 
 
+def test_a_studio_with_games_has_no_owner_section(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    tags.create_tag(tags.resolve_tags(["copyright:game_a@studio_a"])[0])
+
+    page = admin_browser.get("/admin/namespaces/copyright/tags/studio_a").text
+
+    assert "<h2>Owner</h2>" not in page
+
+
+# Not itself, nor one that has an owner; an ordinary tag may belong to any.
+def test_offers_only_owners_a_tag_may_have(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    tags.create_tag(tags.resolve_tags(["copyright:game_a@studio_a"])[0])
+    tags.create_tag(TagName("copyright", "game_b"))
+
+    copyright_page = admin_browser.get("/admin/namespaces/copyright/tags/game_b").text
+    general_page = admin_browser.get("/admin/namespaces/general/tags/summer").text
+
+    assert '<datalist id="owners"><option value="studio_a"></datalist>' in copyright_page
+    assert "It stays this tag; its photos and videos, and those of the tags it owns" in copyright_page
+    options = '<option value="game_a"><option value="game_b"><option value="studio_a">'
+    assert f'<datalist id="owners">{options}</datalist>' in general_page
+
+
 def test_an_owner_change_that_merges_says_so(admin_browser: TestClient, tags: TagsService, library: None) -> None:
     tag_admin = admin_browser.app.state.tag_admin
     tag_admin.create_tag("general:summer@studio_a")

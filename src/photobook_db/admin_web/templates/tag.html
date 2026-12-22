@@ -46,8 +46,13 @@ moves the affected files to their new folders.
     <button type="submit" class="secondary">Remove Owner</button>
 </form>
 {% endif %}
+{% if tag.namespace == "copyright" %}
+<p class="hint">It stays this tag; its photos and videos, and those of the tags it owns, get the owner's copyright tag
+too, after asking.</p>
+{% else %}
 <p class="hint">Every photo and video with the tag gets the owned tag instead, after asking; if that tag exists, the two
 merge.</p>
+{% endif %}
 {% endif %}
 
 {% if owned is not none %}

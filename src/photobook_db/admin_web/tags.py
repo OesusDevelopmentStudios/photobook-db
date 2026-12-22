@@ -259,8 +259,14 @@ def _tag_page(
         raise PageError(404, "This tag does not exist (any more).")
 
     owned = None
+    owner_names = tags.owner_names()
+    owned_owners: list[TagName] = []  # a copyright tag that owns some has no owner: two levels
     if tag.namespace == COPYRIGHT_NAMESPACE:
         owned = [(count, tag_path(count.tag)) for count in tags.media_counts(tags.owned_tags(tag.name))]
+        owned_owners = [count.tag for count, _path in owned if count.tag.namespace == COPYRIGHT_NAMESPACE]
+        # Only owners it may have: not itself, nor one that has an owner
+        with_owners = tags.copyright_owners()
+        owner_names = [name for name in owner_names if name != tag.name and name not in with_owners]
 
     implications = tags.implications()
     implies = implications.get(tag, [])
@@ -279,8 +285,8 @@ def _tag_page(
         "notes": notes,
         "new_tag": tag.name_with_owner() if typed is None else typed,
         "admin_may_change": _tag_admin(request).may_change(tag.namespace),
-        "owners_allowed": tag.namespace in tags.namespaces_with_owners(),
-        "owner_names": tags.owner_names(),
+        "owners_allowed": tag.namespace in tags.namespaces_with_owners() and not owned_owners,
+        "owner_names": owner_names,
         "owner_path": None if tag.owner is None else tag_path(_owner_tag(tag.owner)),
         "typed_owner": typed_owner,
         "owned": owned,
