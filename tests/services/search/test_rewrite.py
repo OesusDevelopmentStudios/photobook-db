@@ -4,6 +4,8 @@
 import pytest
 
 from photobook_db.services.search import (
+    owner_left_in_term,
+    owner_renamed_in_term,
     parse_query,
     renamed_in_term,
     replaced_in_term,
@@ -13,7 +15,7 @@ from photobook_db.services.search import (
 )
 from photobook_db.services.tags import TagName
 
-NAMESPACES = {"general", "category", "author", "rating", "character"}
+NAMESPACES = {"general", "category", "author", "rating", "character", "copyright"}
 PRIVATE = TagName("rating", "private")
 
 
@@ -155,3 +157,33 @@ STUDIO_A = TagName("copyright", "studio_a")
 )
 def test_a_tag_can_be_replaced_by_several(term: str, replacements: list[TagName], replaced: str | None) -> None:
     assert replaced_in_term(term, STUDIO_A, replacements, NAMESPACES | {"copyright"}) == replaced
+
+
+# The game no longer belongs to the studio: what named the studio, or a tag of its, also names the game's.
+@pytest.mark.parametrize(
+    ("term", "rewritten"),
+    [
+        ("copyright:sample_studio", "copyright:sample_studio|copyright:sample_game"),
+        ("character:hero@sample_studio", "character:hero@sample_studio|character:hero@sample_game"),
+        ("general:summer,-copyright:sample_studio", "general:summer,-(copyright:sample_studio|copyright:sample_game)"),
+        ("copyright:sample_game@sample_studio", "copyright:sample_game"),  # the game itself, now without owner
+        ("copyright:sample_st*", "copyright:sample_st*"),  # a pattern, not a tag
+        ("character:hero@another_studio", "character:hero@another_studio"),
+    ],
+)
+def test_terms_follow_a_game_leaving_its_studio(term: str, rewritten: str) -> None:
+    game = TagName("copyright", "sample_game", "sample_studio")
+
+    assert owner_left_in_term(term, game, "sample_studio", NAMESPACES) == rewritten
+
+
+@pytest.mark.parametrize(
+    ("term", "rewritten"),
+    [
+        ("character:hero@sample_studio", "character:hero@new_studio"),
+        ("copyright:sample_game@sample_studio|general:summer", "copyright:sample_game@new_studio|general:summer"),
+        ("character:hero", "character:hero"),
+    ],
+)
+def test_tags_of_a_renamed_owner_keep_being_named(term: str, rewritten: str) -> None:
+    assert owner_renamed_in_term(term, "sample_studio", "new_studio", NAMESPACES) == rewritten

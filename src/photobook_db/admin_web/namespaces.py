@@ -12,7 +12,14 @@ from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import RATING_NAMESPACE, NamespaceInfo, TagName, TagSort, TagsService
+from photobook_db.services.tags import (
+    COPYRIGHT_NAMESPACE,
+    RATING_NAMESPACE,
+    NamespaceInfo,
+    TagName,
+    TagSort,
+    TagsService,
+)
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces")
@@ -132,7 +139,9 @@ def tags_path(namespace_name: str) -> str:
 
 
 def tag_path(tag: TagName) -> str:
-    return f"{_tags_path(tag.namespace)}/{quote(tag.name_with_owner(), safe='')}"
+    """A copyright tag by its name alone: it is the one tag of that name, whoever owns it."""
+    name = tag.name if tag.namespace == COPYRIGHT_NAMESPACE else tag.name_with_owner()
+    return f"{_tags_path(tag.namespace)}/{quote(name, safe='')}"
 
 
 def _tags_path(namespace_name: str) -> str:

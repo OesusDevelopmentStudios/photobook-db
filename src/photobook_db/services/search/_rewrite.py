@@ -47,6 +47,41 @@ def replaced_in_term(
     return term_text(_mapped(tree, tag, lambda _match: replacement))
 
 
+def owner_left_in_term(term: str, owned: TagName, old_owner: str, namespace_names: Collection[str]) -> str:
+    """The copyright tag `owned` (a game) no longer belongs to old_owner (a studio): where the term named the studio,
+    or a tag of the studio's (hero@sample_studio, which found the game's hero too), it names the game's as well, so
+    that it still finds what it found."""
+    def through_owner(node: Node) -> bool:
+        return isinstance(node, TagMatch) and not node.any_name_starting and (
+            node.owner == old_owner or (node.namespace, node.name, node.owner) == (owned.namespace, old_owner, None)
+        )
+
+    def with_owned(match: TagMatch) -> Node:
+        if (match.namespace, match.name) == (owned.namespace, owned.name):  # the game itself, now without owner
+            return TagMatch(owned.namespace, owned.name)
+
+        if match.owner is None:  # the studio itself
+            return AnyOf((match, TagMatch(owned.namespace, owned.name)))
+
+        return AnyOf((match, TagMatch(match.namespace, match.name, owner=owned.name)))
+
+    tree = _parse_term(term, namespace_names)
+    return term_text(_mapped_where(tree, through_owner, with_owned)) if _names(tree, through_owner) else term
+
+
+def owner_renamed_in_term(term: str, old_owner: str, new_owner: str, namespace_names: Collection[str]) -> str:
+    """An owner renamed, or merged into another: its tags are named with the new name, also those that are its only
+    through a copyright tag it owns (hero@sample_studio for the hero of its game)."""
+    def owned(node: Node) -> bool:
+        return isinstance(node, TagMatch) and node.owner == old_owner
+
+    def renamed(match: TagMatch) -> Node:
+        return TagMatch(match.namespace, match.name, owner=new_owner)
+
+    tree = _parse_term(term, namespace_names)
+    return term_text(_mapped_where(tree, owned, renamed)) if _names(tree, owned) else term
+
+
 def without_tag_in_term(
     term: str, tag: TagName, namespace_names: Collection[str], namesakes_remain: bool = False
 ) -> str | None:
@@ -140,15 +175,19 @@ def _names(node: Node, matches: Callable[[Node], bool]) -> bool:
 
 def _mapped(node: Node, tag: TagName, change: Callable[[TagMatch], Node]) -> Node:
     """The tree with each value naming the tag changed; repeats that result are dropped."""
-    if _names_tag(node, tag):
+    return _mapped_where(node, lambda value: _names_tag(value, tag), change)
+
+
+def _mapped_where(node: Node, matches: Callable[[Node], bool], change: Callable[[TagMatch], Node]) -> Node:
+    if matches(node):
         assert isinstance(node, TagMatch)
         return change(node)
 
     if isinstance(node, Not):
-        return Not(_mapped(node.operand, tag, change))
+        return Not(_mapped_where(node.operand, matches, change))
 
     if isinstance(node, (All, AnyOf)):
-        operands = tuple(dict.fromkeys(_mapped(operand, tag, change) for operand in node.operands))
+        operands = tuple(dict.fromkeys(_mapped_where(operand, matches, change) for operand in node.operands))
         return operands[0] if len(operands) == 1 else type(node)(operands)
 
     return node

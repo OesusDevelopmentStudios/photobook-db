@@ -157,8 +157,8 @@ def test_what_the_taggers_tags_come_to_imply_is_the_taggers(library: Library) ->
     library.imply("general:house", "general:roof")
     library.imply("general:summer", "general:sun")
 
-    library.media.reapply_implications(TagName("general", "house"))
-    library.media.reapply_implications(TagName("general", "summer"))
+    library.media.complete_again(TagName("general", "house"))
+    library.media.complete_again(TagName("general", "summer"))
 
     assert library.origins(item) == {
         "general:house": "auto", "general:roof": "auto", "general:summer": "user", "general:sun": "user"
@@ -222,7 +222,7 @@ def blocked_tag_implied_by_the_taggers_tag(library: Library) -> int:
     library.give(item, "auto", "general:house")
     library.imply("general:house", "general:building")
     library.block(item, "general:building")
-    library.media.reapply_implications(TagName("general", "house"))
+    library.media.complete_again(TagName("general", "house"))
     assert library.origins(item) == {"general:building": "auto", "general:house": "auto"}
     return item
 
@@ -253,7 +253,7 @@ def test_a_value_an_admins_implication_replaces_is_not_blocked(library: Library)
     library.give(item, "auto", "season:spring")
     library.imply("general:house", "season:winter")
 
-    library.media.reapply_implications(TagName("general", "house"))
+    library.media.complete_again(TagName("general", "house"))
 
     assert library.origins(item) == {"general:house": "user", "season:winter": "user"}
     assert library.blocks(item) == set()

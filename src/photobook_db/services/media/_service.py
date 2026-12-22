@@ -822,9 +822,10 @@ class MediaService:
 
         return _completed(tags, rules, rules.default_rating)
 
-    def reapply_implications(self, tag: TagName) -> list[int]:
-        """Every item with the tag gets what its tags imply now, in one transaction; files are not moved: returns
-        the changed media ids, for a relayout. Raises 422 implication_conflict, and then nothing changes."""
+    def complete_again(self, tag: TagName) -> list[int]:
+        """Every item with the tag gets what its tags imply and bring now (an implication added, an owner's owner
+        changed), in one transaction; files are not moved: returns the changed media ids, for a relayout. Raises 422
+        implication_conflict, and then nothing changes."""
         with self._database.session() as session:
             tag_id = tag_id_query(is_tag(tag)).scalar_subquery()
             tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id == tag_id)

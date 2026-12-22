@@ -272,6 +272,17 @@ class TagsService:
 
         return [_with_stored_owner(tag, owners) for tag in tags]
 
+    def set_copyright_owner(self, name: str, owner: str | None) -> None:
+        """The copyright tag keeps its id, so the tags it owns stay its own; a new owner is made. Checked by the tag
+        admin first."""
+        with self._database.session() as session:
+            owner_tag = None if owner is None else owner_tag_id(session, owner)
+            copyright_id = select(Namespace.id).where(Namespace.name == COPYRIGHT_NAMESPACE).scalar_subquery()
+            session.execute(
+                update(Tag).where(Tag.namespace_id == copyright_id, Tag.name == name).values(owner_id=owner_tag)
+            )
+            session.commit()
+
     def owner_names(self) -> list[str]:
         """Every owner (copyright tag), by name: suggestions where an owner is typed."""
         query = (

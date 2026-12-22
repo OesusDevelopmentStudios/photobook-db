@@ -12,6 +12,8 @@ from photobook_db.services.search._parser import (
 )
 from photobook_db.services.search._conditions import matching_condition
 from photobook_db.services.search._rewrite import (
+    owner_left_in_term,
+    owner_renamed_in_term,
     renamed_in_term,
     replaced_in_term,
     term_text,
@@ -49,6 +51,8 @@ __all__ = [
     "TagMatch",
     "matching_condition",
     "parse_query",
+    "owner_left_in_term",
+    "owner_renamed_in_term",
     "renamed_in_term",
     "replaced_in_term",
     "tag_matches",

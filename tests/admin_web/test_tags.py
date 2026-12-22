@@ -344,7 +344,7 @@ def test_a_tag_page_has_an_owner_section(admin_browser: TestClient, tags: TagsSe
     assert "Set Owner</button>" in page and "Remove Owner" not in page
 
 
-@pytest.mark.parametrize("path", ["rating/tags/public", "copyright/tags/studio_a", "meta/tags/jpeg"])
+@pytest.mark.parametrize("path", ["rating/tags/public", "meta/tags/jpeg"])
 def test_some_tags_have_no_owner_section(
     admin_browser: TestClient, tags: TagsService, library: None, path: str
 ) -> None:
@@ -377,6 +377,38 @@ def test_setting_an_owner_asks_then_changes_every_item(
     page = admin_browser.get(location).text
     assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>.' in page
     assert "Change Owner</button>" in page and "Remove Owner</button>" in page
+
+
+# A copyright tag is one tag of its name: it gets the owner itself, and its page keeps its address.
+def test_a_copyright_tag_gets_an_owner_after_asking(
+    admin_browser: TestClient, tags: TagsService, library: None
+) -> None:
+    admin_browser.app.state.tag_admin.set_owner(TagName("general", "summer"), "game_a", None)
+    path = "/admin/namespaces/copyright/tags/game_a"
+    assert "<h2>Owner</h2>\n\n<p>No owner.</p>" in admin_browser.get(path).text
+
+    question = post(admin_browser, f"{path}/owner", owner="Studio A").text
+
+    assert "<h1>Set the owner of <code>copyright:game_a</code>?</h1>" in question
+    assert "<code>copyright:game_a</code> then belongs to\n<code>copyright:studio_a</code>, a new owner." in question
+    assert "and those of the tags it owns,\nget <code>copyright:studio_a</code>." in question
+    response = post(admin_browser, f"{path}/owner", owner="Studio A", confirmed="true")
+    assert response.headers["location"] == f"{path}?renamed_from=copyright%3Agame_a"
+    page = admin_browser.get(path).text
+    assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>.' in page
+    assert tags.copyright_owners() == {"game_a": "studio_a"}
+    assert tags.media_count(TagName("copyright", "studio_a")) == 3  # the items of summer@game_a
+
+
+def test_a_copyright_owner_beyond_two_levels_is_refused(
+    admin_browser: TestClient, tags: TagsService, library: None
+) -> None:
+    tags.create_tag(tags.resolve_tags(["copyright:game_a@studio_a"])[0])
+
+    page = post(admin_browser, "/admin/namespaces/copyright/tags/studio_a/owner", owner="holding").text
+
+    assert "copyright:studio_a owns copyright:game_a: a copyright tag that owns another has no owner." in page
+    assert tags.copyright_owners() == {"game_a": "studio_a"}
 
 
 def test_an_owner_change_that_merges_says_so(admin_browser: TestClient, tags: TagsService, library: None) -> None:

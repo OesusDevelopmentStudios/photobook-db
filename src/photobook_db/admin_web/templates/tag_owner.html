@@ -8,6 +8,14 @@
 {% block heading %}{{ action }} of <code>{{ tag }}</code>?{% endblock %}
 {% block back %}{{ back_button(tag_path, "Back to the tag") }}{% endblock %}
 {% block content %}
+{% if tag.namespace == "copyright" %}
+<p><code>copyright:{{ tag.name }}</code> then belongs to
+{% if new_tag.owner %}<code>copyright:{{ new_tag.owner }}</code>{% if owner_is_new %}, a new owner{% endif %}{% else %}no one{% endif %}.
+Its {{ media_count | photos_and_videos }}, and those of the tags it owns,
+{% if new_tag.owner %}get <code>copyright:{{ new_tag.owner }}</code>{% if tag.owner %} instead of
+<code>copyright:{{ tag.owner }}</code>{% endif %}{% else %}lose <code>copyright:{{ tag.owner }}</code> unless it was set by
+hand{% endif %}. Restricted tags keep hiding what they hid.</p>
+{% else %}
 <p>Its {{ media_count | photos_and_videos }} {{ "gets" if media_count == 1 else "get" }} <code>{{ new_tag }}</code> instead of
 <code>{{ tag }}</code>
 {%- if preview %}; <code>{{ new_tag }}</code> exists already ({{ preview.new_media_count | photos_and_videos }}
@@ -15,6 +23,7 @@
 deleted. {% if new_tag.owner %}Their copyright tags follow the owner: <code>copyright:{{ new_tag.owner }}</code>
 {%- if owner_is_new %}, a new owner{% endif %}. {% endif %}Restricted tags follow.</p>
 {% if preview %}{% include "_merge_details.html" %}{% endif %}
+{% endif %}
 
 <form method="post" action="{{ tag_path }}/owner">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">

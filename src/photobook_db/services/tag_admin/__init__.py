@@ -13,6 +13,8 @@ from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.jobs import JobInfo, Relayout
 from photobook_db.services.media import MediaService
 from photobook_db.services.search import (
+    owner_left_in_term,
+    owner_renamed_in_term,
     renamed_in_term,
     replaced_in_term,
     without_namespace_in_term,
@@ -87,8 +89,13 @@ class TagAdmin:
             # The owner's own terms first: renaming its tags takes the old owner tag off the items
             namespace_names = self._tags.namespace_names()
             self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names))
+            self._rewrite_terms(lambda term: owner_renamed_in_term(term, old_tag.name, new_tag.name, namespace_names))
             for owned in self._tags.owned_tags(old_tag.name):
-                changed_ids += self._rename(owned, TagName(owned.namespace, owned.name, new_tag.name), namespaces)
+                if owned.namespace == COPYRIGHT_NAMESPACE:  # a game goes along as it is, being one tag of its name
+                    self._tags.set_copyright_owner(owned.name, new_tag.name)
+                    changed_ids += self._media.complete_again(TagName(COPYRIGHT_NAMESPACE, owned.name, new_tag.name))
+                else:
+                    changed_ids += self._rename(owned, TagName(owned.namespace, owned.name, new_tag.name), namespaces)
 
         changed_ids += self._rename(old_tag, new_tag, namespaces)
         return new_tag, self._relayout_if_needed(changed_ids, namespaces, user_id)
@@ -101,6 +108,7 @@ class TagAdmin:
             return None
 
         owned = self._tags.owned_tags(old_tag.name) if old_tag.namespace == COPYRIGHT_NAMESPACE else []
+        owned = [tag for tag in owned if tag.namespace != COPYRIGHT_NAMESPACE]  # games go along unmerged
         merged_owned = [
             (tag, renamed)
             for tag in owned
@@ -122,8 +130,47 @@ class TagAdmin:
         )
 
     def set_owner(self, tag: TagName, owner: str | None, user_id: int | None) -> tuple[TagName, JobInfo | None]:
-        """For every item with the tag: a rename to name@owner, or to the name alone; merged if that exists."""
-        return self.rename_tag(tag, str(TagName(tag.namespace, tag.name, owner)), user_id)
+        """For every item with the tag: a rename to name@owner, or to the name alone; merged if that exists. A copyright
+        tag, being one tag of its name, gets the owner itself, and its items and those of its tags get the owner's
+        copyright tag; restricted tags keep hiding what they hid. Raises what rename_tag() raises, and 422 invalid_tag
+        for an owner beyond two levels."""
+        if tag.namespace != COPYRIGHT_NAMESPACE:
+            return self.rename_tag(tag, str(TagName(tag.namespace, tag.name, owner)), user_id)
+
+        self._check_admin_may_change(tag.namespace)
+        self._check_exists(tag)
+        new_tag = self.checked_copyright_owner(tag, owner)
+        if new_tag == tag:
+            return tag, None
+
+        if tag.owner is not None:
+            namespace_names = self._tags.namespace_names()
+            self._rewrite_terms(lambda term: owner_left_in_term(term, tag, tag.owner, namespace_names))
+
+        self._tags.set_copyright_owner(tag.name, new_tag.owner)
+        self._media.complete_again(new_tag)
+        return new_tag, None  # copyright tags are in no folder
+
+    def checked_copyright_owner(self, tag: TagName, owner: str | None) -> TagName:
+        """The copyright tag with that owner, typed as it may be. Two levels: refused for an owner that has an owner
+        itself, and for a tag that owns another copyright tag. Raises 422 invalid_tag."""
+        if owner is None:
+            return TagName(COPYRIGHT_NAMESPACE, tag.name)
+
+        new_tag = self._tags.parse_tag(str(TagName(COPYRIGHT_NAMESPACE, tag.name, owner)))
+        if new_tag.owner == tag.name:
+            raise _invalid_owner("A copyright tag cannot own itself.", new_tag)
+
+        owners = self._tags.copyright_owners()
+        if new_tag.owner in owners:
+            raise _owner_has_one(new_tag.owner, owners[new_tag.owner], new_tag)
+
+        owned = next((game for game, its_owner in owners.items() if its_owner == tag.name), None)
+        if owned is not None:
+            detail = f"copyright:{tag.name} owns copyright:{owned}: a copyright tag that owns another has no owner."
+            raise _invalid_owner(detail, new_tag)
+
+        return new_tag
 
     def create_tag(self, tag_text: str) -> TagName:
         """A tag no media item has yet, so that it is suggested; also an owner. Raises 409 already_exists,
@@ -209,7 +256,7 @@ class TagAdmin:
 
         self._tags.add_implication(tag, implied)
         try:
-            changed_ids = self._media.reapply_implications(tag)
+            changed_ids = self._media.complete_again(tag)
         except Problem as problem:
             self._tags.remove_implication(tag, implied)
             values = problem.extra.get("tags", [])
@@ -239,11 +286,17 @@ class TagAdmin:
         without_owner = [TagName(tag.namespace, tag.name) for tag in owned]
         # The owner's terms first, while its tags are still known: renaming them takes the owner tag off the items
         namespace_names = self._tags.namespace_names()
+        for game in (tag for tag in owned if tag.namespace == COPYRIGHT_NAMESPACE):
+            self._rewrite_terms(lambda term, game=game: owner_left_in_term(term, game, owner.name, namespace_names))
         self._rewrite_terms(lambda term: replaced_in_term(term, owner, without_owner, namespace_names))
         changed_ids: list[int] = []
         namespaces: set[str] = set()
         for tag, plain in zip(owned, without_owner):
-            changed_ids += self._rename(tag, plain, namespaces)
+            if tag.namespace == COPYRIGHT_NAMESPACE:  # a game stays one tag of its name, without owner
+                self._tags.set_copyright_owner(tag.name, None)
+                changed_ids += self._media.complete_again(plain)
+            else:
+                changed_ids += self._rename(tag, plain, namespaces)
 
         self._media.replace_tag(owner, None)  # no item has it any more
         return self._relayout_if_needed(changed_ids, namespaces, user_id)
@@ -292,6 +345,10 @@ class TagAdmin:
         of a rename."""
         [existing] = self._tags.with_stored_owners([TagName(COPYRIGHT_NAMESPACE, new_tag.name)])
         owner = existing.owner if self._tags.tag_exists(existing) else old_tag.owner
+        owns_games = any(tag.namespace == COPYRIGHT_NAMESPACE for tag in self._tags.owned_tags(old_tag.name))
+        if owns_games and owner is not None:  # its games would be three levels down
+            raise _owner_has_one(new_tag.name, owner, TagName(COPYRIGHT_NAMESPACE, new_tag.name, owner))
+
         if new_tag.owner is not None and new_tag.owner != owner:
             raise Problem(
                 422,
@@ -335,6 +392,15 @@ class TagAdmin:
             return None
 
         return self._relayout.start(user_id, changed_ids)
+
+
+def _invalid_owner(detail: str, tag: TagName) -> Problem:
+    return Problem(422, "invalid_tag", "Invalid tag owner", detail, tag=str(tag))
+
+
+def _owner_has_one(owner: str, its_owner: str, tag: TagName) -> Problem:
+    detail = f"copyright:{owner} belongs to {its_owner}: a copyright tag that has an owner owns no other one."
+    return _invalid_owner(detail, tag)
 
 
 def _invalid_implication(detail: str) -> Problem:

@@ -69,6 +69,9 @@ custom namespaces without fixed values.
   `hero@studio_a` finds `hero@game_a` too. A copyright name is one tag: typed without its owner, it is still the
   game of that studio, and typing another owner is refused. An owner that has an owner owns no other owner, so there
   are two levels at most.
+- On an owner's page, **Owner** sets, changes or removes the owner of the owner itself (the game's studio); its photos
+  and videos and those of its tags follow, and restricted tags keep hiding what they hid. A studio renamed, merged
+  into another or deleted takes its games along, or leaves them without an owner.
 - On a tag's page, **Owner** sets, changes or removes the owner of every photo and video with the tag at once. It asks
   first; if `hero@studio_a` exists already, the two merge.
 - An owner's own page (`copyright:studio_a`) lists the tags it owns. Renaming the owner renames all of them

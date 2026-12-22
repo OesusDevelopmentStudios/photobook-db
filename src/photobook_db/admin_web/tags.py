@@ -48,7 +48,7 @@ def tag_page(
     relayout_job: int | None = None,
 ) -> HTMLResponse:
     notes = TagNotes(renamed_from=renamed_from, implied=implied, unimplied=unimplied, relayout_job=relayout_job)
-    return _tag_page(request, session, _tag(namespace, name), notes)
+    return _tag_page(request, session, _tag(request, namespace, name), notes)
 
 
 @router.post("/implications", response_class=HTMLResponse)
@@ -61,7 +61,7 @@ def add_implication(
     implied_namespace: Annotated[str, Form()],
 ) -> Response:
     """Every item with the tag gets the implied tag, now and from now on."""
-    tag = _tag(namespace, name)
+    tag = _tag(request, namespace, name)
     implied_in = namespace_info(request, implied_namespace).name
     implied_text = _in_namespace(request, implied_in, implied)
     try:
@@ -79,7 +79,7 @@ def remove_implication(
     request: Request, session: AdminForm, namespace: str, name: str, implied: Annotated[str, Form()]
 ) -> Response:
     """The items keep their tags."""
-    tag = _tag(namespace, name)
+    tag = _tag(request, namespace, name)
     try:
         implied_tag = request.app.state.tags.parse_tag(implied)
         _tag_admin(request).remove_implication(tag, implied_tag)
@@ -102,7 +102,7 @@ def rename_tag(
     confirmed: Annotated[bool, Form()] = False,  # a merge, after asking
     from_tag_page: Annotated[bool, Form()] = False,  # else from the namespace's list
 ) -> Response:
-    old_tag = _tag(namespace, name)
+    old_tag = _tag(request, namespace, name)
     page_query = {"search": search}
     if sort != TagSort.MOST_USED:
         page_query["sort"] = sort
@@ -152,15 +152,20 @@ def set_owner(
     owner: Annotated[str, Form()] = "",  # empty: remove the owner
     confirmed: Annotated[bool, Form()] = False,
 ) -> Response:
-    """For every item with the tag, as a rename to name@owner (or the name alone), after asking."""
-    tag = _tag(namespace, name)
+    """For every item with the tag, as a rename to name@owner (or the name alone), after asking. A copyright tag gets
+    the owner itself."""
+    tag = _tag(request, namespace, name)
     new_owner = owner.strip() or None
     new_tag_text = str(TagName(tag.namespace, tag.name, new_owner))
     tags = request.app.state.tags
     try:
         if not confirmed:
-            preview = _tag_admin(request).merge_preview(tag, new_tag_text)  # also checks the owner
-            new_tag = tags.parse_tag(new_tag_text)
+            if tag.namespace == COPYRIGHT_NAMESPACE:
+                preview = None
+                new_tag = _tag_admin(request).checked_copyright_owner(tag, new_owner)
+            else:
+                preview = _tag_admin(request).merge_preview(tag, new_tag_text)  # also checks the owner
+                new_tag = tags.parse_tag(new_tag_text)
             if new_tag == tag:
                 return RedirectResponse(tag_path(tag), status_code=303)
 
@@ -186,7 +191,7 @@ def set_owner(
 
 @router.get("/delete", response_class=HTMLResponse)
 def confirm_deletion(request: Request, session: AdminPage, namespace: str, name: str) -> HTMLResponse:
-    tag = _tag(namespace, name)
+    tag = _tag(request, namespace, name)
     media_count = request.app.state.tags.media_count(tag)
     if media_count is None:
         raise PageError(404, "This tag does not exist (any more).")
@@ -212,7 +217,7 @@ def confirm_deletion(request: Request, session: AdminPage, namespace: str, name:
 @router.post("/delete")
 def delete_tag(request: Request, session: AdminForm, namespace: str, name: str) -> RedirectResponse:
     try:
-        job = _tag_admin(request).delete_tag(_tag(namespace, name), session.user.id)
+        job = _tag_admin(request).delete_tag(_tag(request, namespace, name), session.user.id)
     except Problem as problem:
         if problem.status == 404:
             raise PageError(404, "This tag does not exist (any more).") from None
@@ -274,8 +279,7 @@ def _tag_page(
         "notes": notes,
         "new_tag": tag.name_with_owner() if typed is None else typed,
         "admin_may_change": _tag_admin(request).may_change(tag.namespace),
-        # A copyright tag's owner is not set here: a rename keeps it (TagAdmin).
-        "owners_allowed": tag.namespace != COPYRIGHT_NAMESPACE and tag.namespace in tags.namespaces_with_owners(),
+        "owners_allowed": tag.namespace in tags.namespaces_with_owners(),
         "owner_names": tags.owner_names(),
         "owner_path": None if tag.owner is None else tag_path(_owner_tag(tag.owner)),
         "typed_owner": typed_owner,
@@ -296,9 +300,10 @@ def _owner_tag(owner: str) -> TagName:
     return TagName(COPYRIGHT_NAMESPACE, owner)
 
 
-def _tag(namespace: str, name_in_path: str) -> TagName:
-    """The path holds the owner too, as tag_path() writes it: hero@sample_studio."""
-    return TagName(namespace, *split_owner(name_in_path))
+def _tag(request: Request, namespace: str, name_in_path: str) -> TagName:
+    """The path holds the owner too, as tag_path() writes it: hero@sample_studio; a copyright tag's is its own."""
+    tag = TagName(namespace, *split_owner(name_in_path))
+    return request.app.state.tags.with_stored_owners([tag])[0]
 
 
 def _in_namespace(request: Request, namespace: str, typed: str) -> str:
