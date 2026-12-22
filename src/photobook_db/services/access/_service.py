@@ -20,7 +20,7 @@ from photobook_db.services.search import (
     term_text,
     tag_matches,
 )
-from photobook_db.services.tags import ALBUM_NAMESPACE, RATING_NAMESPACE, TagName
+from photobook_db.services.tags import ALBUM_NAMESPACE, RATING_NAMESPACE, TagName, stored_copyright_owners
 from photobook_db.utils.problems import Problem, validation_error
 
 
@@ -29,10 +29,14 @@ class Restrictions:
     tag. Media with a blocked tag are hidden. A hidden album is not there, but its media are, if nothing blocks them."""
 
     def __init__(
-        self, blocked: list[TagMatch], find_hidden_albums: Callable[[], frozenset[str]] = frozenset
+        self,
+        blocked: list[TagMatch],
+        find_hidden_albums: Callable[[], frozenset[str]] = frozenset,
+        find_copyright_owners: Callable[[], dict[str, str]] = dict,
     ) -> None:
         self._blocked = blocked
         self._find_hidden_albums = find_hidden_albums
+        self._find_copyright_owners = find_copyright_owners
 
     @property
     def active(self) -> bool:
@@ -47,6 +51,12 @@ class Restrictions:
     def hidden_albums(self) -> frozenset[str]:
         """Their tags' names. Looked up when first needed: most requests, e.g. for a thumbnail, do not."""
         return self._find_hidden_albums()
+
+    @cached_property
+    def copyright_owners(self) -> dict[str, str]:
+        """Each copyright tag that has an owner, with its owner: a term naming the owner names their tags too. Looked
+        up when first needed."""
+        return self._find_copyright_owners()
 
     def is_visible(self, tags: Collection[TagName]) -> bool:
         return not any(self._is_blocked(tag) for tag in tags)
@@ -68,7 +78,12 @@ class Restrictions:
         return self._is_blocked(tag) or self._is_hidden_album(tag)
 
     def _is_blocked(self, tag: TagName) -> bool:
-        return any(tag_matches(match, tag) for match in self._blocked)
+        owners = self.copyright_owners if tag.owner is not None and self._names_owners else None
+        return any(tag_matches(match, tag, owners) for match in self._blocked)
+
+    @cached_property
+    def _names_owners(self) -> bool:
+        return any(match.owner is not None for match in self._blocked)
 
     def _is_hidden_album(self, tag: TagName) -> bool:
         return tag.namespace == ALBUM_NAMESPACE and tag.name in self.hidden_albums
@@ -126,7 +141,8 @@ class AccessService:
     def matching(self, terms: list[str]) -> Restrictions:
         """Tags and patterns, matched as restricted tags are."""
         namespace_names = self._namespace_names()
-        return Restrictions([_parsed(term, namespace_names) for term in terms])
+        blocked = [_parsed(term, namespace_names) for term in terms]
+        return Restrictions(blocked, find_copyright_owners=self._copyright_owners)
 
     def rewritten_terms(self, terms: list[str], rewrite: Callable[[str], str | None]) -> list[str]:
         """After a tag rename or delete, as restricted tags are rewritten: None removes a term, and either of two
@@ -201,7 +217,8 @@ class AccessService:
         with self._database.session() as session:
             terms = select(UserRestriction.term).join(User, User.id == UserRestriction.user_id)
             rows = session.scalars(terms.where(User.role != Role.ADMIN).distinct())
-            return Restrictions([_parsed(term, namespace_names) for term in rows])
+            blocked = [_parsed(term, namespace_names) for term in rows]
+            return Restrictions(blocked, find_copyright_owners=self._copyright_owners)
 
     def restrictions_for(self, user: UserInfo) -> Restrictions:
         """Read at each request, so a change applies at once. Admins are never restricted."""
@@ -215,12 +232,16 @@ class AccessService:
                 select(Tag.level).join(User, User.max_rating_id == Tag.id).where(User.id == user.id)
             )
             if limit is None:
-                return Restrictions(blocked)
+                return Restrictions(blocked, find_copyright_owners=self._copyright_owners)
 
             stricter = session.scalars(select(Tag.name).where(Tag.level > limit))
             blocked += [TagMatch(RATING_NAMESPACE, name) for name in stricter]
 
-        return Restrictions(blocked, lambda: self._stricter_albums(limit))
+        return Restrictions(blocked, lambda: self._stricter_albums(limit), self._copyright_owners)
+
+    def _copyright_owners(self) -> dict[str, str]:
+        with self._database.session() as session:
+            return stored_copyright_owners(session)
 
     def _stricter_albums(self, level: int) -> frozenset[str]:
         with self._database.session() as session:

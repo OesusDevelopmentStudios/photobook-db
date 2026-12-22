@@ -6,7 +6,7 @@
 from dataclasses import dataclass, field
 
 from photobook_db.services.access import Restrictions
-from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, implied_tags
+from photobook_db.services.tags import TagName, implied_tags, owner_copyright_tags
 
 
 @dataclass(frozen=True)
@@ -57,13 +57,14 @@ def may_add(
     single_value: set[str],
     restrictions: Restrictions,
     never: Restrictions,
+    copyright_owners: dict[str, str],
 ) -> bool:
     """Not if the tag, one it implies, or the owner of either is blocked on the item or matches "never"; not if it would
     replace a value of a single-value namespace that a human gave (so never a rating: every item has one, and none is
     the tagger's), or that a restriction names: taking one off could show the item to a restricted user. old_tags: the
     item's, with their origins; restrictions: every user's."""
     brought = [tag, *implied_tags([tag], implications)]
-    brought += [TagName(COPYRIGHT_NAMESPACE, one.owner) for one in brought if one.owner is not None]
+    brought += [owner for one in brought for owner in owner_copyright_tags(one, copyright_owners)]
     if any(one in blocked or never.is_tag_hidden(one) for one in brought):
         return False
 
@@ -80,6 +81,7 @@ def may_take_back(tag: TagName, old_tags: dict[TagName, str], restrictions: Rest
 
 
 def matches(tag: TagName, terms: Restrictions) -> bool:
-    """By the tag itself, or by the copyright tag of its owner (which goes with the owner's last tag)."""
-    owner = None if tag.owner is None else TagName(COPYRIGHT_NAMESPACE, tag.owner)
-    return terms.is_tag_hidden(tag) or (owner is not None and terms.is_tag_hidden(owner))
+    """By the tag itself, or by the copyright tags of its owner and of the owner's owner (which go with the owner's last
+    tag)."""
+    owners = terms.copyright_owners if tag.owner is not None else {}
+    return any(terms.is_tag_hidden(one) for one in (tag, *owner_copyright_tags(tag, owners)))

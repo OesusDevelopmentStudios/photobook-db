@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ...helpers import restrict, upload_jpeg
+from .conftest import log_in
 
 
 @pytest.fixture
@@ -146,3 +147,71 @@ def test_a_restriction_on_the_studio_hides_the_games_tags(
     restrict(client.app.state, user.id, ["copyright:sample_studio"])
 
     assert found(client, user_headers, "character:hero") == {games["other"]}
+
+
+# In memory as in the database: what a restriction hides through the studio cannot be given, nor is it suggested.
+def test_a_restriction_on_a_studios_tag_covers_its_games_tag(
+    client: TestClient, user_headers: dict[str, str], games: dict[str, int]
+) -> None:
+    user = next(user for user in client.app.state.auth.list_users() if user.username == "restricted_user")
+    restrict(client.app.state, user.id, ["character:hero@sample_studio"])
+    body = {"media_ids": [games["other"]], "add_tags": ["character:hero@sample_game"], "remove_tags": []}
+
+    response = client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
+    suggested = client.get("/api/v1/tags", params={"prefix": "character:hero"}, headers=user_headers).json()
+    owners = client.get("/api/v1/tags", params={"prefix": "character:hero@"}, headers=user_headers).json()
+
+    assert response.status_code == 422
+    assert {item["tag"] for item in suggested["items"]} == {"character:hero@studio_a"}
+    assert {item["tag"] for item in owners["items"]} == {"character:hero@studio_a"}
+
+
+# After '@', the studio of a game too: a search for it finds the game's hero, as many photos and videos as it says.
+@pytest.mark.parametrize(
+    ("prefix", "expected"),
+    [
+        ("character:hero@sample_st", {"character:hero@sample_studio": 2}),
+        ("character:hero@sample_g", {"character:hero@sample_game": 1}),
+        ("hero@s", {"character:hero@sample_game": 1, "character:hero@sample_studio": 2, "character:hero@studio_a": 1}),
+    ],
+)
+def test_suggests_a_games_tag_with_its_studio(
+    client: TestClient, admin_headers: dict[str, str], games: dict[str, int], prefix: str, expected: dict[str, int]
+) -> None:
+    items = client.get("/api/v1/tags", params={"prefix": prefix}, headers=admin_headers).json()["items"]
+
+    assert {item["tag"]: item["media_count"] for item in items} == expected
+
+
+def test_pages_through_the_owned_tags_starting_so(
+    client: TestClient, admin_headers: dict[str, str], games: dict[str, int]
+) -> None:
+    found: list[str] = []
+    params: dict[str, object] = {"prefix": "hero@s", "limit": 1}
+    for _page in range(10):  # a cursor that never ends fails, not hangs
+        page = client.get("/api/v1/tags", params=params, headers=admin_headers).json()
+        found += [item["tag"] for item in page["items"]]
+        if page["next_cursor"] is None:
+            break
+
+        params["cursor"] = page["next_cursor"]
+
+    # The most used first, then by name
+    assert found == ["character:hero@sample_studio", "character:hero@sample_game", "character:hero@studio_a"]
+
+
+# Counted by the photos and videos a search finds: one with both heroes once, a deleted one not at all.
+def test_a_studios_suggestion_counts_each_item_once(
+    client: TestClient, admin_headers: dict[str, str], games: dict[str, int]
+) -> None:
+    upload_jpeg(client, admin_headers, "yellow", tags=["character:hero@sample_game", "character:hero@sample_studio"])
+
+    def count() -> int:
+        items = client.get("/api/v1/tags", params={"prefix": "hero@sample_st"}, headers=admin_headers).json()["items"]
+        return {item["tag"]: item["media_count"] for item in items}["character:hero@sample_studio"]
+
+    assert count() == 3
+    deleter = log_in(client, "deleter", may_delete_media=True)
+    deleted = client.post("/api/v1/media/bulk-delete", json={"media_ids": [games["studio"]]}, headers=deleter)
+    assert deleted.status_code == 200, deleted.text
+    assert count() == 2

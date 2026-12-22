@@ -66,7 +66,7 @@ custom namespaces without fixed values.
   `copyright:studio_a` finds everything of that owner's.
 - An owner can have an owner of its own, one level up: a game of a studio is `copyright:game_a@studio_a`, typed so when
   the game's tag is new. Then `hero@game_a` brings both `copyright:game_a` and `copyright:studio_a`, and a search for
-  `hero@studio_a` finds `hero@game_a` too. A copyright name is one tag: typed without its owner, it is still the
+  `hero@studio_a` finds `hero@game_a` too, as do restrictions and the tagger's terms; typing `hero@stu` suggests it. A copyright name is one tag: typed without its owner, it is still the
   game of that studio, and typing another owner is refused. An owner that has an owner owns no other owner, so there
   are two levels at most.
 - On an owner's page, **Owner** sets, changes or removes the owner of the owner itself (the game's studio); its photos

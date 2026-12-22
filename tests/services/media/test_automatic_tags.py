@@ -426,3 +426,41 @@ def test_the_tagger_reports_the_namespaces_it_changed_also_of_tags_brought_along
     assert library.media.apply_automatic_tags([change], library.access.restrictions_of_everyone(), rules) == (
         AutomaticChanges()  # nothing changed
     )
+
+
+# The game belongs to the studio: the studio's terms and copyright tag name the game's tags too, as in a search.
+@pytest.mark.parametrize("never", ["copyright:sample_studio", "character:hero@sample_studio", "copyright:sample_game"])
+def test_never_names_a_games_tag_through_its_studio(library: Library, never: str) -> None:
+    library.add_media("grey", ("copyright:sample_game@sample_studio",))
+    set_terms(library, [], [never])
+    item = library.add_media("red", ("general:summer",)).id
+
+    library.tagger(item, add=("character:hero@sample_game", "character:villain@another_studio"))
+
+    assert "character:hero@sample_game" not in library.origins(item)
+    assert "character:villain@another_studio" in library.origins(item)
+
+
+@pytest.mark.parametrize("blocked", ["copyright:sample_game@sample_studio", "copyright:sample_studio"])
+def test_a_block_of_the_game_or_its_studio_keeps_the_games_tags_off(library: Library, blocked: str) -> None:
+    library.add_media("grey", ("copyright:sample_game@sample_studio", "copyright:sample_studio"))
+    item = library.add_media("red", ("general:summer",)).id
+    library.block(item, blocked)
+
+    library.tagger(item, add=("character:hero@sample_game",))
+
+    assert library.auto_tags(item) == []
+
+
+@pytest.mark.parametrize("restriction", ["copyright:sample_studio", "character:hero@sample_studio"])
+def test_a_games_tag_a_restriction_names_through_its_studio_is_never_taken_back(
+    library: Library, restriction: str
+) -> None:
+    library.add_media("grey", ("copyright:sample_game@sample_studio",))
+    restricted_user(library, restriction)
+    item = library.add_media("red", ("general:summer",)).id
+    library.tagger(item, add=("character:hero@sample_game",))
+
+    library.tagger(item, take_back=("character:hero@sample_game",))
+
+    assert "character:hero@sample_game" in library.origins(item)

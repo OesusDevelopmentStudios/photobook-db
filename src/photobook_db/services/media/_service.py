@@ -45,6 +45,7 @@ from photobook_db.services.tags import (
     implied_tags,
     merged_implications,
     normalized_tag_name,
+    owner_copyright_tags,
     stored_implications,
     stored_tag_id,
     tag_id_query,
@@ -770,7 +771,16 @@ class MediaService:
             blocked = blocks.get(wanted.media_id, set())
             added = [
                 tag for tag in wanted.added
-                if may_add(tag, old_tags, blocked, rules.implications, rules.single_value, restrictions, category.never)
+                if may_add(
+                    tag,
+                    old_tags,
+                    blocked,
+                    rules.implications,
+                    rules.single_value,
+                    restrictions,
+                    category.never,
+                    rules.copyright_owners,
+                )
             ]
             taken_back = {tag for tag in wanted.taken_back if may_take_back(tag, old_tags, restrictions)}
             change = _change_unless_conflicting(wanted.media_id, old_tags, added, taken_back, rules)
@@ -1078,12 +1088,7 @@ def _with_owners(tags: list[TagName], copyright_owners: dict[str, str]) -> list[
     owners = copyright_owners | {
         tag.name: tag.owner for tag in tags if tag.namespace == COPYRIGHT_NAMESPACE and tag.owner is not None
     }
-    brought: list[TagName] = []
-    for owner in (tag.owner for tag in tags if tag.owner is not None):
-        brought.append(TagName(COPYRIGHT_NAMESPACE, owner, owners.get(owner)))
-        if owner in owners:
-            brought.append(TagName(COPYRIGHT_NAMESPACE, owners[owner]))
-
+    brought = [owner for tag in tags for owner in owner_copyright_tags(tag, owners)]
     return list(dict.fromkeys([*tags, *brought]))
 
 

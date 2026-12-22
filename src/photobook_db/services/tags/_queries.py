@@ -64,6 +64,27 @@ def owned_through(owner: str) -> ColumnElement[bool]:
     return Tag.owner_id.in_(owners)
 
 
+def stored_copyright_owners(session: Session) -> dict[str, str]:
+    """Each copyright tag that has an owner, with its owner's name"""
+    owner_namespace = aliased(Namespace)
+    query = (
+        with_owner(select(Tag.name, Owner.name).join(owner_namespace, owner_namespace.id == Tag.namespace_id))
+        .where(owner_namespace.name == COPYRIGHT_NAMESPACE, Tag.owner_id.is_not(None))
+    )
+    return {name: owner for name, owner in session.execute(query)}
+
+
+def owner_copyright_tags(tag: TagName, copyright_owners: dict[str, str]) -> list[TagName]:
+    """The copyright tags a tag brings: its owner's, as stored, and that owner's owner's (hero@sample_game brings
+    copyright:sample_game@sample_studio and copyright:sample_studio)."""
+    if tag.owner is None:
+        return []
+
+    owners_owner = copyright_owners.get(tag.owner)
+    owner = TagName(COPYRIGHT_NAMESPACE, tag.owner, owners_owner)
+    return [owner] if owners_owner is None else [owner, TagName(COPYRIGHT_NAMESPACE, owners_owner)]
+
+
 def owner_id(owner: str) -> ScalarSelect[int]:
     """The id of the copyright tag of that name; NULL if there is none."""
     owner_tag = aliased(Tag)
