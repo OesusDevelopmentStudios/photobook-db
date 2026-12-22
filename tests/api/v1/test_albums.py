@@ -97,10 +97,22 @@ def test_an_album_says_all_about_itself(request_albums: Request, photos: dict[st
         ("date:2015-07-13", set()),
         ("date:2019-01-03", set()),
         ("year:2019..2020", {"trip_2015", "zoo"}),
+        ("rating:public", {"trip_2015", "beach", "zoo"}),  # that of their photos
+        ("rating:private", set()),
+        ("rating:pub*", {"trip_2015", "beach", "zoo"}),
+        ("-rating:public", set()),
     ],
 )
 def test_finds_albums(request_albums: Request, photos: dict[str, int], query: str, tags: set[str]) -> None:
     assert {album["tag"] for album in request_albums("GET", q=query).json()["items"]} == tags
+
+
+def test_finds_an_album_by_the_rating_chosen_for_it(request_albums: Request, photos: dict[str, int]) -> None:
+    assert request_albums("PATCH", "/zoo", {"rating": "private"}).status_code == 200
+
+    assert [album["tag"] for album in request_albums("GET", q="rating:private").json()["items"]] == ["zoo"]
+    others = request_albums("GET", q="-rating:private").json()["items"]
+    assert {album["tag"] for album in others} == {"trip_2015", "beach"}
 
 
 def test_a_broken_query_says_where(request_albums: Request) -> None:

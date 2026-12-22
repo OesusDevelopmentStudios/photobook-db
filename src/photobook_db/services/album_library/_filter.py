@@ -1,21 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The search language for albums. A word without namespace is a general tag, or a part of the album's name or tag."""
+"""The search language for albums. A word without namespace is a general tag, or a part of the album's name or tag;
+rating: is the album's rating, as the album list gives it."""
 
 from collections.abc import Collection
 from datetime import date
 
 from photobook_db.services.albums import AlbumDetails
 from photobook_db.services.search import All, DateMatch, Node, Not, TagMatch, parse_query, tag_matches
-from photobook_db.services.tags import GENERAL_NAMESPACE
+from photobook_db.services.tags import GENERAL_NAMESPACE, RATING_NAMESPACE, TagName
 
 _ANY_TEXT = ""  # no namespace has this name
 
 
 def parse_album_query(query: str, namespace_names: Collection[str]) -> All:
-    """Raises 400 invalid_query."""
-    return parse_query(query, namespace_names, default_namespace=_ANY_TEXT)
+    """The albums' own namespaces, and rating. Raises 400 invalid_query."""
+    return parse_query(query, [*namespace_names, RATING_NAMESPACE], default_namespace=_ANY_TEXT)
 
 
 def album_matches(node: Node, album: AlbumDetails, first_day: date, last_day: date) -> bool:
@@ -44,4 +45,5 @@ def _has_text(match: TagMatch, album: AlbumDetails) -> bool:
 
 
 def _has_tag(match: TagMatch, album: AlbumDetails) -> bool:
-    return any(tag_matches(match, tag) for tag in album.tags)
+    rating = () if album.rating is None else (TagName(RATING_NAMESPACE, album.rating),)
+    return any(tag_matches(match, tag) for tag in (*album.tags, *rating))

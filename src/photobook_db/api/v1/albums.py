@@ -87,8 +87,8 @@ def list_albums(
         str,
         Query(
             max_length=2000,
-            description="As for media, but over the album tags. A word without namespace also finds a part of an "
-            "album's name or tag; a date finds albums with photos or videos around that time.",
+            description="As for media, but over the album tags and the album's rating. A word without namespace also "
+            "finds a part of an album's name or tag; a date finds albums with photos or videos around that time.",
             examples=["category:comic summer"],
         ),
     ] = "",
