@@ -238,7 +238,7 @@ class MediaService:
         restricted from count as unknown. Raises 404 not_found without saying which id, 422 invalid_tag (also if a media
         item would become restricted), or 422 tag_read_only for a tag only the server sets."""
         additions = self._tags.resolve_tags(add_tags)
-        removals = set(self._tags.parse_tags(remove_tags))
+        removals = set(self._tags.with_stored_owners(self._tags.parse_tags(remove_tags)))
         self._tags.check_user_editable(removals)
         restrictions.check_tags_given(additions)
         removals = set(restrictions.visible_tags(removals))  # a hidden album keeps its media, and nothing tells
@@ -722,7 +722,15 @@ class MediaService:
         single_value = self._tags.single_value_namespace_names()
         ratings = self._tags.ratings()
         default_rating = ratings[0] if ratings else None
-        return _ChangeRules(single_value, stored_implications(session), check, by, default_rating, merged)
+        return _ChangeRules(
+            single_value,
+            stored_implications(session),
+            check,
+            by,
+            default_rating,
+            self._tags.copyright_owners(),
+            merged,
+        )
 
     def apply_automatic_tags(
         self, changes: Sequence[AutomaticChange], restrictions: Restrictions, category: CategoryRules
@@ -903,7 +911,7 @@ def _completed(tags: list[TagName], rules: "_ChangeRules", rating: TagName | Non
         tags = [*tags, rating]
         implied = implied_tags(tags, rules.implications)
 
-    completed = _with_owners(_tags_after_change(tags, implied, set(), rules.single_value))
+    completed = _with_owners(_tags_after_change(tags, implied, set(), rules.single_value), rules.copyright_owners)
     rules.check(completed)
     conflict = conflicting_values(implied, rules.single_value)
     if conflict is not None:
@@ -933,6 +941,7 @@ class _ChangeRules:
     check: TagChangeCheck
     by: Changer
     default_rating: TagName | None  # the most open one; None only in a library without ratings
+    copyright_owners: dict[str, str]  # each copyright tag that has an owner, with its owner's name
     merged: tuple[TagName, TagName] | None = None
 
 
@@ -1062,10 +1071,19 @@ def _merged_origins(old_tags: dict[TagName, str], merged: tuple[TagName, TagName
     return {**old_tags, new_tag: min(origins, key=_ORIGIN_STRENGTH.index)}
 
 
-def _with_owners(tags: list[TagName]) -> list[TagName]:
-    """With a copyright tag for the owner of each, besides those set by hand"""
-    owners = [TagName(COPYRIGHT_NAMESPACE, tag.owner) for tag in tags if tag.owner is not None]
-    return list(dict.fromkeys([*tags, *owners]))
+def _with_owners(tags: list[TagName], copyright_owners: dict[str, str]) -> list[TagName]:
+    """With a copyright tag for the owner of each, and for that owner's owner, besides those set by hand. An owner given
+    with its own owner among the tags is new: the stored ones do not know it yet."""
+    owners = copyright_owners | {
+        tag.name: tag.owner for tag in tags if tag.namespace == COPYRIGHT_NAMESPACE and tag.owner is not None
+    }
+    brought: list[TagName] = []
+    for owner in (tag.owner for tag in tags if tag.owner is not None):
+        brought.append(TagName(COPYRIGHT_NAMESPACE, owner, owners.get(owner)))
+        if owner in owners:
+            brought.append(TagName(COPYRIGHT_NAMESPACE, owners[owner]))
+
+    return list(dict.fromkeys([*tags, *brought]))
 
 
 def _follows_from_owners(tag: TagName, given: list[TagName]) -> bool:

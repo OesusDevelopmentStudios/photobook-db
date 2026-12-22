@@ -106,3 +106,43 @@ def test_suggests_the_owned_tags_there_are(
 
     assert {item["tag"] for item in items} == tags
     assert all(item["media_count"] == 1 for item in items)
+
+
+@pytest.fixture
+def games(client: TestClient, admin_headers: dict[str, str]) -> dict[str, int]:
+    """sample_game belongs to sample_studio: a hero of the game, one of the studio itself, and one of another studio"""
+    return {
+        tag: upload_jpeg(client, admin_headers, colour, tags=tags)
+        for tag, colour, tags in (
+            ("game", "red", ["copyright:sample_game@sample_studio", "character:hero@sample_game"]),
+            ("studio", "green", ["character:hero@sample_studio"]),
+            ("other", "blue", ["character:hero@studio_a"]),
+        )
+    }
+
+
+# A search for the studio's name finds the game's tags too: the game belongs to it.
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("character:hero@sample_studio", {"game", "studio"}),
+        ("character:hero@sample_game", {"game"}),
+        ("copyright:sample_studio", {"game", "studio"}),
+        ("copyright:sample_game", {"game"}),
+        ("copyright:sample_game@sample_studio", {"game"}),
+        ("character:hero -copyright:sample_studio", {"other"}),
+    ],
+)
+def test_finds_a_games_tags_through_its_studio(
+    client: TestClient, admin_headers: dict[str, str], games: dict[str, int], query: str, expected: set[str]
+) -> None:
+    assert found(client, admin_headers, query) == {games[name] for name in expected}
+
+
+def test_a_restriction_on_the_studio_hides_the_games_tags(
+    client: TestClient, user_headers: dict[str, str], games: dict[str, int]
+) -> None:
+    user = next(user for user in client.app.state.auth.list_users() if user.username == "restricted_user")
+    restrict(client.app.state, user.id, ["copyright:sample_studio"])
+
+    assert found(client, user_headers, "character:hero") == {games["other"]}

@@ -80,6 +80,10 @@ class TagAdmin:
         changed_ids: list[int] = []
         namespaces: set[str] = set()
         if old_tag.namespace == COPYRIGHT_NAMESPACE:
+            # Made first with its owner, so that the owned tags bring it as it is, not a namesake without owner
+            if not self._tags.tag_exists(new_tag):
+                self._tags.create_tag(new_tag)
+
             # The owner's own terms first: renaming its tags takes the old owner tag off the items
             namespace_names = self._tags.namespace_names()
             self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names))
@@ -278,7 +282,26 @@ class TagAdmin:
             )
 
         self._check_exists(old_tag)
+        if new_tag.namespace == COPYRIGHT_NAMESPACE:
+            return self._renamed_copyright_tag(old_tag, new_tag, new_tag_text)
+
         return new_tag
+
+    def _renamed_copyright_tag(self, old_tag: TagName, new_tag: TagName, new_tag_text: str) -> TagName:
+        """A copyright name is one tag: renamed, it keeps its owner; merged, it gets the other's. Its owner is no part
+        of a rename."""
+        [existing] = self._tags.with_stored_owners([TagName(COPYRIGHT_NAMESPACE, new_tag.name)])
+        owner = existing.owner if self._tags.tag_exists(existing) else old_tag.owner
+        if new_tag.owner is not None and new_tag.owner != owner:
+            raise Problem(
+                422,
+                "invalid_tag",
+                "Invalid tag owner",
+                "A copyright tag keeps its owner when it is renamed.",
+                tag=new_tag_text,
+            )
+
+        return TagName(COPYRIGHT_NAMESPACE, new_tag.name, owner)
 
     def takes_implications(self, namespace: str) -> bool:
         """Whether its tags may imply and be implied."""

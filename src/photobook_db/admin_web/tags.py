@@ -274,7 +274,8 @@ def _tag_page(
         "notes": notes,
         "new_tag": tag.name_with_owner() if typed is None else typed,
         "admin_may_change": _tag_admin(request).may_change(tag.namespace),
-        "owners_allowed": tag.namespace in tags.namespaces_with_owners(),
+        # A copyright tag's owner is not set here: a rename keeps it (TagAdmin).
+        "owners_allowed": tag.namespace != COPYRIGHT_NAMESPACE and tag.namespace in tags.namespaces_with_owners(),
         "owner_names": tags.owner_names(),
         "owner_path": None if tag.owner is None else tag_path(_owner_tag(tag.owner)),
         "typed_owner": typed_owner,

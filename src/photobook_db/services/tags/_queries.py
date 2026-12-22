@@ -3,7 +3,7 @@
 
 """Query parts for tags with their owners, shared with the media service, which stores the media's tags."""
 
-from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, select
+from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from photobook_db.db.models import Album, Namespace, Tag, TagImplication
@@ -46,6 +46,22 @@ def name_starts_with(prefix: str) -> ColumnElement[bool]:
 
 def owned_by(owner: str | None) -> ColumnElement[bool]:
     return Tag.owner_id.is_(None) if owner is None else Tag.owner_id == owner_id(owner)
+
+
+def owned_through(owner: str) -> ColumnElement[bool]:
+    """Owned by that copyright tag, or by one that it owns: hero@sample_game for sample_studio, if the game is the
+    studio's. As a search finds them."""
+    owner_tag = aliased(Tag)
+    owner_namespace = aliased(Namespace)
+    owners = (
+        select(owner_tag.id)
+        .join(owner_namespace, owner_namespace.id == owner_tag.namespace_id)
+        .where(
+            owner_namespace.name == COPYRIGHT_NAMESPACE,
+            or_(owner_tag.name == owner, owner_tag.owner_id == owner_id(owner)),
+        )
+    )
+    return Tag.owner_id.in_(owners)
 
 
 def owner_id(owner: str) -> ScalarSelect[int]:

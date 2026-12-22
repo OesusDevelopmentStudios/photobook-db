@@ -64,6 +64,11 @@ custom namespaces without fixed values.
 - Users can also set `copyright:studio_a` by hand, with or without such tags. Then it stays until someone takes it off.
 - Searching for `hero` finds every owner's hero and the one without an owner; `hero@studio_a` finds only that one;
   `copyright:studio_a` finds everything of that owner's.
+- An owner can have an owner of its own, one level up: a game of a studio is `copyright:game_a@studio_a`, typed so when
+  the game's tag is new. Then `hero@game_a` brings both `copyright:game_a` and `copyright:studio_a`, and a search for
+  `hero@studio_a` finds `hero@game_a` too. A copyright name is one tag: typed without its owner, it is still the
+  game of that studio, and typing another owner is refused. An owner that has an owner owns no other owner, so there
+  are two levels at most.
 - On a tag's page, **Owner** sets, changes or removes the owner of every photo and video with the tag at once. It asks
   first; if `hero@studio_a` exists already, the two merge.
 - An owner's own page (`copyright:studio_a`) lists the tags it owns. Renaming the owner renames all of them

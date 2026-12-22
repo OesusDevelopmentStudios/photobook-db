@@ -72,8 +72,9 @@ class TagSort(StrEnum):
 META_NAMESPACE = "meta"
 RATING_NAMESPACE = "rating"  # single-valued; every media item has one, and they have an order, the most open first
 CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
-# Besides these, namespaces with fixed values (ratings) have no owners
-_WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
+# Besides these, namespaces with fixed values (ratings) have no owners. A copyright tag has one at most, and only if it
+# owns no other copyright tag: two levels, as sample_game@sample_studio.
+_WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE)
 YEAR_TAG_PATTERN = "[0-9][0-9][0-9][0-9]"  # the name of a meta tag from year_tag(), as SQLite's GLOB finds it
 
 
@@ -102,7 +103,7 @@ class TagsService:
     def resolve_tags(self, texts: list[str], new_values_allowed: bool = False) -> list[TagName]:
         """In a single-value namespace a later tag replaces an earlier one. Fixed-value tags must exist unless
         `new_values_allowed`, so a typo cannot slip past a restriction such as rating:private."""
-        tags = self.parse_tags(texts)
+        tags = self._checked_copyright_owners(self.parse_tags(texts))
         self.check_user_editable(tags)
         if not new_values_allowed:
             self._check_fixed_values(tags, texts)
@@ -221,6 +222,55 @@ class TagsService:
         )
         with self._database.session() as session:
             return [TagName(namespace, name, owner) for namespace, name in session.execute(query)]
+
+    def copyright_owners(self) -> dict[str, str]:
+        """Each copyright tag that has an owner, with its owner's name"""
+        query = with_owner(
+            select(Tag.name, Owner.name).join(Namespace, Tag.namespace_id == Namespace.id)
+        ).where(Namespace.name == COPYRIGHT_NAMESPACE, Tag.owner_id.is_not(None))
+        with self._database.session() as session:
+            return {name: owner for name, owner in session.execute(query)}
+
+    def with_stored_owners(self, tags: list[TagName]) -> list[TagName]:
+        """Copyright tags written without an owner, with the one they have: a copyright name is one tag."""
+        owners = self.copyright_owners()
+        return [_with_stored_owner(tag, owners) for tag in tags]
+
+    def _checked_copyright_owners(self, tags: list[TagName]) -> list[TagName]:
+        """As with_stored_owners(). Refuses another owner than an existing copyright tag has, as only an admin changes
+        that, and an owner that has one itself. Raises 422 invalid_tag."""
+        owners = self.copyright_owners()
+        existing = set(self.owner_names())
+        new_owners: dict[str, str] = {}
+        for tag in tags:
+            if tag.namespace != COPYRIGHT_NAMESPACE or tag.owner is None:
+                continue
+
+            if tag.owner == tag.name:
+                detail = "A copyright tag cannot own itself."
+                raise Problem(422, "invalid_tag", "Invalid tag owner", detail, tag=str(tag))
+
+            if tag.name in existing:
+                stored = owners.get(tag.name)
+                if tag.owner != stored:
+                    detail = (
+                        f"copyright:{tag.name} has no owner. An admin sets one on its page." if stored is None
+                        else f"copyright:{tag.name} belongs to {stored}. An admin changes that on its page."
+                    )
+                    raise Problem(422, "invalid_tag", "Invalid tag owner", detail, tag=str(tag))
+            else:
+                new_owners[tag.name] = tag.owner
+
+        all_owners = owners | new_owners
+        for name, owner in new_owners.items():
+            if owner in all_owners:
+                detail = (
+                    f"copyright:{owner} belongs to {all_owners[owner]}: "
+                    "a copyright tag that has an owner owns no other one."
+                )
+                raise Problem(422, "invalid_tag", "Invalid tag owner", detail, tag=f"copyright:{name}@{owner}")
+
+        return [_with_stored_owner(tag, owners) for tag in tags]
 
     def owner_names(self) -> list[str]:
         """Every owner (copyright tag), by name: suggestions where an owner is typed."""
@@ -473,6 +523,14 @@ class TagsService:
             return "The library's path template uses this namespace."
 
         return None
+
+
+def _with_stored_owner(tag: TagName, copyright_owners: dict[str, str]) -> TagName:
+    """A copyright tag written without an owner, with the one it has"""
+    if tag.namespace == COPYRIGHT_NAMESPACE and tag.owner is None and tag.name in copyright_owners:
+        return TagName(COPYRIGHT_NAMESPACE, tag.name, copyright_owners[tag.name])
+
+    return tag
 
 
 def _parsed_tag(text: str, namespace_names: set[str], with_owners: set[str]) -> TagName:

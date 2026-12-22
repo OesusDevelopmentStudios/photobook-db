@@ -120,11 +120,62 @@ def test_parses_an_owner_by_the_name_rules(tags: TagsService) -> None:
         ("album:trip@sample_studio", "Tags in album cannot have an owner."),
         ("rating:private@sample_studio", "Tags in rating cannot have an owner."),
         ("meta:video@sample_studio", "Tags in meta cannot have an owner."),
-        ("copyright:sample_studio@another", "Tags in copyright cannot have an owner."),
     ],
 )
 def test_refuses_a_broken_owner_or_one_where_tags_have_none(tags: TagsService, text: str, detail: str) -> None:
     problem = raised_problem(lambda: tags.parse_tag(text))
+
+    assert (problem.status, problem.code, problem.detail) == (422, "invalid_tag", detail)
+
+
+def test_a_copyright_tag_may_have_an_owner(tags: TagsService) -> None:
+    assert tags.parse_tag("Copyright:Sample Game@Sample Studio") == TagName("copyright", "sample_game", "sample_studio")
+
+
+# A copyright name is one tag: written without its owner, it is still the one with its owner.
+def test_resolves_a_copyright_tag_to_the_one_there_is(tags: TagsService) -> None:
+    [new] = tags.resolve_tags(["copyright:sample_game@sample_studio"])
+    tags.create_tag(new)
+
+    assert tags.resolve_tags(["copyright:sample_game", "copyright:Sample Game@Sample Studio"]) == [new]  # one tag
+    assert tags.copyright_owners() == {"sample_game": "sample_studio"}
+    assert tags.resolve_tags(["character:hero@sample_game"]) == [TagName("character", "hero", "sample_game")]
+
+
+@pytest.mark.parametrize(
+    ("existing", "typed", "detail"),
+    [
+        ("copyright:sample_game", "copyright:sample_game@sample_studio",
+         "copyright:sample_game has no owner. An admin sets one on its page."),
+        ("copyright:sample_game@sample_studio", "copyright:sample_game@another_studio",
+         "copyright:sample_game belongs to sample_studio. An admin changes that on its page."),
+    ],
+)
+def test_refuses_another_owner_of_a_copyright_tag_there_is(
+    tags: TagsService, existing: str, typed: str, detail: str
+) -> None:
+    tags.create_tag(tags.resolve_tags([existing])[0])
+
+    problem = raised_problem(lambda: tags.resolve_tags([typed]))
+
+    assert (problem.status, problem.code, problem.detail) == (422, "invalid_tag", detail)
+
+
+# Two levels: a copyright tag that owns another has no owner itself, which also rules out circles.
+@pytest.mark.parametrize(
+    ("typed", "detail"),
+    [
+        (["copyright:sample_studio@sample_studio"], "A copyright tag cannot own itself."),
+        (["copyright:sample_level@sample_game"],
+         "copyright:sample_game belongs to sample_studio: a copyright tag that has an owner owns no other one."),
+        (["copyright:first@second", "copyright:second@third"],
+         "copyright:second belongs to third: a copyright tag that has an owner owns no other one."),
+    ],
+)
+def test_owners_of_copyright_tags_go_two_levels_deep(tags: TagsService, typed: list[str], detail: str) -> None:
+    tags.create_tag(tags.resolve_tags(["copyright:sample_game@sample_studio"])[0])
+
+    problem = raised_problem(lambda: tags.resolve_tags(typed))
 
     assert (problem.status, problem.code, problem.detail) == (422, "invalid_tag", detail)
 

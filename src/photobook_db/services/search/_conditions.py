@@ -8,7 +8,7 @@ from sqlalchemy import ColumnElement, and_, not_, or_, select, true
 
 from photobook_db.db.models import Media, Namespace, Tag, media_tag
 from photobook_db.services.search._parser import All, DateMatch, Node, Not, TagMatch
-from photobook_db.services.tags import ALBUM_NAMESPACE, name_starts_with, owned_by, tag_id_query
+from photobook_db.services.tags import ALBUM_NAMESPACE, name_starts_with, owned_through, tag_id_query
 
 
 def matching_condition(node: Node, hidden_albums: Collection[str] = ()) -> ColumnElement[bool]:
@@ -41,7 +41,7 @@ def _has_tag(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[b
         matching_tags = matching_tags.where(Tag.name.not_in(hidden_albums))
 
     if match.owner is not None:
-        matching_tags = matching_tags.where(owned_by(match.owner))
+        matching_tags = matching_tags.where(owned_through(match.owner))
 
     media_with_tag = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_(matching_tags))
     return Media.id.in_(media_with_tag)
