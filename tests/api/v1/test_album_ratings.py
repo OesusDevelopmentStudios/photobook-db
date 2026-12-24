@@ -125,6 +125,11 @@ def test_it_can_be_neither_changed_nor_guessed(setup: Setup) -> None:
     move = {"media_ids": [setup.beach], "before_media_id": None}
     for method, path, body in (("GET", "", None), ("PATCH", "", {"name": "Party"}), ("POST", "/order", move)):
         assert answer(method, f"/surprise{path}", body) == answer(method, f"/nowhere{path}", body) == (404, "not_found")
+    setup.client.app.state.albums.create("strict_and_empty", rating="private")
+    for tag in ("surprise", "strict_and_empty", "nowhere"):
+        body = {"albums": ["holiday", tag], "add_tags": ["party"]}
+        assert answer("POST", "/bulk-change", body) == (404, "not_found")
+    assert "general:party" not in setup.get("/albums/holiday").json()["tags"]
     for method, path in (("PATCH", "/holiday"), ("POST", "")):  # not that it exists
         assert answer(method, path, {"tag": "surprise"}) == (422, "invalid_tag")
 
@@ -156,6 +161,8 @@ def test_nobody_rates_an_album_out_of_their_sight(setup: Setup) -> None:
         answer("PATCH", "/holiday", {"rating": "nonsense"}),
         answer("PATCH", "/surprise", {"rating": None}),  # it would be as strict as its private photo
         answer("POST", "", {"tag": "party", "rating": "private"}),
+        answer("POST", "/bulk-change", {"albums": ["holiday", "surprise"], "rating": "private"}),
+        answer("POST", "/bulk-change", {"albums": ["holiday", "surprise"], "rating": None}),
     ):
         assert response.status_code == 422
         assert response.json()["errors"] == [{"field": "body.rating", "message": "One of: public"}]

@@ -74,6 +74,17 @@ class AlbumChanges(BaseModel):
     remove_tags: list[str] = Field(default=[], max_length=200, examples=[["general:summer"]])
 
 
+class BulkAlbumChanges(BaseModel):
+    """What is left out stays."""
+
+    albums: list[str] = Field(
+        min_length=1, max_length=1000, description="Their tags, without album:", examples=[["vacation_2015", "zoo"]]
+    )
+    rating: str | None = Field(default=None, description="null: for each, that of its strictest photo or video")
+    add_tags: list[str] = Field(default=[], max_length=200, examples=[["category:comic"]])
+    remove_tags: list[str] = Field(default=[], max_length=200, examples=[["general:summer"]])
+
+
 class AlbumMove(BaseModel):
     media_ids: list[Int64] = Field(min_length=1, max_length=1000, description="In the order they are to have")
     before_media_id: Int64 | None = Field(description="They go just before this one; null: at the end of the album")
@@ -109,6 +120,21 @@ def create_album(new: NewAlbum, restrictions: CurrentRestrictions, album_library
     return _album(album_library.create(new.tag, new.name, new.rating, new.tags, restrictions))
 
 
+@router.post(
+    "/bulk-change",
+    summary="Change the rating and tags of albums, one or many, for everyone; all or nothing",
+    responses=problem_responses(401, 404, 422),
+)
+def change_albums(
+    changes: BulkAlbumChanges, restrictions: CurrentRestrictions, album_library: AlbumLibraryDependency
+) -> AlbumList:
+    """404 if any of them is unknown or hidden for you. A rating must leave you all of them."""
+    changed = album_library.change_many(
+        changes.albums, restrictions, _wanted_rating(changes), changes.add_tags, changes.remove_tags
+    )
+    return AlbumList(items=[_album(album) for album in changed])
+
+
 @router.get("/{tag}", summary="One album, also an empty one", responses=problem_responses(401, 404, 422))
 def get_album(tag: str, restrictions: CurrentRestrictions, album_library: AlbumLibraryDependency) -> Album:
     return _album(album_library.album(tag, restrictions))
@@ -125,17 +151,13 @@ def change_album(
     """Anyone who sees it may, all or nothing. A new tag keeps the order and takes along the photos and videos you
     cannot see. 409 album_exists for one another album has: albums are never merged here. A rating must leave you
     the album."""
-    rating = changes.rating
-    if rating is None and "rating" in changes.model_fields_set:
-        rating = AUTOMATIC_RATING
-
     changed = album_library.change(
         tag,
         restrictions,
         authentication.user.id,
         new_tag=changes.tag,
         name=changes.name,
-        rating=rating,
+        rating=_wanted_rating(changes),
         add_tags=changes.add_tags,
         remove_tags=changes.remove_tags,
     )
@@ -157,6 +179,14 @@ def move_in_album(
     """404 not_found if one of them, or before_media_id, is not in the album or not visible to you."""
     media_service.move_in_album(tag, move.media_ids, move.before_media_id, restrictions)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _wanted_rating(changes: AlbumChanges | BulkAlbumChanges) -> str | None:
+    """As the services take it: None keeps the rating"""
+    if changes.rating is None and "rating" in changes.model_fields_set:
+        return AUTOMATIC_RATING
+
+    return changes.rating
 
 
 def _album(album: UserAlbum) -> Album:

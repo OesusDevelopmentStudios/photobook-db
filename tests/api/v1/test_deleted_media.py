@@ -146,6 +146,13 @@ def check_new_album(client: TestClient, setup: Setup) -> None:
     assert client.post("/api/v1/albums", json={"tag": "gone"}, headers=setup.admin).status_code == 409
 
 
+def check_bulk_album_change(client: TestClient, setup: Setup) -> None:
+    """An album of a deleted item only is an empty one, here too."""
+    body = {"albums": ["trip", "gone"], "add_tags": ["beach"]}
+    response = client.post("/api/v1/albums/bulk-change", json=body, headers=setup.user)
+    assert [album["media_count"] for album in response.json()["items"]] == [1, 0]
+
+
 def check_album_change(client: TestClient, setup: Setup) -> None:
     """The album takes it along, so Undo finds it there."""
     assert client.patch("/api/v1/albums/trip", json={"tag": "journey"}, headers=setup.admin).status_code == 200
@@ -172,6 +179,7 @@ DELETED_RULES = {
     ("GET", "/api/v1/tags"): check_suggestions_do_not_count_it,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
     ("POST", "/api/v1/albums"): check_new_album,
+    ("POST", "/api/v1/albums/bulk-change"): check_bulk_album_change,
     ("GET", "/api/v1/albums/{tag}"): check_album_leaves_it_out,
     ("PATCH", "/api/v1/albums/{tag}"): check_album_change,
     ("POST", "/api/v1/albums/{tag}/order"): check_album_move_refuses,

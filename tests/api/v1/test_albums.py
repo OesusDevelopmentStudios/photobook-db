@@ -261,6 +261,62 @@ def test_a_change_that_will_not_do_changes_nothing(
     assert request_albums("GET", "/beach").json() == before
 
 
+def test_changes_many_albums_at_once(request_albums: Request, photos: dict[str, int]) -> None:
+    """Each once and in the order asked for; an empty one too."""
+    request_albums("POST", "", {"tag": "empty"})
+
+    def change(**changes: object) -> list[tuple[object, ...]]:
+        body = {"albums": ["zoo", "Trip 2015", "empty", "zoo"], **changes}
+        response = request_albums("POST", "/bulk-change", body)
+        assert response.status_code == 200
+        items = response.json()["items"]
+        assert items == [request_albums("GET", f"/{item['tag']}").json() for item in items]
+        own_tags = [[tag for tag in item["tags"] if not tag.startswith("meta:")] for item in items]
+        return [(item["tag"], item["rating"], item["rating_is_chosen"], tags) for item, tags in zip(items, own_tags)]
+
+    beach = request_albums("GET", "/beach").json()
+    assert change(rating="private", add_tags=["category:portfolio"], remove_tags=["summer"]) == [
+        ("zoo", "private", True, ["category:portfolio"]),
+        ("trip_2015", "private", True, ["category:portfolio"]),
+        ("empty", "private", True, ["category:portfolio"]),
+    ]
+    assert change(add_tags=["winter"], remove_tags=["category:portfolio"]) == [
+        ("zoo", "private", True, ["general:winter"]),
+        ("trip_2015", "private", True, ["general:winter"]),
+        ("empty", "private", True, ["general:winter"]),
+    ]
+    assert change(rating=None) == [
+        ("zoo", "public", False, ["general:winter"]),
+        ("trip_2015", "public", False, ["general:winter"]),
+        ("empty", None, False, ["general:winter"]),
+    ]
+    assert request_albums("GET", "/beach").json() == beach
+
+
+@pytest.mark.parametrize(
+    ("changes", "status", "code"),
+    [
+        ({"albums": ["beach", "nowhere"]}, 404, "not_found"),
+        ({"albums": ["beach", "a/b"]}, 422, "invalid_tag"),
+        ({"albums": []}, 422, "validation_error"),
+        ({"albums": ["beach"] * 1001}, 422, "validation_error"),
+        ({"rating": "nonsense"}, 422, "validation_error"),
+        ({"add_tags": ["category:nonsense"]}, 422, "invalid_tag"),
+        ({"remove_tags": ["meta:2018"]}, 422, "tag_read_only"),
+    ],
+)
+def test_a_change_of_many_that_will_not_do_changes_nothing(
+    request_albums: Request, photos: dict[str, int], changes: dict[str, object], status: int, code: str
+) -> None:
+    before = request_albums("GET").json()
+
+    body = {"albums": ["beach", "zoo"], "rating": "private", "add_tags": ["winter"], **changes}
+    response = request_albums("POST", "/bulk-change", body)
+
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    assert request_albums("GET").json() == before
+
+
 def test_an_unknown_album_is_not_found(request_albums: Request) -> None:
     assert request_albums("GET", "/nowhere").status_code == 404
     assert request_albums("PATCH", "/nowhere", {"name": "Somewhere"}).status_code == 404

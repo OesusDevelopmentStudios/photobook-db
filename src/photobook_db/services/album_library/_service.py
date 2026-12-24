@@ -127,15 +127,27 @@ class AlbumLibrary:
         old_tag = TagName(ALBUM_NAMESPACE, self.album(tag, restrictions).details.tag)
         wanted_tag = old_tag if new_tag is None else self._checked_tag(new_tag, restrictions, old_tag)
         self._albums.check_change(name, add_tags, remove_tags)
-        if rating is not None:
-            # Without a chosen one, the album would be as strict as its media, also those the user cannot see
-            automatic = rating == AUTOMATIC_RATING
-            self._check_rating(self._albums.media_rating(old_tag.name) if automatic else rating, restrictions)
+        self._check_new_rating(rating, [old_tag.name], restrictions)
 
         # The tag first: a name nobody chose follows it, but not one given now
         self._tag_admin.rename_tag(old_tag, str(wanted_tag), user_id)
         self._albums.change(wanted_tag.name, name, rating, add_tags, remove_tags)
         return self.album(wanted_tag.name, restrictions)
+
+    def change_many(
+        self,
+        tags: Collection[str],
+        restrictions: Restrictions,
+        rating: str | None = None,
+        add_tags: Collection[str] = (),
+        remove_tags: Collection[str] = (),
+    ) -> list[UserAlbum]:
+        """As change(), of each album once, all or nothing. Raises 404 not_found without saying which album."""
+        names = list(dict.fromkeys(normalized_tag_name(tag) for tag in tags))
+        self._find_all(names, restrictions)
+        self._check_new_rating(rating, names, restrictions)
+        self._albums.change_many(names, rating, add_tags, remove_tags)
+        return self._find_all(names, restrictions)
 
     def tag_counts(self, restrictions: Restrictions, prefix: str = "") -> list[AlbumTagCount]:
         """The tags of the albums the user sees that start with the prefix, which may include a namespace; the most
@@ -166,6 +178,21 @@ class AlbumLibrary:
         details = self._albums.details(tag)
         return UserAlbum(details, None) if media is None else _with_year(details, media)
 
+    def _find_all(self, tags: list[str], restrictions: Restrictions) -> list[UserAlbum]:
+        """As _find() for each, but reads them together. Raises 404 not_found."""
+        details = self._albums.all_details()
+        seen_media = self._seen_media(restrictions)
+        albums = []
+        for tag in tags:
+            media = seen_media.get(tag)
+            is_hidden = restrictions.is_tag_hidden(TagName(ALBUM_NAMESPACE, tag))
+            if is_hidden or tag not in details or (media is None and self._has_media(tag)):
+                raise Problem(404, "not_found", "Not found", "One of the albums does not exist.")
+
+            albums.append(UserAlbum(details[tag], None) if media is None else _with_year(details[tag], media))
+
+        return albums
+
     def _exists(self, tag: str) -> bool:
         return self._tags.tag_exists(TagName(ALBUM_NAMESPACE, tag))
 
@@ -182,6 +209,15 @@ class AlbumLibrary:
             raise album_exists(tag.name)
 
         return tag
+
+    def _check_new_rating(self, rating: str | None, tags: list[str], restrictions: Restrictions) -> None:
+        """For albums that are to have it. None: they keep theirs"""
+        if rating == AUTOMATIC_RATING:
+            # Each would be as strict as its media, also those the user cannot see
+            for tag in tags:
+                self._check_rating(self._albums.media_rating(tag), restrictions)
+        elif rating is not None:
+            self._check_rating(rating, restrictions)
 
     def _check_rating(self, rating: str | None, restrictions: Restrictions) -> None:
         """One the user may give, so that the album stays theirs to see. None: that of an empty album"""

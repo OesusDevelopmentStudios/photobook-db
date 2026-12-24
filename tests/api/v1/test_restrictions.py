@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from photobook_db.config import Config
 from photobook_db.services.auth import Role
+from photobook_db.services.tags import TagName
 
 from ...helpers import PASSWORD, change_tags, jpeg_bytes, make_video, restrict, upload
 from .conftest import log_in, token_headers
@@ -246,6 +247,18 @@ def check_album_change_needs_a_visible_item(client: TestClient, setup: Setup) ->
     assert "album:journey" in tags_of(client, setup, setup.private_id)
 
 
+def check_bulk_album_change_refuses(client: TestClient, setup: Setup) -> None:
+    fill_albums(client, setup)
+
+    def change(*albums: str) -> int:
+        body = {"albums": albums, "add_tags": ["seen"]}
+        return client.post("/api/v1/albums/bulk-change", json=body, headers=setup.restricted_user).status_code
+
+    assert change("trip", "hidden") == 404
+    assert client.app.state.albums.details("trip").tags == (TagName("general", "about_trip"),)
+    assert change("trip") == 200
+
+
 def check_album_tags_leave_its_albums_out(client: TestClient, setup: Setup) -> None:
     fill_albums(client, setup)
 
@@ -290,6 +303,7 @@ ACCESS_RULES = {
     ("GET", "/api/v1/tags"): check_autocomplete_hides,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
     ("POST", "/api/v1/albums"): check_new_album_does_not_tell,
+    ("POST", "/api/v1/albums/bulk-change"): check_bulk_album_change_refuses,
     ("GET", "/api/v1/albums/{tag}"): check_album_leaves_it_out,
     ("PATCH", "/api/v1/albums/{tag}"): check_album_change_needs_a_visible_item,
     ("POST", "/api/v1/albums/{tag}/order"): check_album_move_refuses,

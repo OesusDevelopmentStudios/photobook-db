@@ -91,6 +91,15 @@ def test_a_refused_tag_changes_nothing(albums: AlbumsService, add: list[str], re
     assert albums.details("florida_2015").name == "florida 2015" and tags_of(albums, "florida_2015") == []
 
 
+def test_one_unknown_album_keeps_the_others_as_they_are(albums: AlbumsService) -> None:
+    before = albums.all_details()
+
+    problem = raised_problem(lambda: albums.change_many(["florida_2015", "nowhere"], "private", ["summer"]))
+
+    assert (problem.status, problem.code) == (404, "not_found")
+    assert albums.all_details() == before
+
+
 def test_the_medias_tags_and_the_albums_are_apart(library: Library, albums: AlbumsService) -> None:
     albums.change("florida_2015", add_tags=["only_albums"])
 

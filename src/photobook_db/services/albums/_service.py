@@ -121,12 +121,24 @@ class AlbumsService:
         """All or nothing. None keeps the name or the rating; AUTOMATIC_RATING takes a chosen rating off. In a one-tag
         namespace an added tag replaces the album's. Raises 404 not_found, 422 validation_error for the name or the
         rating, or invalid_tag or tag_read_only for a tag."""
-        change = self._checked(name, rating, add_tags, remove_tags)
+        self._change([tag], self._checked(name, rating, add_tags, remove_tags))
+        return self.details(tag)
+
+    def change_many(
+        self,
+        tags: Collection[str],
+        rating: str | None = None,
+        add_tags: Collection[str] = (),
+        remove_tags: Collection[str] = (),
+    ) -> None:
+        """As change(): if one of the albums cannot be changed, none is."""
+        self._change(tags, self._checked(None, rating, add_tags, remove_tags))
+
+    def _change(self, tags: Collection[str], change: "_Change") -> None:
         with self._database.session() as session:
-            album = _album(session, tag)
-            self._apply(session, album, change)
+            for tag in tags:
+                self._apply(session, _album(session, tag), change)
             session.commit()
-            return _details(session, album)
 
     def _checked(
         self, name: str | None, rating: str | None, add_tags: Collection[str], remove_tags: Collection[str]
