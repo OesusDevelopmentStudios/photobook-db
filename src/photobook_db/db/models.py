@@ -177,6 +177,10 @@ class Media(Base):
     # Counts changes to the file, e.g. a saved rotation; the sha256 stays the uploaded file's.
     revision: Mapped[int] = mapped_column(default=0, server_default="0")
     media_kind: Mapped[str] = mapped_column(default="image", server_default="image")
+    # As the image's file names them; NULL where it does not, and for videos
+    camera_make: Mapped[str | None]
+    camera_model: Mapped[str | None]
+    software: Mapped[str | None]
     # Only for videos; NULL for images.
     duration_ms: Mapped[int | None]
     video_codec: Mapped[str | None]

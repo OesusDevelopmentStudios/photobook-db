@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+from photobook_db.services.importer._camera_info import CameraInfo
 from photobook_db.services.importer._inspection import (
     MediaFacts,
     file_sha256,
@@ -22,6 +23,7 @@ from photobook_db.services.importer._service import (
 )
 
 __all__ = [
+    "CameraInfo",
     "DEFAULT_MAX_IMAGE_UPLOAD_BYTES",
     "FAILURE_LIFETIME",
     "DEFAULT_MAX_VIDEO_UPLOAD_BYTES",

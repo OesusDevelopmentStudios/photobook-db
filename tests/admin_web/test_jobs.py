@@ -123,6 +123,16 @@ def test_shows_a_meta_tags_job(admin_browser: TestClient) -> None:
     assert "<dt>Tagged</dt><dd>0</dd>" in page
 
 
+def test_shows_a_camera_job(admin_browser: TestClient) -> None:
+    jobs = admin_browser.app.state.jobs
+    job = wait_for_job(jobs, jobs.submit(JobKind.CAMERA_INFO, {}, None).id)
+
+    page = admin_browser.get(f"/admin/jobs/{job.id}").text
+
+    assert "Camera and software of the photos stored before" in page
+    assert "<dt>Found in</dt><dd>0</dd>" in page
+
+
 def test_shows_which_files_failed(admin_browser: TestClient) -> None:
     job = finished_job(admin_browser)
     with admin_browser.app.state.database.session() as session:

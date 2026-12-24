@@ -81,6 +81,14 @@ class MediaObject(BaseModel):
     )
     imported_at: datetime
     updated_at: datetime
+    camera_make: str | None = Field(description="As an image's file names it; null for videos", examples=["Canon"])
+    camera_model: str | None = Field(
+        description="Likewise; some makers repeat their name in it", examples=["Canon EOS 6D"]
+    )
+    software: str | None = Field(
+        description="Likewise: the program that wrote the file, or a phone's firmware",
+        examples=["Adobe Photoshop Lightroom 6.7 (Windows)"],
+    )
     revision: int = Field(description="Grows when the file changes, e.g. a saved rotation")
     tags: list[str] = Field(
         description="Sorted by namespace, then name", examples=[["category:photo", "general:summer"]]
@@ -501,6 +509,9 @@ def _media_object(record: MediaRecord, restrictions: Restrictions) -> MediaObjec
         taken_at_source=record.taken_at_source,  # type: ignore[arg-type]
         imported_at=as_utc(record.imported_at),
         updated_at=as_utc(record.updated_at),
+        camera_make=record.camera_make,
+        camera_model=record.camera_model,
+        software=record.software,
         revision=record.revision,
         tags=[str(tag) for tag in restrictions.visible_tags(record.tags)],
         auto_tags=[str(tag) for tag in record.auto_tags],

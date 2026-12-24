@@ -30,6 +30,7 @@ _logger = logging.getLogger(__name__)
 class JobKind(StrEnum):
     RELAYOUT = "relayout"
     META_TAGS = "meta_tags"
+    CAMERA_INFO = "camera_info"
     PURGE_DELETIONS = "purge_deletions"
 
 

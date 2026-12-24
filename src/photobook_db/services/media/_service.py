@@ -69,6 +69,9 @@ class NewMedia:
     taken_at_source: str
     taken_at_utc_offset_minutes: int | None
     imported_by_user_id: int | None
+    camera_make: str | None = None
+    camera_model: str | None = None
+    software: str | None = None
     media_kind: str = "image"  # or "video"; the rest only for videos
     duration_ms: int | None = None
     video_codec: str | None = None
@@ -96,6 +99,9 @@ class MediaRecord:
     tags: list[TagName]  # sorted by namespace, then name
     auto_tags: list[TagName]  # those of `tags` the tagger gave, in the same order
     revision: int = 0
+    camera_make: str | None = None
+    camera_model: str | None = None
+    software: str | None = None
     media_kind: str = "image"
     duration_ms: int | None = None
     video_codec: str | None = None
@@ -579,6 +585,20 @@ class MediaService:
     def all_media_ids(self) -> list[int]:
         with self._database.session() as session:
             return list(session.scalars(select(Media.id).order_by(Media.id)))
+
+    def all_image_ids(self) -> list[int]:
+        """Deleted ones too: they may come back."""
+        with self._database.session() as session:
+            return list(session.scalars(select(Media.id).where(Media.media_kind == "image").order_by(Media.id)))
+
+    def set_camera_info(
+        self, media_id: int, camera_make: str | None, camera_model: str | None, software: str | None
+    ) -> None:
+        """What was in the file all along: the item does not count as changed."""
+        values = {"camera_make": camera_make, "camera_model": camera_model, "software": software}
+        with self._database.session() as session:
+            session.execute(update(Media).where(Media.id == media_id).values(values))
+            session.commit()
 
     def all_sha256(self) -> list[str]:
         """Of every stored file, deleted ones too: they may come back."""
@@ -1374,6 +1394,9 @@ def _record_with_tags(media: Media, tags_with_origins: list[tuple[TagName, str]]
         tags=tags,
         auto_tags=_automatic(tags_with_origins),
         revision=media.revision,
+        camera_make=media.camera_make,
+        camera_model=media.camera_model,
+        software=media.software,
         media_kind=media.media_kind,
         duration_ms=media.duration_ms,
         video_codec=media.video_codec,

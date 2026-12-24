@@ -2913,6 +2913,51 @@
             "format": "date-time",
             "title": "Updated At"
           },
+          "camera_make": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Make",
+            "description": "As an image's file names it; null for videos",
+            "examples": [
+              "Canon"
+            ]
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Model",
+            "description": "Likewise; some makers repeat their name in it",
+            "examples": [
+              "Canon EOS 6D"
+            ]
+          },
+          "software": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Software",
+            "description": "Likewise: the program that wrote the file, or a phone's firmware",
+            "examples": [
+              "Adobe Photoshop Lightroom 6.7 (Windows)"
+            ]
+          },
           "revision": {
             "type": "integer",
             "title": "Revision",
@@ -2982,6 +3027,9 @@
           "taken_at_source",
           "imported_at",
           "updated_at",
+          "camera_make",
+          "camera_model",
+          "software",
           "revision",
           "tags",
           "auto_tags",

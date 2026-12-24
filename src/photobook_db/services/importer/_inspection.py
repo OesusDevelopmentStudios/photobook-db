@@ -10,6 +10,7 @@ from pathlib import Path
 
 from PIL import ExifTags, Image, UnidentifiedImageError
 
+from photobook_db.services.importer._camera_info import CameraInfo, camera_info
 from photobook_db.services.video_probe import VideoInfo
 from photobook_db.utils.image_limits import max_pixels
 from photobook_db.utils.problems import Problem
@@ -60,6 +61,7 @@ class MediaFacts:
     taken_at: datetime | None  # local wall-clock time; None if the file does not say
     taken_at_utc_offset_minutes: int | None
     video: VideoInfo | None = None
+    camera: CameraInfo = CameraInfo()
 
 
 def inspect_image(path: Path) -> MediaFacts:
@@ -74,6 +76,7 @@ def inspect_image(path: Path) -> MediaFacts:
             width, height = image.size
             _check_pixel_count(width * height, image_format)
             exif = image.getexif()
+            camera = camera_info(image, exif)
             animated = getattr(image, "is_animated", False)  # only formats that can be animated have it
     except Image.DecompressionBombError:
         raise _too_large("The image is too large to process.") from None
@@ -84,7 +87,7 @@ def inspect_image(path: Path) -> MediaFacts:
         width, height = height, width
 
     taken_at, utc_offset_minutes = _capture_time(exif)
-    return MediaFacts(image_type, width, height, animated, taken_at, utc_offset_minutes)
+    return MediaFacts(image_type, width, height, animated, taken_at, utc_offset_minutes, camera=camera)
 
 
 def video_facts(video: VideoInfo) -> MediaFacts:

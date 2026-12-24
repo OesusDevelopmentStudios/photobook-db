@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from PIL import Image
+from PIL import ExifTags, Image
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 
@@ -67,6 +67,22 @@ def test_upload_returns_the_media_object(client: TestClient, user_headers: dict[
         "file": f"/api/v1/media/{image['id']}/file",
         "thumbnail": f"/api/v1/media/{image['id']}/thumbnail",
     }
+
+
+def test_an_item_names_its_camera_and_software(client: TestClient, user_headers: dict[str, str]) -> None:
+    exif = Image.Exif()
+    exif[ExifTags.Base.Make], exif[ExifTags.Base.Model] = "Canon", "Canon EOS 6D"
+    exif[ExifTags.Base.Software] = "Sample Editor 6.7"
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 30)).save(buffer, format="JPEG", exif=exif)
+
+    photo = upload(client, user_headers, buffer.getvalue()).json()
+    drawing = upload(client, user_headers, jpeg_bytes()).json()
+
+    fields = ("camera_make", "camera_model", "software")
+    assert [photo[field] for field in fields] == ["Canon", "Canon EOS 6D", "Sample Editor 6.7"]
+    assert client.get(f"/api/v1/media/{photo['id']}", headers=user_headers).json() == photo
+    assert [drawing[field] for field in fields] == [None, None, None]
 
 
 def test_upload_gets_its_meta_tags_from_the_server(client: TestClient, user_headers: dict[str, str]) -> None:

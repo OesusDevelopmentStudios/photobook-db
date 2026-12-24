@@ -1018,6 +1018,29 @@ def test_the_update_gives_every_item_the_tag_of_its_year(database_path: Path) ->
     assert rows(database_path, "SELECT id, namespace_id, name FROM tag ORDER BY id") == tags
 
 
+@pytest.mark.parametrize(("kind", "jobs"), [("image", 1), ("video", 0)])
+def test_the_update_reads_the_cameras_of_older_images_once(database_path: Path, kind: str, jobs: int) -> None:
+    add_ratings(database_path)
+    migrate(database_path, "0012_year_tags")
+    execute(database_path, f"UPDATE media SET media_kind = '{kind}'", "DELETE FROM job")
+    before = schema(database_path)
+
+    migrate(database_path, "0013_camera_info")
+
+    waiting = rows(database_path, "SELECT kind, status, params, progress_done FROM job")
+    assert waiting == [("camera_info", "queued", "{}", 0)] * jobs
+    assert set(rows(database_path, "SELECT camera_make, camera_model, software FROM media")) == {(None, None, None)}
+
+    migrate(database_path, "0012_year_tags", downgrade=True)
+
+    assert rows(database_path, "SELECT kind FROM job") == []
+    assert schema(database_path) == before
+
+
+def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:
+    assert rows(database_path, "SELECT kind FROM job") == []
+
+
 @pytest.mark.parametrize(
     "statement",
     [

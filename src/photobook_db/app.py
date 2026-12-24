@@ -32,7 +32,7 @@ from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.server_settings import ServerSettings
 from photobook_db.services.media import MediaService, RotationService
-from photobook_db.services.jobs import JobKind, JobsService, MetaTagging, Purge, Relayout
+from photobook_db.services.jobs import CameraInfoReading, JobKind, JobsService, MetaTagging, Purge, Relayout
 from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.storage import StorageService
@@ -99,6 +99,8 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.jobs.register(JobKind.RELAYOUT, relayout.run)
         meta_tagging = MetaTagging(app.state.jobs, app.state.media, app.state.storage, app.state.importer)
         app.state.jobs.register(JobKind.META_TAGS, meta_tagging.run)
+        camera_info = CameraInfoReading(app.state.media, app.state.storage, app.state.importer)
+        app.state.jobs.register(JobKind.CAMERA_INFO, camera_info.run)
         purge = Purge(app.state.jobs, app.state.media, app.state.storage, app.state.previews)
         app.state.jobs.register(JobKind.PURGE_DELETIONS, purge.run)
         app.state.jobs.add_housekeeping(purge.start_if_needed)  # also right after the start

@@ -6,6 +6,8 @@
 Moving files to the path template
 {%- elif job.kind == "meta_tags" -%}
 Meta tags for the photos and videos stored before
+{%- elif job.kind == "camera_info" -%}
+Camera and software of the photos stored before
 {%- elif job.kind == "purge_deletions" -%}
 Deleting for good what was deleted {{ deletions_kept_days }} days ago
 {%- else -%}

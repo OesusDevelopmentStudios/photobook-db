@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from photobook_db.db import SettingsStore
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord, MediaService, NewMedia, duplicate_media
+from photobook_db.services.importer._camera_info import CameraInfo
 from photobook_db.services.importer._inspection import (
     MediaFacts,
     file_sha256,
@@ -135,6 +136,10 @@ class ImporterService:
         """Raises 415 unsupported_media_type."""
         return meta_tags(self._inspect(path))
 
+    def camera_info_of(self, path: Path) -> CameraInfo:
+        """Raises 415 unsupported_media_type."""
+        return self._inspect(path).camera
+
     def _inspect(self, path: Path) -> MediaFacts:
         """Raises 415 unsupported_media_type."""
         try:
@@ -245,6 +250,7 @@ class ImporterService:
             taken_at_source=taken_at.source,
             taken_at_utc_offset_minutes=taken_at.utc_offset_minutes,
             imported_by_user_id=user_id,
+            **vars(facts.camera),
             **_video_fields(facts),
         )
 
