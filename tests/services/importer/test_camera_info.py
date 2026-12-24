@@ -68,6 +68,30 @@ def test_tidies_what_cameras_write(tmp_path: Path, written: str, read: str | Non
     assert camera_of(tmp_path / "image", model=written).camera_model == read
 
 
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        ("Café 🎨".encode(), "Café 🎨"),
+        ("Café 2".encode("latin-1"), "Café 2"),
+        ("Café".encode() + b"\x00\xff", "Café"),
+    ],
+    ids=["utf-8", "latin-1", "something else behind a NUL"],
+)
+def test_reads_text_beyond_ascii(tmp_path: Path, written: bytes, read: str) -> None:
+    exif = Image.Exif()
+    for tag in (ExifTags.Base.Make, ExifTags.Base.Model, ExifTags.Base.Software):
+        exif[tag] = written
+
+    Image.new("RGB", (8, 8)).save(tmp_path / "image", "JPEG", exif=exif)
+
+    with Image.open(tmp_path / "image") as image:
+        assert camera_info(image, image.getexif()) == CameraInfo(read, read, read)
+
+
+def test_a_pngs_own_text_is_taken_as_it_is(tmp_path: Path) -> None:
+    assert camera_of(tmp_path / "drawing", "PNG", png_software="Café 🎨").software == "Café 🎨"
+
+
 def test_a_field_that_is_no_text_counts_as_missing() -> None:
     exif = Image.Exif()
     exif[ExifTags.Base.Model] = 7
