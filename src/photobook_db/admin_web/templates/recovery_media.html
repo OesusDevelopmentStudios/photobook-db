@@ -1,0 +1,43 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# One deleted photo or video in full, and the way to the others deleted with it #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% set path = "/admin/recovery/media/" ~ media.id %}
+{% block title %}{{ media.original_filename }}{% endblock %}
+{% block heading %}{{ media.original_filename }}{% endblock %}
+{% block back %}{{ back_button("/admin/recovery", "Back to Recovery") }}{% endblock %}
+{% block content %}
+{% if deletion.media_count > 1 %}
+<nav class="deleted-together" aria-label="Deleted together">
+    {% if previous is not none %}
+    <a class="button secondary" href="/admin/recovery/media/{{ previous.id }}" rel="prev">Previous</a>
+    {% endif %}
+    <span class="hint">{{ position }} of {{ deletion.media_count }}</span>
+    {% if next is not none %}
+    <a class="button secondary" href="/admin/recovery/media/{{ next.id }}" rel="next">Next</a>
+    {% endif %}
+</nav>
+{% endif %}
+
+<div class="deleted-media">
+    {% if media.media_kind == "video" %}
+    <video src="{{ path }}/file" poster="{{ path }}/thumbnail?size=1024" controls preload="metadata"></video>
+    {% else %}
+    <a href="{{ path }}/file"><img src="{{ path }}/{{ "file" if browser_shows_it else "thumbnail?size=1024" }}"
+        alt="{{ media.original_filename }}"></a>
+    {% endif %}
+</div>
+
+<dl>
+    <dt>Deleted by</dt><dd>{{ deletion.username or "a removed user" }}, {{ deletion.created_at | utc }}</dd>
+    <dt>Time left</dt><dd>{{ left }}</dd>
+    <dt>Size</dt><dd>{{ media.width }} × {{ media.height }}, {{ media.file_size | filesizeformat }}</dd>
+</dl>
+
+<form method="post" action="{{ path }}/undo">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    {% if not expired %}<button type="submit">Bring Back</button>{% endif %}
+    <a class="button secondary" href="{{ path }}/file">Open File</a>
+</form>
+{% endblock %}

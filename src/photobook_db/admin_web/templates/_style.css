@@ -42,9 +42,22 @@ tr.deleted-files td { padding-top: 0; }
 .deleted-files summary { cursor: pointer; color: var(--muted-text); font-size: 0.9rem; }
 .deleted-files ul { list-style: none; margin: 0.4rem 0 0; padding: 0; max-width: 36rem; }
 .deleted-files li { display: flex; align-items: center; gap: 0.6rem; padding: 0.2rem 0; }
+.deleted-files li a { flex: 1; display: flex; align-items: center; gap: 0.6rem; color: inherit; text-decoration: none; }
+.deleted-files li a:hover span { text-decoration: underline; }
 .deleted-files li img { width: 3rem; height: 3rem; object-fit: cover; border-radius: 4px; }
 .deleted-files li span { flex: 1; overflow-wrap: anywhere; }
 .deleted-files form, .deleted-files button { margin: 0; }
+/* One of them in full: as large as fits, never larger than it is */
+.deleted-together {  /* above the picture and in columns: the buttons stay in place from one to the next */
+    display: grid; grid-template-columns: 7rem 7rem 7rem; justify-content: center; align-items: center;
+    margin-bottom: 1rem; text-align: center;
+}
+.deleted-together a.button { margin: 0; }
+.deleted-together [rel="prev"] { grid-column: 1; }
+.deleted-together span { grid-column: 2; }
+.deleted-together [rel="next"] { grid-column: 3; }
+.deleted-media { text-align: center; }
+.deleted-media img, .deleted-media video { max-width: 100%; max-height: 70vh; border-radius: 4px; }
 
 /* --- The bar of the pages before the login: the name on an accent block, and an accent line below */
 

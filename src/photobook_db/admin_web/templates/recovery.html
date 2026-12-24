@@ -15,11 +15,12 @@
     {% set many = deletion.media_count > 1 and not expired %}
     <tr{% if many %} class="has-files"{% endif %}>
         <td class="thumbnails">
-            {% for media_id in deletion.preview_ids %}
-            <img src="/admin/recovery/media/{{ media_id }}/thumbnail" alt="" loading="lazy">
+            {% for item in deletion.previews %}
+            <a href="/admin/recovery/media/{{ item.id }}" title="{{ item.original_filename }}"><img
+                src="/admin/recovery/media/{{ item.id }}/thumbnail" alt="{{ item.original_filename }}" loading="lazy"></a>
             {% endfor %}
-            {% if deletion.media_count > deletion.preview_ids | length %}
-            <span class="hint">+{{ deletion.media_count - deletion.preview_ids | length }} more</span>
+            {% if deletion.media_count > deletion.previews | length %}
+            <span class="hint">+{{ deletion.media_count - deletion.previews | length }} more</span>
             {% endif %}
         </td>
         <td>{% if deletion.username %}{{ deletion.username }}{% else %}<span class="hint">a removed user</span>{% endif %}
@@ -38,8 +39,10 @@
                 <ul>
                     {% for item in deletion.items %}
                     <li>
-                        <img src="/admin/recovery/media/{{ item.id }}/thumbnail" alt="" loading="lazy">
-                        <span>{{ item.original_filename }}</span>
+                        <a href="/admin/recovery/media/{{ item.id }}">
+                            <img src="/admin/recovery/media/{{ item.id }}/thumbnail" alt="" loading="lazy">
+                            <span>{{ item.original_filename }}</span>
+                        </a>
                         <form method="post" action="/admin/recovery/media/{{ item.id }}/undo">
                             <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
                             <button type="submit" class="secondary">Bring Back</button>

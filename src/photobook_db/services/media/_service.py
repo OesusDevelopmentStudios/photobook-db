@@ -151,9 +151,9 @@ class DeletionInfo:
         return len(self.items)
 
     @property
-    def preview_ids(self) -> list[int]:
+    def previews(self) -> list[DeletedItem]:
         """A few of its media, for thumbnails"""
-        return [item.id for item in self.items[:DELETION_PREVIEWS]]
+        return self.items[:DELETION_PREVIEWS]
 
     def is_expired(self, now: datetime) -> bool:
         """Then it can no longer be undone: it waits for the cleanup to delete it for good."""

@@ -10,14 +10,16 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 
 from photobook_db.admin_web._session import AdminForm, AdminPage, PageError
 from photobook_db.admin_web._templates import templates
-from photobook_db.services.media import DeletionInfo, MediaService
+from photobook_db.services.media import DeletionInfo, MediaRecord, MediaService
+from photobook_db.services.previews import THUMBNAIL_SIZES
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
 router = APIRouter(prefix="/recovery")
 
-THUMBNAIL_SIZE = 256
+NOT_DELETED = "This photo or video is not deleted."
+NOT_SHOWN_BY_BROWSERS = {"image/tiff", "image/jp2"}  # Safari aside: a large thumbnail stands in
 
 
 @router.get("", response_class=HTMLResponse)
@@ -56,18 +58,56 @@ def undo_one(request: Request, _session: AdminForm, media_id: Int64) -> Redirect
     return RedirectResponse("/admin/recovery?undone=1", status_code=303)
 
 
-@router.get("/media/{media_id}/thumbnail")
-def deleted_media_thumbnail(request: Request, _session: AdminPage, media_id: Int64) -> Response:
-    """Only for the admin's session: the API answers 404 for deleted media, to everyone."""
-    state = request.app.state
-    try:
-        record = _media(request).get_deleted_media(media_id)
-    except Problem as problem:
-        raise PageError(problem.status, "This photo or video is not deleted.") from None
+# Only for the admin's session: the API answers 404 for deleted media, to everyone.
+@router.get("/media/{media_id}", response_class=HTMLResponse)
+def deleted_media_page(request: Request, session: AdminPage, media_id: Int64) -> HTMLResponse:
+    record = _deleted_media(request, media_id)
+    deletion = next(
+        (found for found in _media(request).list_deletions() if any(item.id == media_id for item in found.items)), None
+    )
+    if deletion is None:  # brought back this moment
+        raise PageError(404, NOT_DELETED)
 
+    index = [item.id for item in deletion.items].index(media_id)
+    now = utc_now()
+    context = {
+        "session": session,
+        "media": record,
+        "browser_shows_it": record.mime_type not in NOT_SHOWN_BY_BROWSERS,
+        "deletion": deletion,
+        "position": index + 1,
+        "previous": deletion.items[index - 1] if index > 0 else None,
+        "next": deletion.items[index + 1] if index + 1 < deletion.media_count else None,
+        "left": time_left(deletion, now),
+        "expired": deletion.is_expired(now),
+    }
+    return templates.TemplateResponse(request, "recovery_media.html", context)
+
+
+@router.get("/media/{media_id}/file")
+def deleted_media_file(request: Request, _session: AdminPage, media_id: Int64) -> FileResponse:
+    record = _deleted_media(request, media_id)
+    return FileResponse(
+        request.app.state.storage.absolute_path(record.storage_path),
+        media_type=record.mime_type,
+        filename=record.original_filename,
+        content_disposition_type="inline",
+        headers={"Cache-Control": "private, no-store"},  # once deleted for good, no copy stays in the browser
+    )
+
+
+@router.get("/media/{media_id}/thumbnail")
+def deleted_media_thumbnail(
+    request: Request, _session: AdminPage, media_id: Int64, size: int = THUMBNAIL_SIZES[0]
+) -> Response:
+    if size not in THUMBNAIL_SIZES:
+        raise PageError(404, "There is no thumbnail of this size.")
+
+    state = request.app.state
+    record = _deleted_media(request, media_id)
     source = state.storage.absolute_path(record.storage_path)
     thumbnail = state.previews.thumbnail_file(
-        source, record.sha256, THUMBNAIL_SIZE, record.revision, record.duration_ms
+        source, record.sha256, size, record.revision, record.duration_ms
     )
     return FileResponse(thumbnail, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"})
 
@@ -87,6 +127,13 @@ def time_left(deletion: DeletionInfo, now: datetime) -> str:
         return "less than an hour left"
 
     return "1 hour left" if hours == 1 else f"{hours} hours left"
+
+
+def _deleted_media(request: Request, media_id: int) -> MediaRecord:
+    try:
+        return _media(request).get_deleted_media(media_id)
+    except Problem as problem:
+        raise PageError(problem.status, NOT_DELETED) from None
 
 
 def _existing_deletion(request: Request, deletion_id: int) -> DeletionInfo:

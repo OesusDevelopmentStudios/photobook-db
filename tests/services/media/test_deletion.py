@@ -186,9 +186,10 @@ def test_the_history_shows_the_first_to_go_first(media: MediaService, user: User
 
     oldest, newest = media.list_deletions()
 
-    assert (oldest.media_count, oldest.preview_ids) == (1, [first])
+    assert (oldest.media_count, [item.id for item in oldest.previews]) == (1, [first])
     assert oldest.expires_at == oldest.created_at + timedelta(days=7)
-    assert (newest.username, newest.media_count, newest.preview_ids) == ("restricted_user", 8, later[:6])
+    assert (newest.username, newest.media_count) == ("restricted_user", 8)
+    assert [item.id for item in newest.previews] == later[:6]
     assert [(item.id, item.original_filename) for item in newest.items] == [(id_, "beach.jpg") for id_ in later]
 
 

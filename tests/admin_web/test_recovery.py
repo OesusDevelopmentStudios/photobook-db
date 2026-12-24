@@ -3,19 +3,22 @@
 
 """The Recovery tab: what users deleted in the app, with Undo."""
 
+import io
 import re
 from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
+from PIL import Image
 from sqlalchemy import update
 
 from photobook_db.admin_web.recovery import time_left
-from photobook_db.db.models import Deletion
+from photobook_db.db.models import Deletion, Media
 from photobook_db.services.auth import Role
 from photobook_db.services.media import DeletionInfo
 
-from ..helpers import PASSWORD, upload_jpeg
+from ..helpers import PASSWORD, jpeg_bytes, make_video, upload, upload_jpeg
 from .conftest import post
 from .test_menu import current_section
 
@@ -48,6 +51,14 @@ def deletion_ids(page: str) -> list[int]:
     return [int(found) for found in re.findall(r'href="/admin/recovery/(\d+)/undo"', page)]
 
 
+def thumbnails(page: str) -> list[int]:
+    return [int(found) for found in re.findall(r'<img\s+src="/admin/recovery/media/(\d+)/thumbnail"', page)]
+
+
+def linked_media(page: str) -> list[int]:
+    return [int(found) for found in re.findall(r'<a href="/admin/recovery/media/(\d+)"', page)]
+
+
 def test_says_when_nothing_is_deleted(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/recovery").text
 
@@ -61,8 +72,9 @@ def test_lists_each_deletion_with_a_few_thumbnails(admin_browser: TestClient, ap
 
     page = admin_browser.get("/admin/recovery").text
 
-    assert page.count('<img src="/admin/recovery/media/') == 6 + 8  # the row's few, and each file in the list
-    assert f'<img src="/admin/recovery/media/{media_ids[0]}/thumbnail"' in page
+    assert len(thumbnails(page)) == 6 + 8  # the row's few, and each file in the list
+    assert thumbnails(page) == media_ids[:6] + media_ids
+    assert linked_media(page) == media_ids[:6] + media_ids
     assert "+2 more" in page
     assert "restricted_user" in page
     assert "6 days left" in page  # a moment after the deletion: not quite 7 any more
@@ -125,6 +137,107 @@ def test_a_missing_thumbnail_is_made_again(admin_browser: TestClient, app_user: 
     thumbnail = admin_browser.get(f"/admin/recovery/media/{deleted}/thumbnail")
 
     assert (thumbnail.status_code, thumbnail.headers["content-type"]) == (200, "image/webp")
+
+
+def media_page(client: TestClient, media_id: int) -> str:
+    response = client.get(f"/admin/recovery/media/{media_id}")
+    assert response.status_code == 200
+    return response.text
+
+
+def neighbours(page: str) -> list[tuple[str, str]]:
+    return re.findall(r'href="/admin/recovery/media/(\d+)" rel="(\w+)"', page)
+
+
+def test_shows_a_deleted_photo_in_full(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    deleted = upload_to_trip(admin_browser, app_user, "green")
+    delete(admin_browser, app_user, [deleted])
+
+    page = media_page(admin_browser, deleted)
+
+    assert current_section(page) == "Recovery"
+    assert "<h1>green.jpg</h1>" in page
+    assert f'<img src="/admin/recovery/media/{deleted}/file"' in page and "<video" not in page
+    assert "restricted_user" in page and "6 days left" in page and "8 × 8" in page
+    assert neighbours(page) == [] and "1 of 1" not in page
+    file = admin_browser.get(f"/admin/recovery/media/{deleted}/file")
+    assert (file.status_code, file.headers["content-type"]) == (200, "image/jpeg")
+    assert file.headers["content-disposition"].startswith("inline")
+    assert file.headers["cache-control"] == "private, no-store"
+    assert file.content == jpeg_bytes("green", (8, 8))
+
+
+def test_a_deleted_video_has_a_player(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    deleted = upload_to_trip(admin_browser, app_user, "green")
+    make_video(admin_browser, deleted)
+    delete(admin_browser, app_user, [deleted])
+
+    page = media_page(admin_browser, deleted)
+
+    assert f'<video src="/admin/recovery/media/{deleted}/file"' in page
+    assert f'poster="/admin/recovery/media/{deleted}/thumbnail?size=1024"' in page
+    part = admin_browser.get(f"/admin/recovery/media/{deleted}/file", headers={"Range": "bytes=2-5"})
+    assert (part.status_code, len(part.content)) == (206, 4)  # a player jumps
+
+
+@pytest.mark.parametrize("mime_type", ["image/tiff", "image/jp2"])
+def test_a_file_browsers_do_not_show_has_a_large_thumbnail(
+    admin_browser: TestClient, app_user: dict[str, str], mime_type: str
+) -> None:
+    deleted = upload_to_trip(admin_browser, app_user, "green")
+    with admin_browser.app.state.database.session() as session:
+        session.execute(update(Media).where(Media.id == deleted).values(mime_type=mime_type))
+        session.commit()
+    delete(admin_browser, app_user, [deleted])
+
+    page = media_page(admin_browser, deleted)
+
+    assert f'<img src="/admin/recovery/media/{deleted}/thumbnail?size=1024"' in page
+    assert f'href="/admin/recovery/media/{deleted}/file"' in page
+
+
+def image_size(response: Response) -> tuple[int, int]:
+    return Image.open(io.BytesIO(response.content)).size
+
+
+def test_thumbnails_come_in_the_stored_sizes(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    photo = jpeg_bytes("green", (1500, 750))
+    deleted = upload(admin_browser, app_user, photo, file_name="wide.jpg").json()["id"]
+    delete(admin_browser, app_user, [deleted])
+    address = f"/admin/recovery/media/{deleted}/thumbnail"
+
+    assert image_size(admin_browser.get(address)) == (256, 128)
+    assert image_size(admin_browser.get(address, params={"size": 1024})) == (1024, 512)
+    assert admin_browser.get(address, params={"size": 300}).status_code == 404
+
+
+def test_leads_through_what_was_deleted_together(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    first, second, third, other = (upload_to_trip(admin_browser, app_user, colour) for colour in COLOURS[:4])
+    delete(admin_browser, app_user, [first, second, third])
+    delete(admin_browser, app_user, [other])
+
+    pages = [media_page(admin_browser, media_id) for media_id in (first, second, third)]
+
+    assert neighbours(pages[0]) == [(str(second), "next")]
+    assert neighbours(pages[1]) == [(str(first), "prev"), (str(third), "next")]
+    assert neighbours(pages[2]) == [(str(second), "prev")]
+    assert "2 of 3" in pages[1]
+
+
+def test_a_deleted_photo_is_for_the_admin_only(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    kept, deleted = upload_to_trip(admin_browser, app_user, "red"), upload_to_trip(admin_browser, app_user, "green")
+    delete(admin_browser, app_user, [deleted])
+
+    for path in ("", "/file"):
+        assert admin_browser.get(f"/admin/recovery/media/{kept}{path}").status_code == 404
+
+    admin_browser.cookies.clear()  # logged out
+    for path in ("", "/file"):
+        for headers in ({}, app_user):
+            response = admin_browser.get(
+                f"/admin/recovery/media/{deleted}{path}", headers=headers, follow_redirects=False
+            )
+            assert response.status_code == 303 and response.headers["location"].startswith("/admin/login")
 
 
 def test_undo_asks_first_then_brings_them_back(admin_browser: TestClient, app_user: dict[str, str]) -> None:
@@ -190,5 +303,7 @@ def test_an_expired_deletion_waits_for_the_cleanup(admin_browser: TestClient, ap
 
     assert "being deleted for good" in page
     assert deletion_ids(page) == [] and "Bring Back" not in page
+    page = media_page(admin_browser, first)
+    assert "being deleted for good" in page and "Bring Back" not in page
     assert post(admin_browser, f"/admin/recovery/{deletion.id}/undo").status_code == 404
     assert post(admin_browser, f"/admin/recovery/media/{first}/undo").status_code == 404
