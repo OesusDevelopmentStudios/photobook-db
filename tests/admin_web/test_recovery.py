@@ -19,6 +19,7 @@ from ..helpers import PASSWORD, upload_jpeg
 from .conftest import post
 from .test_menu import current_section
 
+DELETED_AT = datetime(2026, 12, 1, 9, 30)
 COLOURS = ("red", "green", "blue", "teal", "navy", "olive", "maroon", "purple")
 
 
@@ -170,7 +171,8 @@ def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict
     ],
 )
 def test_says_how_much_time_is_left(after: timedelta, text: str) -> None:
-    deletion = DeletionInfo(id=1, username="app_user", created_at=datetime(2026, 12, 1, 9, 30), items=[])
+    expires_at = DELETED_AT + timedelta(days=7)
+    deletion = DeletionInfo(id=1, username="app_user", created_at=DELETED_AT, expires_at=expires_at, items=[])
 
     assert time_left(deletion, deletion.created_at + after) == text
 

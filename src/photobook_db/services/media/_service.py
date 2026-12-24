@@ -13,7 +13,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from photobook_db.db import Database
+from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import (
     MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Deletion, Media, Namespace, Tag, TagImplication, User, media_tag
 )
@@ -119,8 +119,10 @@ _IDS_AT_ONCE = 10_000
 # The gap between neighbours in an album: most moves change one row, and the album is renumbered when a gap runs out.
 POSITION_STEP = 1024
 
-# How long a deletion can be undone; then its media are deleted for good.
-DELETIONS_KEPT_FOR = timedelta(days=7)
+# How long a deletion can be undone, unless the admin changes it; then its media are deleted for good.
+DELETIONS_KEPT_DAYS_SETTING = "deletions_kept_days"
+DEFAULT_DELETIONS_KEPT_DAYS = 7
+DELETIONS_KEPT_DAYS_RANGE = (1, 365)
 DELETION_PREVIEWS = 6  # media shown per deletion in the admin's history
 
 
@@ -141,6 +143,7 @@ class DeletionInfo:
     id: int
     username: str | None  # None: the user was removed since
     created_at: datetime
+    expires_at: datetime
     items: list[DeletedItem]  # those still deleted
 
     @property
@@ -151,10 +154,6 @@ class DeletionInfo:
     def preview_ids(self) -> list[int]:
         """A few of its media, for thumbnails"""
         return [item.id for item in self.items[:DELETION_PREVIEWS]]
-
-    @property
-    def expires_at(self) -> datetime:
-        return self.created_at + DELETIONS_KEPT_FOR
 
     def is_expired(self, now: datetime) -> bool:
         """Then it can no longer be undone: it waits for the cleanup to delete it for good."""
@@ -182,8 +181,11 @@ class _TagChange:
 
 
 class MediaService:
-    def __init__(self, database: Database, tags: TagsService, storage: StorageService) -> None:
+    def __init__(
+        self, database: Database, tags: TagsService, storage: StorageService, settings: SettingsStore
+    ) -> None:
         self._database = database
+        self._settings = settings
         self._listeners: list[Callable[[MediaEvent, list[int]], None]] = []
         self._tags = tags
         self._storage = storage
@@ -419,8 +421,35 @@ class MediaService:
 
         return len(unique_ids)
 
+    def deletions_kept_days(self) -> int:
+        """How long a deletion can be undone"""
+        stored_days = self._settings.get(DELETIONS_KEPT_DAYS_SETTING)
+        return DEFAULT_DELETIONS_KEPT_DAYS if stored_days is None else stored_days
+
+    def set_deletions_kept_days(self, days: int) -> None:
+        """Counts for what is deleted already too. Raises 422 validation_error."""
+        _check_deletions_kept_days(days)
+        self._settings.set(DELETIONS_KEPT_DAYS_SETTING, days)
+
+    def media_ended_by(self, days: int) -> int:
+        """How many deleted media could no longer be brought back if deletions were kept for `days`, but can be now.
+        Raises 422 validation_error."""
+        _check_deletions_kept_days(days)
+        now = utc_now()
+        query = (
+            select(func.count(Media.id))
+            .join(Deletion, Media.deletion_id == Deletion.id)
+            .where(Deletion.created_at <= now - timedelta(days=days), Deletion.created_at > now - self._kept_for())
+        )
+        with self._database.session() as session:
+            return session.scalar(query) or 0
+
+    def _kept_for(self) -> timedelta:
+        return timedelta(days=self.deletions_kept_days())
+
     def list_deletions(self) -> list[DeletionInfo]:
         """The first to be deleted for good first, i.e. the oldest"""
+        kept_for = self._kept_for()
         with self._database.session() as session:
             rows = session.execute(
                 select(Deletion, User.username)
@@ -436,16 +465,20 @@ class MediaService:
                 items.setdefault(deletion_id, []).append(DeletedItem(media_id, filename))
 
             return [
-                DeletionInfo(deletion.id, username, deletion.created_at, items.get(deletion.id, []))
+                DeletionInfo(
+                    deletion.id, username, deletion.created_at, deletion.created_at + kept_for,
+                    items.get(deletion.id, []),
+                )
                 for deletion, username in rows
             ]
 
     def undo_deletion(self, deletion_id: int) -> int:
         """Its media come back as they were, with their tags and album places; tags an admin deleted meanwhile
         stay gone. Raises 404 not_found, also once it has expired. Gives how many came back."""
+        kept_for = self._kept_for()
         with self._database.session() as session:
             deletion = session.get(Deletion, deletion_id)
-            if deletion is None or _expired(deletion):
+            if deletion is None or deletion.created_at + kept_for <= utc_now():
                 raise Problem(404, "not_found", "Not found", "This deletion was undone or is deleted for good.")
 
             restored_ids = list(session.scalars(select(Media.id).where(Media.deletion_id == deletion_id)))
@@ -462,13 +495,14 @@ class MediaService:
         """Brings back one media item of a deletion; the rest stay deleted, and the deletion goes with its last one.
         add_tags are added in the same transaction: if `check` or an implication refuses them, nothing comes back.
         Raises 404 not_found for one that is not deleted, then what change_tags() raises."""
+        kept_for = self._kept_for()
         with self._database.session() as session:
             media = session.get(Media, media_id)
             if media is None or media.deletion_id is None:
                 raise Problem(404, "not_found", "Not found", "This photo or video is not deleted.")
 
             deletion = session.get_one(Deletion, media.deletion_id)
-            if _expired(deletion):
+            if deletion.created_at + kept_for <= utc_now():
                 raise Problem(404, "not_found", "Not found", "This photo or video is deleted for good.")
 
             media.deletion_id = None
@@ -537,16 +571,22 @@ class MediaService:
 
     def deletion_expiry(self, media_id: int) -> datetime | None:
         """When the media item's deletion can no longer be undone; None if it is not deleted (or unknown)."""
+        kept_for = self._kept_for()
         with self._database.session() as session:
             created_at = session.scalar(
                 select(Deletion.created_at).join(Media, Media.deletion_id == Deletion.id).where(Media.id == media_id)
             )
-            return None if created_at is None else created_at + DELETIONS_KEPT_FOR
+            return None if created_at is None else created_at + kept_for
+
+    def is_deletion_over(self, media_id: int) -> bool:
+        """Deleted, and too long ago to be undone"""
+        expiry = self.deletion_expiry(media_id)
+        return expiry is not None and expiry <= utc_now()
 
     def expired_deletion_ids(self) -> list[int]:
         """Oldest first"""
+        expired = Deletion.created_at <= utc_now() - self._kept_for()
         with self._database.session() as session:
-            expired = Deletion.created_at <= utc_now() - DELETIONS_KEPT_FOR
             return list(session.scalars(select(Deletion.id).where(expired).order_by(Deletion.created_at, Deletion.id)))
 
     def media_ids_of_deletion(self, deletion_id: int) -> list[int]:
@@ -1406,8 +1446,10 @@ def _record_with_tags(media: Media, tags_with_origins: list[tuple[TagName, str]]
     )
 
 
-def _expired(deletion: Deletion) -> bool:
-    return deletion.created_at + DELETIONS_KEPT_FOR <= utc_now()
+def _check_deletions_kept_days(days: int) -> None:
+    fewest, most = DELETIONS_KEPT_DAYS_RANGE
+    if not fewest <= days <= most:
+        raise validation_error("days_in_recovery", f"From {fewest} to {most} days")
 
 
 def _positions_between(order: list[tuple[int, int]], index: int, count: int) -> list[int] | None:

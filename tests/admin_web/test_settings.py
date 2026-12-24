@@ -2,17 +2,24 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 import re
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from sqlalchemy import update
 
 from photobook_db.config import Config
+from photobook_db.db.models import Deletion
 from photobook_db.services.server_settings import ServerSettings, SettingsChanges
+from photobook_db.utils.time import utc_now
 
+from ..helpers import upload_jpeg
 from .conftest import post
+from .test_recovery import delete, log_in_app
 
 MIB = 1024 * 1024
+LIBRARY = "/admin/settings?section=library"
 
 
 def save(browser: TestClient, section: str, **fields: str) -> Response:
@@ -143,6 +150,58 @@ def test_a_refused_limit_stays_in_the_form(admin_browser: TestClient, kind: str,
     assert ("Uploads", True) in sidebar(response.text)
     current = server_settings(admin_browser).current()
     assert (current.max_image_upload_bytes, current.max_video_upload_bytes) == (200 * MIB, 4096 * MIB)
+
+
+def delete_photos(browser: TestClient, days_ago: int, *colours: str) -> None:
+    app_user = log_in_app(browser)
+    delete(browser, app_user, [upload_jpeg(browser, app_user, colour) for colour in colours])
+    with browser.app.state.database.session() as session:
+        session.execute(update(Deletion).values(created_at=utc_now() - timedelta(days=days_ago)))
+        session.commit()
+
+
+def kept_days(browser: TestClient) -> int:
+    return browser.app.state.media.deletions_kept_days()
+
+
+def test_saves_the_days_in_recovery(admin_browser: TestClient) -> None:
+    delete_photos(admin_browser, 3, "red")
+    assert re.search(r'name="days_in_recovery"[^>]*value="7"', admin_browser.get(LIBRARY).text)
+
+    response = save(admin_browser, "recovery", days_in_recovery="30")
+
+    assert (response.status_code, response.headers["location"]) == (303, f"{LIBRARY}&saved=true")
+    assert kept_days(admin_browser) == 30
+    assert re.search(r'name="days_in_recovery"[^>]*value="30"', admin_browser.get(LIBRARY).text)
+    assert "26 days left" in admin_browser.get("/admin/recovery").text
+
+
+def test_asks_before_fewer_days_delete_something_for_good(admin_browser: TestClient) -> None:
+    delete_photos(admin_browser, 3, "red", "green")
+
+    question = save(admin_browser, "recovery", days_in_recovery="2")
+
+    assert question.status_code == 200
+    assert "2 photos and videos" in question.text
+    assert '<input type="hidden" name="days_in_recovery" value="2">' in question.text
+    assert kept_days(admin_browser) == 7
+
+    response = save(admin_browser, "recovery", days_in_recovery="2", confirmed="true")
+
+    assert response.headers["location"] == f"{LIBRARY}&saved=true"
+    assert kept_days(admin_browser) == 2
+    assert "being deleted for good" in admin_browser.get("/admin/recovery").text
+
+
+@pytest.mark.parametrize("confirmed", [{}, {"confirmed": "true"}])
+def test_refused_days_stay_in_the_form(admin_browser: TestClient, confirmed: dict[str, str]) -> None:
+    response = save(admin_browser, "recovery", days_in_recovery="0", **confirmed)
+
+    assert response.status_code == 422
+    assert "Days in recovery: From 1 to 365 days." in response.text
+    assert re.search(r'name="days_in_recovery"[^>]*value="0"', response.text)
+    assert ("Library", True) in sidebar(response.text)
+    assert kept_days(admin_browser) == 7
 
 
 def pressed_swatches(page: str) -> list[str]:

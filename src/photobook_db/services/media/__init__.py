@@ -10,7 +10,7 @@ from photobook_db.services.media._automatic_tags import (
 )
 from photobook_db.services.media._rotation import RotationService
 from photobook_db.services.media._service import (
-    DELETIONS_KEPT_FOR,
+    DELETIONS_KEPT_DAYS_RANGE,
     DeletedItem,
     DeletionInfo,
     KindSize,
@@ -25,7 +25,7 @@ __all__ = [
     "AutomaticChange",
     "AutomaticChanges",
     "CategoryRules",
-    "DELETIONS_KEPT_FOR",
+    "DELETIONS_KEPT_DAYS_RANGE",
     "DeletedItem",
     "DeletionInfo",
     "KindSize",

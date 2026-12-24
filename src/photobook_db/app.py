@@ -85,7 +85,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         hide_signatures_in_access_log()  # after Uvicorn has set up its logging
         app.state.albums = AlbumsService(database)
         app.state.album_tag_admin = AlbumTagAdmin(database, app.state.albums)
-        app.state.media = MediaService(database, app.state.tags, app.state.storage)
+        app.state.media = MediaService(database, app.state.tags, app.state.storage, settings)
         app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.previews)
         app.state.search = SearchService(database, app.state.tags.namespace_names)
         app.state.access = AccessService(database, app.state.tags.namespace_names)

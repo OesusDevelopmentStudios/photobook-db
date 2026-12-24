@@ -18,6 +18,7 @@
     ("uploads", "image-upload-limit", "Image upload limit", "photo picture size maximum largest mib bytes"),
     ("uploads", "video-upload-limit", "Video upload limit", "movie clip size maximum largest mib bytes"),
     ("library", "path-template", "Path template", "folders layout structure placeholders year month relayout move"),
+    ("library", "days-in-recovery", "Days in Recovery", "deleted trash bin undo restore keep time expire permanently"),
     ("library", "library-folder", "Library folder", "location directory path storage photobook_library_dir"),
 ] %}
 {% if "tagging" in sections %}
@@ -149,6 +150,19 @@
                     <code>{category}/{author}/{year}</code>. Placeholders are namespaces, <code>{year}</code> and
                     <code>{month}</code>.
                     A change moves every file in the background.</span>
+            </div>
+            <button type="submit">Save</button>
+        </form>
+        <form method="post" action="/admin/settings/recovery">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <div class="setting" id="days-in-recovery">
+                <label>Days in Recovery
+                    <input name="days_in_recovery" type="number" required step="1" value="{{ days_in_recovery }}"
+                           min="{{ days_in_recovery_range[0] }}" max="{{ days_in_recovery_range[1] }}">
+                </label>
+                <span class="hint">How long deleted photos and videos can be brought back before they are deleted for
+                    good, from {{ days_in_recovery_range[0] }} to {{ days_in_recovery_range[1] }} days. A change counts
+                    for what is in <a href="/admin/recovery">Recovery</a> already.</span>
             </div>
             <button type="submit">Save</button>
         </form>

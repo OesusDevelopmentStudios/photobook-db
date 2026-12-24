@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Deleting for good, 7 days after a deletion: with real files and previews, and the real worker."""
+"""Deleting for good, some days after a deletion: with real files and previews, and the real worker."""
 
 import os
 import time
@@ -125,6 +125,29 @@ def test_a_videos_storyboard_goes_too(library: Library, worker: None) -> None:
     run_purge(library)
 
     assert not sprite.exists() and not layout.exists()
+
+
+def test_leaves_what_is_brought_back_while_it_runs(
+    library: Library, worker: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """More days, set while the job runs, let the admin bring back what it was about to delete."""
+    gone, back, waiting = library.add("red"), library.add("green"), library.add("blue")
+    library.delete(gone, back, waiting, days_ago=8)
+    remove = library.media.remove_media_record
+
+    def remove_and_change_the_days(media_id: int) -> None:
+        remove(media_id)
+        library.media.set_deletions_kept_days(30)
+        library.media.undo_media_deletion(back.id)
+
+    monkeypatch.setattr(library.media, "remove_media_record", remove_and_change_the_days)
+
+    assert run_purge(library) == {"removed": 1, "failed": []}
+
+    assert not library.is_stored(gone)
+    assert library.media.is_visible(back.id, EVERYONE) and library.file_of(back).exists()
+    assert library.file_of(waiting).exists()
+    assert [item.id for deletion in library.media.list_deletions() for item in deletion.items] == [waiting.id]
 
 
 def test_nothing_to_do_before_the_time(library: Library) -> None:

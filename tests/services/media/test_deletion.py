@@ -20,6 +20,7 @@ from photobook_db.services.media import KindSize, MediaService, NewMedia
 from photobook_db.services.search import parse_query
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
+from photobook_db.utils.time import utc_now
 
 from ...helpers import PASSWORD, raised_problem
 
@@ -49,8 +50,9 @@ def tags(database: Database, tmp_path: Path) -> TagsService:
 
 @pytest.fixture
 def media(database: Database, tags: TagsService, tmp_path: Path) -> MediaService:
-    storage = StorageService(database, SettingsStore(database), tmp_path / "library", tags.folder_namespace_names)
-    return MediaService(database, tags, storage)
+    settings = SettingsStore(database)
+    storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
+    return MediaService(database, tags, storage, settings)
 
 
 @pytest.fixture
@@ -188,6 +190,69 @@ def test_the_history_shows_the_first_to_go_first(media: MediaService, user: User
     assert oldest.expires_at == oldest.created_at + timedelta(days=7)
     assert (newest.username, newest.media_count, newest.preview_ids) == ("restricted_user", 8, later[:6])
     assert [(item.id, item.original_filename) for item in newest.items] == [(id_, "beach.jpg") for id_ in later]
+
+
+def delete_days_ago(
+    media: MediaService, database: Database, user: UserInfo, media_ids: list[int], days: float
+) -> int:
+    """Gives the deletion's id."""
+    media.delete_media(media_ids, user, NO_RESTRICTIONS)
+    with database.session() as session:
+        deletion = session.scalars(select(Deletion).order_by(Deletion.id.desc())).first()
+        assert deletion is not None
+        deletion.created_at = utc_now() - timedelta(days=days)
+        session.commit()
+        return deletion.id
+
+
+def test_the_days_count_for_what_is_deleted_already(media: MediaService, user: UserInfo, database: Database) -> None:
+    deleted = add(media, 1, [])
+    deletion_id = delete_days_ago(media, database, user, [deleted], days=10)
+    assert media.deletions_kept_days() == 7
+    assert media.expired_deletion_ids() == [deletion_id]
+
+    media.set_deletions_kept_days(30)
+
+    assert media.deletions_kept_days() == 30
+    assert media.expired_deletion_ids() == []
+    (deletion,) = media.list_deletions()
+    assert deletion.expires_at == deletion.created_at + timedelta(days=30)
+    assert media.deletion_expiry(deleted) == deletion.expires_at
+    assert media.undo_deletion(deletion_id) == 1
+
+
+def test_fewer_days_end_what_is_older(media: MediaService, user: UserInfo, database: Database) -> None:
+    first, second = add(media, 1, []), add(media, 2, [])
+    deletion_id = delete_days_ago(media, database, user, [first, second], days=3)
+
+    media.set_deletions_kept_days(2)
+
+    assert media.expired_deletion_ids() == [deletion_id]
+    assert raised_problem(lambda: media.undo_deletion(deletion_id)).status == 404
+    assert raised_problem(lambda: media.undo_media_deletion(first)).status == 404
+
+
+def test_tells_how_many_a_shorter_time_would_end(media: MediaService, user: UserInfo, database: Database) -> None:
+    delete_days_ago(media, database, user, [add(media, 1, [])], days=8)  # over already: no change ends it
+    delete_days_ago(media, database, user, [add(media, 2, []), add(media, 3, [])], days=5)
+    delete_days_ago(media, database, user, [add(media, 4, [])], days=2)
+    add(media, 5, [])
+
+    assert [media.media_ended_by(days) for days in (1, 2, 3, 5, 6, 7, 30)] == [3, 3, 2, 2, 0, 0, 0]
+
+
+@pytest.mark.parametrize("days", [-1, 0, 366, 10**12])
+def test_refuses_days_out_of_range(media: MediaService, days: int) -> None:
+    assert raised_problem(lambda: media.set_deletions_kept_days(days)).status == 422
+    assert raised_problem(lambda: media.media_ended_by(days)).status == 422
+    assert media.deletions_kept_days() == 7
+
+
+@pytest.mark.parametrize("days", [1, 365])
+def test_takes_the_fewest_and_the_most_days(media: MediaService, days: int) -> None:
+    media.set_deletions_kept_days(days)
+
+    assert media.deletions_kept_days() == days
 
 
 def test_the_history_keeps_a_removed_users_deletions(media: MediaService, user: UserInfo, database: Database) -> None:

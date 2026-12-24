@@ -209,7 +209,7 @@ class ImporterService:
             if expiry <= utc_now():  # the cleanup takes it any moment: not brought back halfway through
                 raise Problem(
                     409, "media_being_deleted", "Being deleted for good",
-                    "This file was deleted a week ago and is being removed now; upload it again in a few minutes.",
+                    "This file was deleted earlier and is being removed now; upload it again in a few minutes.",
                 )
 
             existing = self._media.get_media(existing_media_id)

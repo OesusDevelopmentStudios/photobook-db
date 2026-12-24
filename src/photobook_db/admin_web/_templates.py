@@ -10,7 +10,6 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from photobook_db.admin_web._theme import readable_text_on
-from photobook_db.services.media import DELETIONS_KEPT_FOR
 
 
 def _every_page(request: Request) -> dict[str, Any]:
@@ -48,6 +47,5 @@ _environment = Environment(
     autoescape=True,  # every value inserted is escaped, so user input cannot inject markup
     undefined=StrictUndefined,  # a misspelled or renamed variable fails the page instead of showing nothing
 )
-_environment.globals["deletions_kept_days"] = DELETIONS_KEPT_FOR.days
 _environment.filters.update(utc=_utc, albums=_albums, photos_and_videos=_photos_and_videos, number=_number)
 templates = Jinja2Templates(env=_environment, context_processors=[_every_page])

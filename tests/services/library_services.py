@@ -31,7 +31,7 @@ class LibraryServices:
         self.storage = StorageService(database, self.settings, self.library_dir, self.tags.folder_namespace_names)
         self.video_probe = VideoProbe()
         self.previews = PreviewsService(self.previews_dir, self.video_probe)
-        self.media = MediaService(database, self.tags, self.storage)
+        self.media = MediaService(database, self.tags, self.storage, self.settings)
         clock = {} if now is None else {"now": now}
         self.importer = ImporterService(
             self.media, self.tags, self.storage, self.previews, self.settings, self.video_probe, **clock

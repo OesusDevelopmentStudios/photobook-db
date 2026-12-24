@@ -34,7 +34,7 @@ def server_settings(database: Database, tmp_path: Path) -> ServerSettings:
     settings = SettingsStore(database)
     tags = TagsService(database, lambda: storage.path_template_namespaces())
     storage = StorageService(database, settings, Path("/srv/library"), tags.folder_namespace_names)
-    media = MediaService(database, tags, storage)
+    media = MediaService(database, tags, storage, settings)
     importer = ImporterService(
         media, tags, storage, PreviewsService(tmp_path / "thumbnails", VideoProbe()), settings, VideoProbe()
     )

@@ -46,8 +46,9 @@ def tags(database: Database) -> TagsService:
 
 @pytest.fixture
 def media(database: Database, tags: TagsService, tmp_path: Path) -> MediaService:
-    storage = StorageService(database, SettingsStore(database), tmp_path / "library", tags.folder_namespace_names)
-    return MediaService(database, tags, storage)
+    settings = SettingsStore(database)
+    storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
+    return MediaService(database, tags, storage, settings)
 
 
 @pytest.fixture

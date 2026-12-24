@@ -27,7 +27,7 @@ from photobook_db.api.v1.dependencies import (
 )
 from photobook_db.api.v1.tags import TagWithCount
 from photobook_db.services.access import Restrictions
-from photobook_db.services.media import DELETIONS_KEPT_FOR, MediaRecord, MediaService
+from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
 from photobook_db.services.search import DEFAULT_LIMIT, MAX_LIMIT, MediaKind, Order, SearchRequest, Sort
@@ -279,7 +279,7 @@ def change_tags_of_many(
 @router.post(
     "/bulk-delete",
     summary="Delete photos and videos, one or many, all or nothing: hidden at once; an admin can undo it for "
-    f"{DELETIONS_KEPT_FOR.days} days, then it is deleted for good",
+    "some days (7, unless the admin changes it), then it is deleted for good",
     responses=problem_responses(401, 403, 404, 422),
 )
 def delete_many(

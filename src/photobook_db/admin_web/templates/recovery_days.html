@@ -1,0 +1,21 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# Before fewer days in Recovery delete something for good that could still be brought back. #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% set back_path = "/admin/settings?section=library" %}
+{% block title %}Days in Recovery{% endblock %}
+{% block heading %}Delete {{ count | photos_and_videos }} for good?{% endblock %}
+{% block back %}{{ back_button(back_path, "Back to the settings") }}{% endblock %}
+{% block content %}
+<p>{{ "It was" if count == 1 else "They were" }} deleted more than {{ "1 day" if days == 1 else days ~ " days" }} ago.
+    With {{ "1 day" if days == 1 else days ~ " days" }} in Recovery, {{ "it" if count == 1 else "they" }} can no longer
+    be brought back.</p>
+
+<form method="post" action="/admin/settings/recovery">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="days_in_recovery" value="{{ days }}">
+    <button type="submit" class="danger" name="confirmed" value="true">Save and Delete</button>
+    <a class="button secondary" href="{{ back_path }}">Cancel</a>
+</form>
+{% endblock %}

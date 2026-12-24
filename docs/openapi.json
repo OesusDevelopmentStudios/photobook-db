@@ -642,7 +642,7 @@
         "tags": [
           "media"
         ],
-        "summary": "Delete photos and videos, one or many, all or nothing: hidden at once; an admin can undo it for 7 days, then it is deleted for good",
+        "summary": "Delete photos and videos, one or many, all or nothing: hidden at once; an admin can undo it for some days (7, unless the admin changes it), then it is deleted for good",
         "description": "403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user.",
         "operationId": "delete_many_api_v1_media_bulk_delete_post",
         "requestBody": {
