@@ -32,26 +32,27 @@ class Purge:
 
     def run(self, context: JobContext) -> dict[str, Any]:
         """Safe to run again after a stop: what is gone is not looked for again. Looks at each file again just before
-        it goes: the admin may have set more days meanwhile, and brought some back."""
-        work = [(deletion_id, self._media.media_ids_of_deletion(deletion_id))
-                for deletion_id in self._media.expired_deletion_ids()]
-        total = sum(len(media_ids) for _deletion_id, media_ids in work)
-        done = removed = 0
+        it goes: the admin may have set more days meanwhile, and brought some back. Also takes what is over only
+        since the job started, as no second job is queued beside it."""
+        total = done = removed = 0
         failed: list[dict[str, Any]] = []
-        context.report_progress(0, total)
-        for deletion_id, media_ids in work:
-            for media_id in media_ids:
-                if self._media.is_deletion_over(media_id):
-                    if not self._remove(media_id):
-                        failed.append({"media_id": media_id, "code": "file_not_removed"})
+        context.report_progress(done, total)
+        while work := [(deletion_id, self._media.media_ids_of_deletion(deletion_id))
+                       for deletion_id in self._media.expired_deletion_ids()]:
+            total += sum(len(media_ids) for _deletion_id, media_ids in work)
+            for deletion_id, media_ids in work:
+                for media_id in media_ids:
+                    if self._media.is_deletion_over(media_id):
+                        if not self._remove(media_id):
+                            failed.append({"media_id": media_id, "code": "file_not_removed"})
 
-                    removed += 1
+                        removed += 1
 
-                done += 1
-                context.report_progress(done, total)
+                    done += 1
+                    context.report_progress(done, total)
 
-            if not self._media.media_ids_of_deletion(deletion_id):
-                self._media.remove_deletion(deletion_id)
+                if not self._media.media_ids_of_deletion(deletion_id):
+                    self._media.remove_deletion(deletion_id)
 
         return {"removed": removed, "failed": failed}
 

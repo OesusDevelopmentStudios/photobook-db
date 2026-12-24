@@ -274,6 +274,7 @@ class Deletion(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"))  # None: user removed
     created_at: Mapped[datetime]
+    delete_now: Mapped[bool] = mapped_column(default=False, server_default=false())  # the admin did not want to wait
 
 
 class ImportFailure(Base):

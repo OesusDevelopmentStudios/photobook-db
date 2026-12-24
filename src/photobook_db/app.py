@@ -101,7 +101,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.jobs.register(JobKind.META_TAGS, meta_tagging.run)
         camera_info = CameraInfoReading(app.state.media, app.state.storage, app.state.importer)
         app.state.jobs.register(JobKind.CAMERA_INFO, camera_info.run)
-        purge = Purge(app.state.jobs, app.state.media, app.state.storage, app.state.previews)
+        purge = app.state.purge = Purge(app.state.jobs, app.state.media, app.state.storage, app.state.previews)
         app.state.jobs.register(JobKind.PURGE_DELETIONS, purge.run)
         app.state.jobs.add_housekeeping(purge.start_if_needed)  # also right after the start
         app.state.jobs.add_housekeeping(app.state.import_failures.remove_expired)

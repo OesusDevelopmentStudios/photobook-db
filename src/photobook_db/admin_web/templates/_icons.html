@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 
-{# Line icons in the text's colour, as Breeze draws its own. What they stand for is said beside them. #}
+{# Line icons in the text's colour, as Breeze draws its own. What they stand for is said beside them, or in the title and
+   aria-label of a button that shows nothing else. #}
 {% set _paths = {
     "overview": "M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z",
     "users": "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"
@@ -20,6 +21,9 @@
     "down": "M6 9.5l6 6 6-6",
     "menu": "M4 7h16M4 12h16M4 17h16",
     "collapse": "M12 6l-6 6 6 6M19 6l-6 6 6 6",
+    "undo": "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
+    "delete": "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
+    "open": "M13 4h7v7M20 4l-9 9M18 14v6H4V6h6",
     "update": "M12 4v11M7 10.5l5 5 5-5M5 20h14",
 } %}
 {% macro icon(name) -%}

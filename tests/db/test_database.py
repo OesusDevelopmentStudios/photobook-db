@@ -1037,6 +1037,22 @@ def test_the_update_reads_the_cameras_of_older_images_once(database_path: Path, 
     assert schema(database_path) == before
 
 
+def test_the_update_lets_older_deletions_wait(database_path: Path) -> None:
+    add_ratings(database_path)
+    migrate(database_path, "0013_camera_info")
+    execute(database_path, "INSERT INTO deletion (id, created_at) VALUES (99, '2026-12-20 10:00:00')")
+    before = schema(database_path)
+
+    migrate(database_path, "0014_delete_now")
+
+    assert rows(database_path, "SELECT delete_now FROM deletion WHERE id = 99") == [(0,)]
+
+    migrate(database_path, "0013_camera_info", downgrade=True)
+
+    assert schema(database_path) == before
+    assert rows(database_path, "SELECT created_at FROM deletion WHERE id = 99") == [("2026-12-20 10:00:00",)]
+
+
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:
     assert rows(database_path, "SELECT kind FROM job") == []
 

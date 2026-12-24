@@ -5,7 +5,9 @@
 
 import io
 import re
+import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -145,6 +147,10 @@ def media_page(client: TestClient, media_id: int) -> str:
     return response.text
 
 
+def stored_file(client: TestClient, media_id: int) -> Path:
+    return client.app.state.storage.absolute_path(client.app.state.media.get_media(media_id).storage_path)
+
+
 def neighbours(page: str) -> list[tuple[str, str]]:
     return re.findall(r'href="/admin/recovery/media/(\d+)" rel="(\w+)"', page)
 
@@ -259,6 +265,107 @@ def test_undo_asks_first_then_brings_them_back(admin_browser: TestClient, app_us
     assert [(album["tag"], album["media_count"]) for album in albums] == [("trip", 3)]
 
 
+def buttons(page: str) -> list[tuple[str, str]]:
+    """What the buttons that show only an icon say when the mouse is over them, and to a screen reader"""
+    return re.findall(r'class="icon-button[^"]*"[^>]*title="([^"]+)"\s+aria-label="([^"]+)"><svg', page)
+
+
+def test_the_buttons_are_icons_that_say_what_they_do(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    first, second = upload_to_trip(admin_browser, app_user, "red"), upload_to_trip(admin_browser, app_user, "green")
+    delete(admin_browser, app_user, [first, second])
+
+    whole = [("Bring Back…", "Bring Back…"), ("Delete Permanently…", "Delete Permanently…")]
+    each = [
+        button
+        for name in ("red.jpg", "green.jpg")
+        for button in (("Bring Back", f"Bring Back {name}"), ("Delete Permanently…", f"Delete {name} Permanently…"))
+    ]
+    assert buttons(admin_browser.get("/admin/recovery").text) == whole + each
+    assert [title for title, _label in buttons(media_page(admin_browser, first))] == [
+        "Bring Back", "Open File", "Delete Permanently…"
+    ]
+
+
+def wait_until_gone(client: TestClient, media_id: int) -> None:
+    deadline = time.monotonic() + 10
+    while client.get(f"/admin/recovery/media/{media_id}").status_code != 404:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+def question(client: TestClient, address: str) -> tuple[str, dict[str, str]]:
+    """The page that asks, and what its form sends"""
+    page = client.get(address).text
+    return page, {"created_at": re.findall(r'name="created_at" value="([^"]+)"', page)[0]}
+
+
+def test_deletes_a_whole_deletion_for_good_after_asking(
+    admin_browser: TestClient, app_user: dict[str, str]
+) -> None:
+    media_ids = [upload_to_trip(admin_browser, app_user, colour) for colour in COLOURS]
+    kept = upload_jpeg(admin_browser, app_user, "white")
+    delete(admin_browser, app_user, media_ids)
+    delete(admin_browser, app_user, [kept])
+    files = [stored_file(admin_browser, media_id) for media_id in (*media_ids, kept)]
+    deletion_id = deletion_ids(admin_browser.get("/admin/recovery").text)[0]
+    address = f"/admin/recovery/{deletion_id}/delete"
+    assert f'href="{address}"' in admin_browser.get("/admin/recovery").text
+
+    page, form = question(admin_browser, address)
+    assert "Delete 8 photos and videos permanently?" in page
+    assert len(thumbnails(page)) == 6 and "+2 more" in page
+    assert all(file.exists() for file in files)  # asking deletes nothing
+    response = post(admin_browser, address, **form)
+
+    assert (response.status_code, response.headers["location"]) == (303, "/admin/recovery?deleted=8")
+    assert "8 photos and videos are being deleted" in admin_browser.get(response.headers["location"]).text
+    for media_id in media_ids:
+        wait_until_gone(admin_browser, media_id)
+    assert [file.exists() for file in files] == [False] * 8 + [True]
+    assert post(admin_browser, address, **form).status_code == 404
+    assert admin_browser.get(address).status_code == 404
+
+
+def test_deletes_one_file_for_good_after_asking(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+    first, second = upload_to_trip(admin_browser, app_user, "red"), upload_to_trip(admin_browser, app_user, "green")
+    delete(admin_browser, app_user, [first, second])
+    files = [stored_file(admin_browser, media_id) for media_id in (first, second)]
+    address = f"/admin/recovery/media/{first}/delete"
+    assert f'href="{address}"' in admin_browser.get("/admin/recovery").text
+    assert f'href="{address}"' in media_page(admin_browser, first)
+
+    page, form = question(admin_browser, address)
+    assert "Delete red.jpg permanently?" in page
+    assert thumbnails(page) == [first]
+    response = post(admin_browser, address, **form)
+
+    assert (response.status_code, response.headers["location"]) == (303, "/admin/recovery?deleted=1")
+    wait_until_gone(admin_browser, first)
+    assert [file.exists() for file in files] == [False, True]
+    assert post(admin_browser, address, **form).status_code == 404
+    assert "6 days left" in media_page(admin_browser, second)
+
+
+def test_deleting_for_good_needs_the_form_of_a_logged_in_admin(
+    admin_browser: TestClient, app_user: dict[str, str]
+) -> None:
+    deleted = upload_to_trip(admin_browser, app_user, "red")
+    delete(admin_browser, app_user, [deleted])
+    (deletion_id,) = deletion_ids(admin_browser.get("/admin/recovery").text)
+    addresses = [f"/admin/recovery/{deletion_id}/delete", f"/admin/recovery/media/{deleted}/delete"]
+    _page, form = question(admin_browser, addresses[0])
+
+    for address in addresses:
+        assert admin_browser.post(address, data=form).status_code == 403  # no token of the form's
+
+    admin_browser.cookies.clear()
+    for address in addresses:
+        assert admin_browser.post(address, data=form, headers=app_user, follow_redirects=False).status_code == 303
+        assert admin_browser.get(address, headers=app_user, follow_redirects=False).status_code == 303
+
+    assert admin_browser.app.state.media.expired_deletion_ids() == []
+
+
 def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict[str, str]) -> None:
     delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
     (deletion_id,) = deletion_ids(admin_browser.get("/admin/recovery").text)
@@ -304,6 +411,10 @@ def test_an_expired_deletion_waits_for_the_cleanup(admin_browser: TestClient, ap
     assert "being deleted for good" in page
     assert deletion_ids(page) == [] and "Bring Back" not in page
     page = media_page(admin_browser, first)
-    assert "being deleted for good" in page and "Bring Back" not in page
+    assert "being deleted for good" in page and "Bring Back" not in page and "Delete Permanently" not in page
+    for address in (f"/admin/recovery/{deletion.id}/delete", f"/admin/recovery/media/{first}/delete"):
+        assert admin_browser.get(address).status_code == 404
+        assert post(admin_browser, address, created_at=week_earlier.isoformat()).status_code == 404
+
     assert post(admin_browser, f"/admin/recovery/{deletion.id}/undo").status_code == 404
     assert post(admin_browser, f"/admin/recovery/media/{first}/undo").status_code == 404
