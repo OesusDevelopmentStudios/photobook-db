@@ -190,7 +190,7 @@ def test_asks_before_fewer_days_delete_something_for_good(admin_browser: TestCli
 
     assert response.headers["location"] == f"{LIBRARY}&saved=true"
     assert kept_days(admin_browser) == 2
-    assert "being deleted for good" in admin_browser.get("/admin/recovery").text
+    assert "Nothing is deleted." in admin_browser.get("/admin/recovery").text
 
 
 @pytest.mark.parametrize("confirmed", [{}, {"confirmed": "true"}])

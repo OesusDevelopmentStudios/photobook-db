@@ -20,21 +20,17 @@ from photobook_db.utils.time import utc_now
 
 router = APIRouter(prefix="/recovery")
 
-NOT_DELETED = "This photo or video is not deleted."
+NOT_IN_RECOVERY = "This photo or video is not in Recovery."
 MEDIA_GONE = "This photo or video is back already, or is deleted for good."
 DELETION_GONE = "This deletion was undone already, or is deleted for good."
 NOT_SHOWN_BY_BROWSERS = {"image/tiff", "image/jp2"}  # Safari aside: a large thumbnail stands in
 
 
 @router.get("", response_class=HTMLResponse)
-def recovery_page(
-    request: Request, session: AdminPage, undone: int | None = None, deleted: int | None = None
-) -> HTMLResponse:
+def recovery_page(request: Request, session: AdminPage, undone: int | None = None) -> HTMLResponse:
     now = utc_now()
-    rows = [
-        (deletion, time_left(deletion, now), deletion.is_expired(now)) for deletion in _media(request).list_deletions()
-    ]
-    context = {"session": session, "rows": rows, "undone": undone, "deleted": deleted}
+    rows = [(deletion, time_left(deletion, now)) for deletion in _media(request).list_deletions()]
+    context = {"session": session, "rows": rows, "undone": undone}
     return templates.TemplateResponse(request, "recovery.html", context)
 
 
@@ -57,9 +53,6 @@ def undo(request: Request, _session: AdminForm, deletion_id: Int64) -> RedirectR
 @router.get("/{deletion_id}/delete", response_class=HTMLResponse)
 def confirm_delete(request: Request, session: AdminPage, deletion_id: Int64) -> HTMLResponse:
     deletion = _existing_deletion(request, deletion_id)
-    if deletion.is_expired(utc_now()):
-        raise PageError(404, DELETION_GONE)
-
     return _delete_question(request, session, deletion, deletion.items, "/admin/recovery")
 
 
@@ -69,20 +62,17 @@ def delete_permanently(
     request: Request, _session: AdminForm, deletion_id: Int64, created_at: Annotated[datetime, Form()]
 ) -> RedirectResponse:
     try:
-        count = _media(request).end_deletion(deletion_id, created_at)
+        _media(request).end_deletion(deletion_id, created_at)
     except Problem as problem:
         raise PageError(problem.status, DELETION_GONE) from None
 
     request.app.state.purge.start_if_needed()
-    return RedirectResponse(f"/admin/recovery?deleted={count}", status_code=303)
+    return RedirectResponse("/admin/recovery", status_code=303)
 
 
 @router.get("/media/{media_id}/delete", response_class=HTMLResponse)
 def confirm_delete_one(request: Request, session: AdminPage, media_id: Int64) -> HTMLResponse:
     deletion = _deletion_of(request, media_id)
-    if deletion.is_expired(utc_now()):
-        raise PageError(404, MEDIA_GONE)
-
     items = [item for item in deletion.items if item.id == media_id]
     return _delete_question(request, session, deletion, items, f"/admin/recovery/media/{media_id}")
 
@@ -97,7 +87,7 @@ def delete_one_permanently(
         raise PageError(problem.status, MEDIA_GONE) from None
 
     request.app.state.purge.start_if_needed()
-    return RedirectResponse("/admin/recovery?deleted=1", status_code=303)
+    return RedirectResponse("/admin/recovery", status_code=303)
 
 
 @router.post("/media/{media_id}/undo")
@@ -116,7 +106,6 @@ def deleted_media_page(request: Request, session: AdminPage, media_id: Int64) ->
     record = _deleted_media(request, media_id)
     deletion = _deletion_of(request, media_id)
     index = [item.id for item in deletion.items].index(media_id)
-    now = utc_now()
     context = {
         "session": session,
         "media": record,
@@ -125,8 +114,7 @@ def deleted_media_page(request: Request, session: AdminPage, media_id: Int64) ->
         "position": index + 1,
         "previous": deletion.items[index - 1] if index > 0 else None,
         "next": deletion.items[index + 1] if index + 1 < deletion.media_count else None,
-        "left": time_left(deletion, now),
-        "expired": deletion.is_expired(now),
+        "left": time_left(deletion, utc_now()),
     }
     return templates.TemplateResponse(request, "recovery_media.html", context)
 
@@ -162,15 +150,12 @@ def deleted_media_thumbnail(
 def time_left(deletion: DeletionInfo, now: datetime) -> str:
     """Whole days, on the last day whole hours (rounded down, so it never promises more than there is)."""
     left = deletion.expires_at - now
-    if left <= timedelta(0):
-        return "being deleted for good"
-
     if left >= timedelta(days=1):
         days = left // timedelta(days=1)
         return "1 day left" if days == 1 else f"{days} days left"
 
     hours = left // timedelta(hours=1)
-    if hours == 0:
+    if hours < 1:  # below 0 if it ended a moment ago
         return "less than an hour left"
 
     return "1 hour left" if hours == 1 else f"{hours} hours left"
@@ -180,7 +165,7 @@ def _deleted_media(request: Request, media_id: int) -> MediaRecord:
     try:
         return _media(request).get_deleted_media(media_id)
     except Problem as problem:
-        raise PageError(problem.status, NOT_DELETED) from None
+        raise PageError(problem.status, NOT_IN_RECOVERY) from None
 
 
 def _deletion_of(request: Request, media_id: int) -> DeletionInfo:
@@ -188,7 +173,7 @@ def _deletion_of(request: Request, media_id: int) -> DeletionInfo:
         (found for found in _media(request).list_deletions() if any(item.id == media_id for item in found.items)), None
     )
     if deletion is None:
-        raise PageError(404, NOT_DELETED)
+        raise PageError(404, NOT_IN_RECOVERY)
 
     return deletion
 

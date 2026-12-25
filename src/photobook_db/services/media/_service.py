@@ -155,10 +155,6 @@ class DeletionInfo:
         """A few of its media, for thumbnails"""
         return self.items[:DELETION_PREVIEWS]
 
-    def is_expired(self, now: datetime) -> bool:
-        """Then it can no longer be undone: it waits for the cleanup to delete it for good."""
-        return self.expires_at <= now
-
 
 # Given the tags an item would have after a change; raises a Problem to cancel the whole change.
 TagChangeCheck = Callable[[list[TagName]], None]
@@ -448,12 +444,13 @@ class MediaService:
         return timedelta(days=self.deletions_kept_days())
 
     def list_deletions(self) -> list[DeletionInfo]:
-        """The first to be deleted for good first, i.e. the oldest"""
+        """Those that can still be undone; the first to be deleted for good first, i.e. the oldest"""
         kept_for = self._kept_for()
         with self._database.session() as session:
             rows = session.execute(
                 select(Deletion, User.username)
                 .outerjoin(User, User.id == Deletion.user_id)
+                .where(~_is_over(kept_for, utc_now()))
                 .order_by(Deletion.created_at, Deletion.id)
             ).all()
             items: dict[int, list[DeletedItem]] = {}
@@ -518,10 +515,10 @@ class MediaService:
         self._tell("new", [media_id])
         self._move_files_to_layout(changed_ids)
 
-    def end_deletion(self, deletion_id: int, created_at: datetime) -> int:
+    def end_deletion(self, deletion_id: int, created_at: datetime) -> None:
         """Its media can no longer be brought back and wait for the cleanup, without the days they had left.
         created_at: of the deletion the admin saw, as a later one may get the id of one that is gone. Raises
-        404 not_found, also once it has expired. Gives how many media it has."""
+        404 not_found, also once it has expired."""
         kept_for = self._kept_for()
         with self._database.session() as session:
             deletion = session.get(Deletion, deletion_id)
@@ -533,10 +530,7 @@ class MediaService:
                 raise Problem(404, "not_found", "Not found", "This deletion was undone or is deleted for good.")
 
             deletion.delete_now = True
-            session.flush()  # holds the write lock, so none comes back before the count
-            count = session.scalar(select(func.count()).where(Media.deletion_id == deletion_id)) or 0
             session.commit()
-            return count
 
     def end_media_deletion(self, media_id: int, created_at: datetime) -> None:
         """end_deletion() for one media item; the rest of its deletion can still be brought back. Raises 404 not_found
@@ -649,10 +643,14 @@ class MediaService:
             session.commit()
 
     def get_deleted_media(self, media_id: int) -> MediaRecord:
-        """Only the admin's history shows deleted media. Raises 404 not_found for one that is not deleted."""
+        """Only the admin's history shows deleted media. Raises 404 not_found for one that is not deleted, or whose
+        deletion has expired."""
+        is_listed = ~_is_over(self._kept_for(), utc_now())
         with self._database.session() as session:
-            media = session.get(Media, media_id)
-            if media is None or media.deletion_id is None:
+            media = session.scalar(
+                select(Media).join(Deletion, Media.deletion_id == Deletion.id).where(Media.id == media_id, is_listed)
+            )
+            if media is None:
                 raise Problem(404, "not_found", "Not found")
 
             return _record(session, media)

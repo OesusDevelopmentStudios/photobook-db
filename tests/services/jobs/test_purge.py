@@ -156,7 +156,7 @@ def test_takes_what_the_admin_ends_while_it_runs(
     expired, ended = library.add("red"), library.add("green")
     library.delete(expired, days_ago=8)
     deletion_id = library.delete(ended)
-    created_at = library.media.list_deletions()[1].created_at
+    created_at = library.media.list_deletions()[0].created_at  # the expired one is not listed
     remove = library.media.remove_media_record
 
     def remove_and_end_the_other(media_id: int) -> None:

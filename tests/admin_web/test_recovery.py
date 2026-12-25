@@ -286,9 +286,9 @@ def test_the_buttons_are_icons_that_say_what_they_do(admin_browser: TestClient, 
     ]
 
 
-def wait_until_gone(client: TestClient, media_id: int) -> None:
+def wait_until_removed(file: Path) -> None:
     deadline = time.monotonic() + 10
-    while client.get(f"/admin/recovery/media/{media_id}").status_code != 404:
+    while file.exists():
         assert time.monotonic() < deadline
         time.sleep(0.05)
 
@@ -317,11 +317,11 @@ def test_deletes_a_whole_deletion_for_good_after_asking(
     assert all(file.exists() for file in files)  # asking deletes nothing
     response = post(admin_browser, address, **form)
 
-    assert (response.status_code, response.headers["location"]) == (303, "/admin/recovery?deleted=8")
-    assert "8 photos and videos are being deleted" in admin_browser.get(response.headers["location"]).text
-    for media_id in media_ids:
-        wait_until_gone(admin_browser, media_id)
-    assert [file.exists() for file in files] == [False] * 8 + [True]
+    assert (response.status_code, response.headers["location"]) == (303, "/admin/recovery")
+    assert linked_media(admin_browser.get("/admin/recovery").text) == [kept]
+    for file in files[:8]:
+        wait_until_removed(file)
+    assert files[8].exists()
     assert post(admin_browser, address, **form).status_code == 404
     assert admin_browser.get(address).status_code == 404
 
@@ -339,9 +339,10 @@ def test_deletes_one_file_for_good_after_asking(admin_browser: TestClient, app_u
     assert thumbnails(page) == [first]
     response = post(admin_browser, address, **form)
 
-    assert (response.status_code, response.headers["location"]) == (303, "/admin/recovery?deleted=1")
-    wait_until_gone(admin_browser, first)
-    assert [file.exists() for file in files] == [False, True]
+    assert (response.status_code, response.headers["location"]) == (303, "/admin/recovery")
+    assert linked_media(admin_browser.get("/admin/recovery").text) == [second]
+    wait_until_removed(files[0])
+    assert files[1].exists()
     assert post(admin_browser, address, **form).status_code == 404
     assert "6 days left" in media_page(admin_browser, second)
 
@@ -386,8 +387,7 @@ def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict
         (timedelta(days=6, hours=4, minutes=30), "19 hours left"),
         (timedelta(days=6, hours=23), "1 hour left"),
         (timedelta(days=6, hours=23, minutes=30), "less than an hour left"),
-        (timedelta(days=7), "being deleted for good"),  # the cleanup has not come yet
-        (timedelta(days=8), "being deleted for good"),
+        (timedelta(days=7, seconds=1), "less than an hour left"),  # it ended while the page was made
     ],
 )
 def test_says_how_much_time_is_left(after: timedelta, text: str) -> None:
@@ -397,24 +397,33 @@ def test_says_how_much_time_is_left(after: timedelta, text: str) -> None:
     assert time_left(deletion, deletion.created_at + after) == text
 
 
-def test_an_expired_deletion_waits_for_the_cleanup(admin_browser: TestClient, app_user: dict[str, str]) -> None:
+@pytest.mark.parametrize("ended_by_admin", [True, False])
+def test_what_is_over_is_gone_before_the_cleanup(
+    admin_browser: TestClient, app_user: dict[str, str], ended_by_admin: bool
+) -> None:
     first, second = upload_to_trip(admin_browser, app_user, "red"), upload_to_trip(admin_browser, app_user, "green")
+    file = stored_file(admin_browser, first)
     delete(admin_browser, app_user, [first, second])
-    (deletion,) = admin_browser.app.state.media.list_deletions()
-    with admin_browser.app.state.database.session() as session:
-        week_earlier = deletion.created_at - timedelta(days=7)
-        session.execute(update(Deletion).where(Deletion.id == deletion.id).values(created_at=week_earlier))
-        session.commit()
+    media = admin_browser.app.state.media
+    (deletion,) = media.list_deletions()
+    created_at = deletion.created_at
+    if ended_by_admin:
+        media.end_deletion(deletion.id, created_at)  # without the page, which starts the cleanup
+    else:
+        created_at -= timedelta(days=7)
+        with admin_browser.app.state.database.session() as session:
+            session.execute(update(Deletion).where(Deletion.id == deletion.id).values(created_at=created_at))
+            session.commit()
 
-    page = admin_browser.get("/admin/recovery").text
+    assert "Nothing is deleted." in admin_browser.get("/admin/recovery").text
+    assert file.exists()
+    for path in ("", "/file", "/thumbnail"):
+        assert admin_browser.get(f"/admin/recovery/media/{first}{path}").status_code == 404
 
-    assert "being deleted for good" in page
-    assert deletion_ids(page) == [] and "Bring Back" not in page
-    page = media_page(admin_browser, first)
-    assert "being deleted for good" in page and "Bring Back" not in page and "Delete Permanently" not in page
+    assert admin_browser.get(f"/admin/recovery/{deletion.id}/undo").status_code == 404
     for address in (f"/admin/recovery/{deletion.id}/delete", f"/admin/recovery/media/{first}/delete"):
         assert admin_browser.get(address).status_code == 404
-        assert post(admin_browser, address, created_at=week_earlier.isoformat()).status_code == 404
+        assert post(admin_browser, address, created_at=created_at.isoformat()).status_code == 404
 
     assert post(admin_browser, f"/admin/recovery/{deletion.id}/undo").status_code == 404
     assert post(admin_browser, f"/admin/recovery/media/{first}/undo").status_code == 404

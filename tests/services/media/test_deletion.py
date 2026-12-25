@@ -229,6 +229,8 @@ def test_fewer_days_end_what_is_older(media: MediaService, user: UserInfo, datab
     media.set_deletions_kept_days(2)
 
     assert media.expired_deletion_ids() == [deletion_id]
+    assert media.list_deletions() == []
+    assert raised_problem(lambda: media.get_deleted_media(first)).status == 404
     assert raised_problem(lambda: media.undo_deletion(deletion_id)).status == 404
     assert raised_problem(lambda: media.undo_media_deletion(first)).status == 404
 
@@ -248,11 +250,12 @@ def test_ends_a_deletion_without_the_wait(media: MediaService, user: UserInfo, d
     delete_days_ago(media, database, user, [other], days=0)
     created_at = media.list_deletions()[0].created_at
 
-    assert media.end_deletion(deletion_id, created_at) == 2
+    media.end_deletion(deletion_id, created_at)
 
     assert media.expired_deletion_ids() == [deletion_id]
-    ended, waiting = media.list_deletions()
-    assert ended.is_expired(utc_now()) and not waiting.is_expired(utc_now())
+    assert [[item.id for item in deletion.items] for deletion in media.list_deletions()] == [[other]]
+    assert raised_problem(lambda: media.get_deleted_media(first)).status == 404
+    assert media.get_deleted_media(other).id == other
     assert media.is_deletion_over(first) and not media.is_deletion_over(other)
     assert raised_problem(lambda: media.undo_deletion(deletion_id)).status == 404
     assert raised_problem(lambda: media.undo_media_deletion(first)).status == 404
@@ -271,14 +274,13 @@ def test_ends_one_of_a_deletion_and_leaves_the_rest(media: MediaService, user: U
     media.end_media_deletion(first, created_at)
 
     assert media.is_deletion_over(first) and not media.is_deletion_over(second)
-    rest, ended = media.list_deletions()
+    (rest,) = media.list_deletions()
     assert (rest.id, [item.id for item in rest.items]) == (deletion_id, [second])
-    assert (ended.username, ended.created_at, [item.id for item in ended.items]) == (
-        "restricted_user", created_at, [first]
-    )
     media.end_media_deletion(second, created_at)
-    assert len(media.list_deletions()) == 2  # the one it was in is empty and gone
-    assert media.expired_deletion_ids() == [deletion.id for deletion in media.list_deletions()]
+    assert media.list_deletions() == []
+    assert deletions(database) == [(user.id, 1), (user.id, 1)]  # the one they were in is empty and gone
+    ended = media.expired_deletion_ids()
+    assert [media.media_ids_of_deletion(ended_id) for ended_id in ended] == [[first], [second]]
 
 
 def test_ends_only_the_deletion_the_admin_saw(media: MediaService, user: UserInfo, database: Database) -> None:

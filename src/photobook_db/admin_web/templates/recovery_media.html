@@ -38,13 +38,9 @@
 
 <form method="post" action="{{ path }}/undo" class="icon-buttons">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-    {% if not expired %}
     <button type="submit" class="icon-button" title="Bring Back" aria-label="Bring Back">{{ icon("undo") }}</button>
-    {% endif %}
     <a class="icon-button" href="{{ path }}/file" title="Open File" aria-label="Open File">{{ icon("open") }}</a>
-    {% if not expired %}
     <a class="icon-button danger" href="{{ path }}/delete" title="Delete Permanently…"
        aria-label="Delete Permanently…">{{ icon("delete") }}</a>
-    {% endif %}
 </form>
 {% endblock %}

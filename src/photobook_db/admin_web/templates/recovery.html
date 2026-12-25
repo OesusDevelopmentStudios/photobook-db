@@ -8,16 +8,12 @@
 {% if undone is not none %}
 <p class="success" role="status">{{ undone | photos_and_videos }} {{ "is" if undone == 1 else "are" }} back.</p>
 {% endif %}
-{% if deleted is not none %}
-<p class="success" role="status">{{ deleted | photos_and_videos }} {{ "is" if deleted == 1 else "are" }} being deleted
-    for good.</p>
-{% endif %}
 
 {% if rows %}
 <table>
     <tr><th>Photos and videos</th><th>Deleted by</th><th>When</th><th>Time left</th><th></th></tr>
-    {% for deletion, left, expired in rows %}
-    {% set many = deletion.media_count > 1 and not expired %}
+    {% for deletion, left in rows %}
+    {% set many = deletion.media_count > 1 %}
     <tr{% if many %} class="has-files"{% endif %}>
         <td class="thumbnails">
             {% for item in deletion.previews %}
@@ -33,12 +29,10 @@
         <td>{{ deletion.created_at | utc }}</td>
         <td>{{ left }}</td>
         <td class="row-actions">
-            {% if not expired %}
             <a class="icon-button" href="/admin/recovery/{{ deletion.id }}/undo" title="Bring Back…"
                aria-label="Bring Back…">{{ icon("undo") }}</a>
             <a class="icon-button danger" href="/admin/recovery/{{ deletion.id }}/delete" title="Delete Permanently…"
                aria-label="Delete Permanently…">{{ icon("delete") }}</a>
-            {% endif %}
         </td>
     </tr>
     {% if many %}
