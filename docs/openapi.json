@@ -296,6 +296,7 @@
           "media"
         ],
         "summary": "Search and list photos and videos",
+        "description": "Variants show as one: of those that you can see and the search finds, only the first is listed.",
         "operationId": "search_media_api_v1_media_get",
         "security": [
           {
@@ -2511,7 +2512,7 @@
           "media_count": {
             "type": "integer",
             "title": "Media Count",
-            "description": "The photos and videos you may see, as in all below"
+            "description": "The photos and videos you may see, as in all below; variants count as one"
           },
           "cover": {
             "anyOf": [
@@ -3238,7 +3239,7 @@
               }
             ],
             "title": "Total",
-            "description": "All media the search finds, over all its pages; on the first page only"
+            "description": "All the search finds, over all its pages, variants as one; on the first page only"
           }
         },
         "type": "object",

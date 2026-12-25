@@ -56,7 +56,8 @@ class SearchPage:
 
 
 class SearchService:
-    """Keyset pagination: pages continue after the last sort value and id, so they stay right as media are added.
+    """Of the variants a search finds, it gives only the first: they show as one.
+    Keyset pagination: pages continue after the last sort value and id, so they stay right as media are added.
     `hidden_albums` are the tags' names of albums that do not exist for the user (Restrictions.hidden_albums)."""
 
     def __init__(self, database: Database, namespace_names: Callable[[], Collection[str]]) -> None:
@@ -73,8 +74,8 @@ class SearchService:
         sort_key = _sort_key(request.sort, request.seed, links)
         descending = request.sort not in (Sort.RANDOM, Sort.ALBUM) and request.order == Order.DESC
         statement = _in_album(select(Media.id, sort_key), links)
-        condition = matching_condition(tree, hidden_albums)
-        statement = statement.where(condition, visible_media, _of_kind(request.media_kind))
+        conditions = [matching_condition(tree, hidden_albums), visible_media, _of_kind(request.media_kind)]
+        statement = statement.where(*conditions, _is_first_variant(links, conditions))
         if request.cursor is not None:
             last_value, last_id = _page_end(request.cursor, request.sort)
             statement = statement.where(_after(sort_key, last_value, last_id, descending))
@@ -102,7 +103,8 @@ class SearchService:
         tree = parse_query(query, self._namespace_names())
         links = None if album is None else _album_links(album, hidden_albums)
         statement = _in_album(select(func.count(Media.id)), links)
-        statement = statement.where(matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind))
+        conditions = [matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind)]
+        statement = statement.where(*conditions, _is_first_variant(links, conditions))
         with self._database.session() as session:
             return session.scalar(statement) or 0
 
@@ -127,6 +129,15 @@ def _album_links(album: str, hidden_albums: Collection[str]) -> Subquery:
 
 def _in_album(statement: Select, links: Subquery | None) -> Select:
     return statement if links is None else statement.join(links, links.c.media_id == Media.id)
+
+
+def _is_first_variant(links: Subquery | None, conditions: list[ColumnElement[bool]]) -> ColumnElement[bool]:
+    """The first of its variants among those that meet the conditions, in the album if there is one; so is an item
+    without variants. A page's own condition is not one: a variant of an earlier page must not come again."""
+    place = func.row_number().over(partition_by=Media.variant_group, order_by=Media.variant_rank)
+    found = _in_album(select(Media.id, place.label("place")), links)
+    found = found.where(Media.variant_group > 0, *conditions).subquery("found_variants")  # > 0 uses the index
+    return or_(Media.variant_group.is_(None), Media.id.in_(select(found.c.id).where(found.c.place == 1)))
 
 
 def _sort_key(sort: Sort, seed: int | None, links: Subquery | None) -> ColumnElement:

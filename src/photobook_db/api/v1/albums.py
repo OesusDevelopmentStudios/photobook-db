@@ -42,7 +42,7 @@ class Album(BaseModel):
     tags: list[str] = Field(
         description="Its own, of the album namespaces; sorted by namespace, then name", examples=[["category:comic"]]
     )
-    media_count: int = Field(description="The photos and videos you may see, as in all below")
+    media_count: int = Field(description="The photos and videos you may see, as in all below; variants count as one")
     cover: AlbumCover | None = Field(description="null: an empty album")
     taken_from: datetime | None = Field(description="taken_at of the oldest one; null: an empty album")
     taken_to: datetime | None = Field(description="taken_at of the newest one; null: an empty album")

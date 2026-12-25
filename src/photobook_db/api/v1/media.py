@@ -109,7 +109,9 @@ class MediaObject(BaseModel):
 class MediaList(BaseModel):
     items: list[MediaObject]
     next_cursor: str | None = Field(description="Pass as `cursor` for the next page; null on the last page")
-    total: int | None = Field(description="All media the search finds, over all its pages; on the first page only")
+    total: int | None = Field(
+        description="All the search finds, over all its pages, variants as one; on the first page only"
+    )
 
 
 class Storyboard(BaseModel):
@@ -199,7 +201,12 @@ _UPLOAD_REQUEST_BODY = {
 }
 
 
-@router.get("", summary="Search and list photos and videos", responses=problem_responses(400, 401, 422))
+@router.get(
+    "",
+    summary="Search and list photos and videos",
+    description="Variants show as one: of those that you can see and the search finds, only the first is listed.",
+    responses=problem_responses(400, 401, 422),
+)
 def search_media(
     restrictions: CurrentRestrictions,
     search: SearchServiceDependency,

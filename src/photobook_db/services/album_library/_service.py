@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 from itertools import groupby
 
-from sqlalchemy import select
+from sqlalchemy import Row, select
 
 from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Media, Namespace, Tag, media_tag
@@ -37,14 +37,14 @@ class AlbumSort(StrEnum):
 
 @dataclass(frozen=True)
 class AlbumMedia:
-    """Those the user sees; at least one"""
+    """Those the user sees, at least one; of variants only the first, as they show as one"""
 
     count: int
     cover_id: int  # the first one in the album's order
     cover_revision: int
     taken_from: datetime  # the oldest one's
     taken_to: datetime
-    last_added_at: datetime
+    last_added_at: datetime  # of all the user sees, also the other variants
 
 
 @dataclass(frozen=True)
@@ -228,7 +228,10 @@ class AlbumLibrary:
     def _seen_media(self, restrictions: Restrictions, tag: str | None = None) -> dict[str, AlbumMedia]:
         """Of one album, or of all; by the name of the album: tag"""
         links = (
-            select(Tag.name, Media.id, Media.revision, Media.taken_at, media_tag.c.added_at)
+            select(
+                Tag.name, Media.id, Media.revision, Media.taken_at, media_tag.c.added_at, Media.variant_group,
+                Media.variant_rank,
+            )
             .join(media_tag, media_tag.c.media_id == Media.id)
             .join(Tag, Tag.id == media_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
@@ -245,8 +248,13 @@ class AlbumLibrary:
 
         albums = {}
         for name, album_rows in groupby(rows, key=lambda row: row[0]):
-            _names, ids, revisions, taken, added = zip(*album_rows)
-            albums[name] = AlbumMedia(len(ids), ids[0], revisions[0], min(taken), max(taken), max(added))
+            seen = list(album_rows)
+            shown = _first_variants(seen)
+            taken = [row.taken_at for row in shown]
+            last_added_at = max(row.added_at for row in seen)
+            albums[name] = AlbumMedia(
+                len(shown), shown[0].id, shown[0].revision, min(taken), max(taken), last_added_at
+            )
 
         return albums
 
@@ -262,6 +270,17 @@ class AlbumLibrary:
         )
         with self._database.session() as session:
             return session.scalar(media) is not None
+
+
+def _first_variants(rows: list[Row]) -> list[Row]:
+    """In the same order, with only the first of the variants among them; as the search shows an album"""
+    first_ranks: dict[int, int] = {}
+    for row in rows:
+        if row.variant_group is not None:
+            rank = first_ranks.get(row.variant_group, row.variant_rank)
+            first_ranks[row.variant_group] = min(rank, row.variant_rank)
+
+    return [row for row in rows if row.variant_group is None or first_ranks[row.variant_group] == row.variant_rank]
 
 
 def _with_year(details: AlbumDetails, media: AlbumMedia) -> UserAlbum:
