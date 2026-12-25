@@ -12,7 +12,7 @@ import pytest
 
 from photobook_db.services.auto_tagging import Fingerprints
 from photobook_db.services.auto_tagging import _fingerprints
-from photobook_db.services.auto_tagging._fingerprints import ModelChoice, Picture, StoredRule
+from photobook_db.services.auto_tagging._fingerprints import DuplicatePair, ModelChoice, Picture, StoredRule
 
 HOUSE, TREE, BARN = Picture("a1" * 32, 0), Picture("b2" * 32, 0), Picture("c3" * 32, 0)
 TURNED_HOUSE = Picture(HOUSE.sha256, 1)
@@ -171,6 +171,16 @@ def test_a_categorys_rules_replace_those_before_and_belong_to_their_model(finger
     assert fingerprints.rules("category:notes", "drawings-1") == {"general:tree": RULE}
 
 
+def test_the_duplicates_found_last_replace_those_before(fingerprints: Fingerprints) -> None:
+    alike = DuplicatePair(HOUSE.sha256, TREE.sha256, 0.98)
+    more_alike = DuplicatePair(TREE.sha256, BARN.sha256, 0.99)
+    fingerprints.save_duplicates([DuplicatePair(HOUSE.sha256, BARN.sha256, 1.0)])
+
+    fingerprints.save_duplicates([alike, more_alike])
+
+    assert fingerprints.duplicates() == [more_alike, alike]
+
+
 def test_a_file_from_before_keeps_its_fingerprints_and_learns_to_keep_rules(path: Path) -> None:
     with sqlite3.connect(path) as connection:  # as the file was made before rules were kept
         connection.execute(
@@ -187,4 +197,5 @@ def test_a_file_from_before_keeps_its_fingerprints_and_learns_to_keep_rules(path
     fingerprints.save_rules("category:scraps", "drawings-1", {"general:house": RULE})
 
     assert fingerprints.vectors("drawings-1", [HOUSE]) == {HOUSE: b"x"}
+    assert fingerprints.duplicates() == []
     assert fingerprints.rules("category:scraps", "drawings-1") == {"general:house": RULE}

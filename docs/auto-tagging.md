@@ -117,9 +117,9 @@ Turning a category off, or auto tagging as a whole, asks what to do with the aut
 
 ## The fingerprints file
 
-`autotag.sqlite3`, beside the database, holds what the tagger read of each picture and what it learned. It is in no
-backup: the tagger can make it again, if it is lost or damaged, by reading every picture again. Copy it along with
-the library to save that time.
+`autotag.sqlite3`, beside the database, holds what the tagger read of each picture, what it learned, and which pictures
+are nearly the same. It is in no backup: the tagger can make it again, if it is lost or damaged, by reading every
+picture again. Copy it along with the library to save that time.
 
 ## The picture models
 

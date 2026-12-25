@@ -56,6 +56,7 @@ class FakeTagger:
         self.applied: Callable[[ApplyRequest], ApplyResult] = lambda request: ApplyResult(
             [[] for _ in request.pictures], [[] for _ in request.pictures]
         )
+        self.duplicate_searches = 0
         self.fails = False
         self.stopped = False
         self.automatic = "drawings"  # the model it would choose under Automatic
@@ -79,6 +80,13 @@ class FakeTagger:
     def apply(self, request: ApplyRequest) -> ApplyResult:
         assert not self.store.missing(MODELS[request.model].key, request.pictures)  # the server sends what it read
         return self.applied(request)
+
+    def find_duplicates(self) -> int:
+        if self.fails:
+            raise TaggerFailed("the test broke it")
+
+        self.duplicate_searches += 1
+        return 0
 
     def end_if_idle(self) -> None:
         pass
@@ -471,8 +479,67 @@ def test_the_taggers_own_changes_do_not_make_it_learn_again(setup: Setup) -> Non
     setup.tagger.learn_requests.clear()
 
     setup.clock.now += 2 * LEARN_AT_MOST_EVERY_SECONDS
+    setup.run()
+
+    assert setup.tagger.learn_requests == []
+
+
+def test_looks_for_duplicates_once_everything_is_read_and_learned(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pictures = reading_five(setup, monkeypatch)
+    learned: list[int] = []
+    setup.tagger.learned = lambda request: learned.append(setup.tagger.duplicate_searches) or LearnResult("drawings")
+
+    setup.run()
+
+    assert read(setup.fingerprints, "drawings", pictures) == set(pictures)
+    assert learned == [0]  # not before it had learned
+    assert setup.tagger.duplicate_searches == 1
+
+
+def test_looks_for_duplicates_again_10_minutes_after_the_last_new_picture_but_once_an_hour(setup: Setup) -> None:
+    learned_once(setup)
+    setup.clock.now += LEARN_AT_MOST_EVERY_SECONDS - LEARN_AFTER_CHANGES_SECONDS - 60
+    setup.library.add_media("blue")
+    setup.run()  # reads it
+    assert setup.tagger.duplicate_searches == 1
+
+    for seconds, searches in ((LEARN_AFTER_CHANGES_SECONDS, 1), (59, 1), (1, 2)):  # an hour is over only at the end
+        setup.clock.now += seconds
+        setup.run()
+        assert setup.tagger.duplicate_searches == searches
+
+    setup.clock.now += 2 * LEARN_AT_MOST_EVERY_SECONDS
+    setup.run()
+    assert setup.tagger.duplicate_searches == 2  # nothing new to compare
+
+
+def test_looks_for_no_duplicates_while_every_category_is_off(setup: Setup) -> None:
+    setup.library.add_media("red")
+    setup.turn_on("off")
 
     assert setup.run() == 0
+    assert setup.started_with == []
+
+
+def test_a_failed_search_for_duplicates_is_tried_again_after_the_pause(setup: Setup) -> None:
+    setup.library.add_media("red", ("general:house",))
+    setup.turn_on()
+    find_duplicates = setup.tagger.find_duplicates
+
+    def failing() -> int:
+        raise TaggerFailed("the test broke it")
+
+    setup.tagger.find_duplicates = failing
+    setup.run()
+    setup.tagger.find_duplicates = find_duplicates
+    assert setup.run() == 0
+
+    setup.clock.now += RETRY_AFTER_FAILURE_SECONDS
+
+    assert setup.run() == 1
+    assert setup.tagger.duplicate_searches == 1
 
 
 def test_a_settings_change_is_learned_at_once(setup: Setup) -> None:

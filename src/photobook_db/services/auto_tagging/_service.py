@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 """The tagger in the server: a thread that keeps every category's automatic tags up to date, one small piece of work
-at a time, new items first."""
+at a time, new items first; and then looks for pictures that are nearly the same."""
 
 import logging
 import threading
@@ -71,6 +71,8 @@ class Tagger(Protocol):
 
     def apply(self, request: ApplyRequest) -> ApplyResult: ...
 
+    def find_duplicates(self) -> int: ...
+
     def end_if_idle(self) -> None: ...
 
     def stop(self) -> None: ...
@@ -138,6 +140,8 @@ class AutoTagging:
         # By category and model: media whose pictures the tagger's last answer asked for, not read yet
         self._to_read: dict[TagName, dict[str, list[int]]] = {}
         self._unreadable: set[Picture] = set()  # tried again after a restart
+        self._compared_at: float | None = None  # when it last looked for duplicates; None: not since the start
+        self._read_at: float | None = None  # the last new fingerprints since then
         self._failed_at: float | None = None
         self._wake = threading.Event()
         self._stopping = threading.Event()
@@ -183,6 +187,11 @@ class AutoTagging:
             due = next((one for one in categories if self._is_due(one.category)), None)
             if due is not None:
                 self._learn(due)
+                return True
+
+            if categories and self._is_time(self._compared_at, self._read_at):
+                self._current_tagger().find_duplicates()
+                self._compared_at, self._read_at = self._clock(), None
                 return True
         except TaggerFailed as failure:
             minutes = RETRY_AFTER_FAILURE_SECONDS / 60
@@ -264,16 +273,18 @@ class AutoTagging:
             self._state(category).changed_at = now
 
     def _is_due(self, category: TagName) -> bool:
-        state, now = self._state(category), self._clock()
-        if state.learned_at is None:
+        state = self._state(category)
+        return self._is_time(state.learned_at, state.changed_at)
+
+    def _is_time(self, done_at: float | None, changed_at: float | None) -> bool:
+        """For work that takes in everything: a while after the last change, and not too often."""
+        if done_at is None:
             return True
-        if state.changed_at is None:
+        if changed_at is None:
             return False
 
-        return (
-            now - state.changed_at >= LEARN_AFTER_CHANGES_SECONDS
-            and now - state.learned_at >= LEARN_AT_MOST_EVERY_SECONDS
-        )
+        now = self._clock()
+        return now - changed_at >= LEARN_AFTER_CHANGES_SECONDS and now - done_at >= LEARN_AT_MOST_EVERY_SECONDS
 
     def _tag_new_items(self, categories: list[CategorySettings]) -> bool:
         """With the rules learned before. Not in a category without a ready tag: nothing of it is read then, and the
@@ -479,6 +490,7 @@ class AutoTagging:
 
                 if batch:
                     failed = self._current_tagger().fingerprint(model, batch)
+                    self._read_at = self._clock()
                     self._unreadable.update(picture for picture, _path in batch if picture.sha256 in failed)
 
     def _thumbnail(self, item: TaggingItem) -> Path | None:

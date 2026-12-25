@@ -19,6 +19,7 @@ from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
 START_TIMEOUT_SECONDS = 60.0
 PICTURE_TIMEOUT_SECONDS = 120.0  # also for loading the model, on a slow computer under load
 LEARN_TIMEOUT_SECONDS = 3600.0  # 20,000 items and 30 tags took 39 s with one core
+DUPLICATES_TIMEOUT_SECONDS = 3600.0  # 100,000 pictures took 36 s with two cores
 IDLE_LIFETIME_SECONDS = 60.0
 _READ_BYTES = 65536
 
@@ -74,6 +75,11 @@ class TaggerProcess:
     def apply(self, request: ApplyRequest) -> ApplyResult:
         """Raises TaggerFailed."""
         return ApplyResult.from_json(self._ask(request.to_json(), PICTURE_TIMEOUT_SECONDS))
+
+    def find_duplicates(self) -> int:
+        """Compares all fingerprints and saves the pairs that are nearly the same; gives how many. Raises
+        TaggerFailed."""
+        return self._ask({"do": "find duplicates"}, DUPLICATES_TIMEOUT_SECONDS)["found"]
 
     def end_if_idle(self) -> None:
         """Gives its memory back after IDLE_LIFETIME_SECONDS without a request."""

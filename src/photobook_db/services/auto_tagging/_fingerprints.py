@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 """The tagger's file beside the database: the fingerprints of the library's pictures, and what was learned from them
-(each category's picture model and its rules). All of it can be made again, so it is in no backup, and a damaged file is
-replaced."""
+(each category's picture model and its rules) or found with them (pictures that are nearly the same). All of it can be
+made again, so it is in no backup, and a damaged file is replaced."""
 
 import json
 import logging
@@ -49,6 +49,15 @@ class StoredRule:
     take_back_below: float
 
 
+@dataclass(frozen=True)
+class DuplicatePair:
+    """Two pictures that are nearly the same."""
+
+    first: str  # SHA-256, the lower one of the two
+    second: str
+    likeness: float  # up to 1
+
+
 class Fingerprints:
     """Used by the server and the tagger process at the same time; every call opens the file anew."""
 
@@ -85,6 +94,10 @@ class Fingerprints:
                 "model TEXT NOT NULL, weights BLOB NOT NULL, bias REAL NOT NULL, add_from REAL NOT NULL, "
                 "take_back_below REAL NOT NULL, PRIMARY KEY (category, tag))"
             )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS duplicate (first BLOB NOT NULL, second BLOB NOT NULL, "
+                "likeness REAL NOT NULL, PRIMARY KEY (first, second)) WITHOUT ROWID"
+            )
 
     def save(self, model: str, vectors: Iterable[tuple[Picture, bytes]]) -> None:
         """All or nothing; a picture's older revision is replaced."""
@@ -104,6 +117,14 @@ class Fingerprints:
         """Those that have one."""
         with self._connection() as connection:
             return self._found(connection, model, set(pictures), "vector")
+
+    def every_vector(self, model: str) -> Iterator[tuple[str, bytes]]:
+        """Each picture's SHA-256 and fingerprint, whatever its revision, in the order of the SHA-256."""
+        with self._connection() as connection:
+            for sha256, vector in connection.execute(
+                "SELECT sha256, vector FROM fingerprint WHERE model = ? ORDER BY sha256", (model,)
+            ):
+                yield sha256.hex(), vector
 
     @staticmethod
     def _found(connection: sqlite3.Connection, model: str, pictures: set[Picture], column: str) -> dict[Picture, bytes]:
@@ -170,6 +191,22 @@ class Fingerprints:
             for table in ("model_choice", "learned_rule"):
                 query = f"DELETE FROM {table} WHERE category {operator} (SELECT value FROM json_each(?))"
                 connection.execute(query, (names,))
+
+    def duplicates(self) -> list[DuplicatePair]:
+        """The most alike first. Also of media deleted since they were found."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT first, second, likeness FROM duplicate ORDER BY likeness DESC, first, second"
+            ).fetchall()
+
+        return [DuplicatePair(first.hex(), second.hex(), likeness) for first, second, likeness in rows]
+
+    def save_duplicates(self, pairs: Iterable[DuplicatePair]) -> None:
+        """In place of all found before."""
+        rows = ((bytes.fromhex(pair.first), bytes.fromhex(pair.second), pair.likeness) for pair in pairs)
+        with self._connection() as connection:
+            connection.execute("DELETE FROM duplicate")
+            connection.executemany("INSERT INTO duplicate VALUES (?, ?, ?)", rows)
 
     def remove_others(self, kept: Iterable[str]) -> int:
         """Drops the fingerprints of every file but these (by SHA-256), e.g. of media deleted for good. Gives how

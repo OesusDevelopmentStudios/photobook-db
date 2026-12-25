@@ -15,7 +15,7 @@ import pytest
 
 from photobook_db.services.auto_tagging import Fingerprints, TaggerProcess, tagger_command
 from photobook_db.services.auto_tagging import _process, _tagger_process
-from photobook_db.services.auto_tagging._fingerprints import Picture
+from photobook_db.services.auto_tagging._fingerprints import DuplicatePair, Picture
 from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
 from photobook_db.services.auto_tagging._tagger_process import TaggerFailed
 
@@ -83,6 +83,16 @@ def test_saves_the_fingerprints(tagger: TaggerProcess, fingerprints: Fingerprint
         house[0]: b"drawings:house", tree[0]: b"drawings:tree"
     }
     assert fingerprints.vectors("photos-1", [house[0], tree[0]]) == {tree[0]: b"photos:tree"}
+
+
+def test_finds_duplicates_in_the_process(tagger: TaggerProcess, fingerprints: Fingerprints) -> None:
+    one, other = b"\x00\x3c\x00\x00", b"\x00\x00\x00\x3c"  # (1, 0) and (0, 1), as 16-bit numbers
+    house, copy, tree = (Picture(digit * 64, 0) for digit in "123")
+    fingerprints.save("drawings-1", [(house, one), (copy, one), (tree, other)])
+
+    assert tagger.find_duplicates() == 1
+
+    assert fingerprints.duplicates() == [DuplicatePair(house.sha256, copy.sha256, 1.0)]
 
 
 def test_an_unreadable_picture_does_not_stop_the_others(

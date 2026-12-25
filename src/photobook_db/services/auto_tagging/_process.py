@@ -59,7 +59,11 @@ class _Worker:
         if request["do"] == "fingerprint":
             return self._fingerprint(request)
 
-        from photobook_db.services.auto_tagging import _learning  # NumPy: after the network lock, only when needed
+        # NumPy: after the network lock, only when needed
+        from photobook_db.services.auto_tagging import _duplicates, _learning
+
+        if request["do"] == "find duplicates":
+            return {"found": _duplicates.find_duplicates(self._fingerprints)}
 
         if request["do"] == "learn":
             return _learning.learn_category(LearnRequest.from_json(request), self._fingerprints).to_json()
