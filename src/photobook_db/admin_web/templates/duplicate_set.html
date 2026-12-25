@@ -4,6 +4,10 @@
 {% extends "page.html" %}
 {% from "_buttons.html" import back_button, step_button %}
 {% from "_icons.html" import icon %}
+{% macro decision(media, action, name, icon_name, kind="") %}
+<button type="submit" class="icon-button{{ kind }}" formaction="/admin/duplicates/{{ media.id }}/{{ action }}"
+        title="{{ name }}" aria-label="{{ name }}: {{ media.original_filename }}">{{ icon(icon_name) }}</button>
+{% endmacro %}
 {% block layout %}{{ super() }} wide{% endblock %}
 {% block title %}Duplicates{% endblock %}
 {% block heading %}{{ items | length }} duplicates, {{ likeness | likeness }} alike{% endblock %}
@@ -11,6 +15,7 @@
 {{ back_button("/admin/duplicates" ~ ("?page=" ~ page if page > 1 else ""), "Back to Duplicates") }}
 {% endblock %}
 {% block content %}
+{% include "_decided.html" %}
 <nav class="steps" aria-label="Sets of duplicates">
     {{ step_button("/admin/duplicates/" ~ previous if previous is not none else none, "Previous", "prev") }}
     <span class="hint">{{ position | number }} of {{ set_count | number }}</span>
@@ -38,10 +43,17 @@
                 <dt>Taken</dt><dd>{{ media.taken_at.strftime("%Y-%m-%d %H:%M") }}</dd>
                 <dt>Uploaded</dt><dd>{{ media.imported_at | utc }}</dd>
             </dl>
-            <div class="icon-buttons">
+            <form method="post" class="icon-buttons">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                {% for one, _ in items %}
+                <input type="hidden" name="shown" value="{{ one.id }}">
+                {% endfor %}
                 <a class="icon-button" href="{{ path }}/file" title="Open File"
                    aria-label="Open {{ media.original_filename }}">{{ icon("open") }}</a>
-            </div>
+                {{ decision(media, "link", "Link as Variants, This One First", "link") }}
+                {{ decision(media, "different", "Not a Duplicate", "different") }}
+                {{ decision(media, "remove", "Remove", "delete", " danger") }}
+            </form>
         </figcaption>
     </figure>
     {% endfor %}

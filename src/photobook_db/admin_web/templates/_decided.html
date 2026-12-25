@@ -1,0 +1,20 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# What was just decided about a duplicate, and the way back #}
+{% from "_icons.html" import icon %}
+{% if decided is not none %}
+{% set done, media = decided %}
+<div class="success decided" role="status">
+    {% if done == "removed" %}
+    <span>{{ media.original_filename }} is in <a href="/admin/recovery/media/{{ media.id }}">Recovery</a>.</span>
+    {% elif done == "linked" %}
+    <span>{{ media.original_filename }} is the first of its variants.</span>
+    {% else %}
+    <span>{{ media.original_filename }} is not a duplicate.</span>
+    <form method="post" action="/admin/duplicates/{{ media.id }}/different/undo">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <button type="submit" class="icon-button" title="Undo" aria-label="Undo">{{ icon("undo") }}</button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}

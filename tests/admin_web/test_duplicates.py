@@ -4,19 +4,22 @@
 """The Duplicates page: what the tagger found to be nearly the same, in a table and side by side."""
 
 import re
+from collections.abc import Iterable
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import update
 
 from photobook_db.admin_web import duplicates
 from photobook_db.db.models import Media
+from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import Role
 from photobook_db.services.auto_tagging import Fingerprints
 from photobook_db.services.auto_tagging._fingerprints import DuplicatePair
 
 from ..helpers import PASSWORD, jpeg_bytes, make_video, upload_jpeg
-from .conftest import Edition
+from .conftest import Edition, post
 from .test_menu import current_section, sections_in
 
 COLOURS = ("red", "green", "blue", "teal", "navy", "olive", "maroon", "purple")
@@ -221,3 +224,156 @@ def test_the_files_are_for_the_admin_and_not_of_deleted_media(
     for path in ("", f"/{kept}", f"/media/{kept}/file", f"/media/{kept}/thumbnail"):
         response = browser.get(f"/admin/duplicates{path}", headers=app_user, follow_redirects=False)
         assert response.status_code == 303 and response.headers["location"].startswith("/admin/login")
+
+
+# The decisions
+
+
+def decide(browser: TestClient, media_id: int, action: str, shown: Iterable[int] | None = None) -> Response:
+    """Presses a picture's button, on its page as it is now or with these pictures shown"""
+    if shown is None:
+        page = browser.get(f"/admin/duplicates/{media_id}").text
+        [button] = re.findall(rf'formaction="(/admin/duplicates/{media_id}/{action})"', page)
+        shown = dict.fromkeys(re.findall(r'name="shown" value="(\d+)"', page))
+    else:
+        button = f"/admin/duplicates/{media_id}/{action}"
+
+    return post(browser, button, shown=[str(one) for one in shown])
+
+
+def sets(browser: TestClient) -> list[list[int]]:
+    return [one.media_ids for one in browser.app.state.duplicates.list_sets()]
+
+
+def variants(browser: TestClient, media_id: int) -> list[int]:
+    return browser.app.state.variants.variants_of(media_id, Restrictions([]))
+
+
+def message(browser: TestClient, response: Response) -> str:
+    """What the page opened next says about the decision"""
+    page = browser.get(response.headers["location"]).text
+    [text] = re.findall(r'<div class="success decided" role="status">\s*<span>(.*?)</span>', page, re.DOTALL)
+    return re.sub(r"<[^>]+>", "", text)
+
+
+def test_each_picture_has_its_buttons(edition: Edition, media_ids: list[int]) -> None:
+    find(edition.browser, (media_ids[0], media_ids[1], 0.99))
+
+    page = edition.browser.get(f"/admin/duplicates/{media_ids[0]}").text
+
+    names = ["Link as Variants, This One First", "Not a Duplicate", "Remove"]
+    assert re.findall(r'<button type="submit" class="icon-button[^"]*"[^>]*\stitle="([^"]+)"', page) == names * 2
+    assert 'aria-label="Remove: green.jpg"' in page
+    assert "decided" not in page.split("</style>")[1]
+
+
+def test_removes_one_at_once_and_opens_the_next(
+    edition: Edition, app_user: dict[str, str], media_ids: list[int]
+) -> None:
+    a, b, c, d = media_ids[:4]
+    find(edition.browser, (a, b, 1.0), (c, d, 0.99))
+
+    response = decide(edition.browser, b, "remove")
+
+    assert (response.status_code, response.headers["location"]) == (
+        303, f"/admin/duplicates/{c}?done=removed&media={b}"
+    )
+    assert message(edition.browser, response) == "green.jpg is in Recovery."
+    assert sets(edition.browser) == [[c, d]]
+    [deletion] = edition.browser.app.state.media.list_deletions()
+    assert (deletion.username, [item.id for item in deletion.items]) == ("admin_user", [b])
+    assert edition.browser.get(f"/api/v1/media/{a}", headers=app_user).status_code == 200
+    assert decide(edition.browser, a, "remove", [a, b]).status_code == 404  # the only one left stays
+    assert edition.browser.get(f"/api/v1/media/{a}", headers=app_user).status_code == 200
+
+
+def test_stays_with_a_set_while_it_has_duplicates(edition: Edition, media_ids: list[int]) -> None:
+    """Though it moves down the list, as the two most alike are no longer both in it"""
+    a, b, c, d, e, f, g = media_ids[:7]
+    find(edition.browser, (a, b, 1.0), (c, d, 0.995), (f, g, 0.99), (d, e, 0.98))
+
+    response = decide(edition.browser, c, "remove")
+
+    assert sets(edition.browser) == [[a, b], [f, g], [d, e]]
+    assert response.headers["location"] == f"/admin/duplicates/{d}?done=removed&media={c}"
+
+
+@pytest.mark.parametrize("place", [0, 1, 2])
+def test_opens_the_set_after_it(edition: Edition, media_ids: list[int], place: int) -> None:
+    pairs = list(zip(media_ids[::2], media_ids[1::2]))
+    find(edition.browser, *((first, second, 1 - number / 1000) for number, (first, second) in enumerate(pairs)))
+
+    response = decide(edition.browser, pairs[place][0], "different")
+
+    assert response.headers["location"].startswith(f"/admin/duplicates/{pairs[place + 1][0]}?")
+
+
+def test_opens_the_last_set_after_the_end_and_the_list_after_all(edition: Edition, media_ids: list[int]) -> None:
+    a, b, c, d = media_ids[:4]
+    find(edition.browser, (a, b, 1.0), (c, d, 0.99))
+
+    first, second = decide(edition.browser, d, "remove"), decide(edition.browser, a, "remove")
+
+    assert first.headers["location"] == f"/admin/duplicates/{a}?done=removed&media={d}"
+    assert second.headers["location"] == f"/admin/duplicates?done=removed&media={a}"
+    assert message(edition.browser, second) == "red.jpg is in Recovery."
+    assert "No duplicates found." in edition.browser.get("/admin/duplicates").text
+
+
+def test_links_the_set_with_the_chosen_one_first(edition: Edition, media_ids: list[int]) -> None:
+    a, b, c, d, e = media_ids[:5]
+    find(edition.browser, (a, b, 1.0), (b, c, 1.0), (d, e, 0.99))
+
+    response = decide(edition.browser, b, "link")
+
+    assert response.headers["location"] == f"/admin/duplicates/{d}?done=linked&media={b}"
+    assert message(edition.browser, response) == "green.jpg is the first of its variants."
+    assert variants(edition.browser, a) == [b, a, c]
+    assert sets(edition.browser) == [[d, e]]
+
+
+def test_one_is_different_from_all_others_until_undone(edition: Edition, media_ids: list[int]) -> None:
+    a, b, c = media_ids[:3]
+    find(edition.browser, (a, b, 1.0), (b, c, 0.99), (a, c, 0.98))
+
+    response = decide(edition.browser, c, "different")
+
+    assert response.headers["location"] == f"/admin/duplicates/{a}?done=different&media={c}"
+    assert message(edition.browser, response) == "blue.jpg is not a duplicate."
+    assert sets(edition.browser) == [[a, b]]
+    address = f"/admin/duplicates/{c}/different/undo"
+    assert f'action="{address}"' in edition.browser.get(response.headers["location"]).text
+
+    undone = post(edition.browser, address)
+
+    assert (undone.status_code, undone.headers["location"]) == (303, f"/admin/duplicates/{c}")
+    assert sets(edition.browser) == [[a, b, c]]
+    assert post(edition.browser, address).status_code == 404
+
+
+@pytest.mark.parametrize("action", ["link", "different"])
+def test_decides_only_about_what_the_page_showed(edition: Edition, media_ids: list[int], action: str) -> None:
+    """The tagger may find more, or one may be deleted, while the page is open."""
+    a, b, c, d = media_ids[:4]
+    find(edition.browser, (a, b, 1.0), (b, c, 0.99))
+
+    assert decide(edition.browser, a, action, [a, d]).status_code == 409
+    assert sets(edition.browser) == [[a, b, c]]
+    decide(edition.browser, a, action, [a, b, d])
+
+    assert sets(edition.browser) == [[b, c]]  # a pair of the two is left out either way
+    assert variants(edition.browser, a) == ([a, b] if action == "link" else [])
+
+
+def test_the_message_goes_once_it_is_no_longer_so(edition: Edition, media_ids: list[int]) -> None:
+    address = f"/admin/duplicates?done=removed&media={media_ids[0]}"  # not deleted, e.g. brought back
+
+    page = edition.browser.get(address).text
+
+    assert 'role="status"' not in page
+    assert edition.browser.get("/admin/duplicates?done=other&media=1").status_code == 422
+
+
+def test_the_standard_edition_decides_nothing(admin_browser: TestClient) -> None:
+    for action in ("remove", "link", "different", "different/undo"):
+        assert post(admin_browser, f"/admin/duplicates/1/{action}", shown=["1", "2"]).status_code == 404

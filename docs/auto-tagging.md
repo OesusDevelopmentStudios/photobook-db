@@ -111,8 +111,16 @@ it adds may imply others, as any tag does.
 
 The tagger also finds photos and videos that are nearly the same, such as a smaller copy of a photo, in the categories
 it reads (**Preview** or **On**). A video is compared by a single picture of it. The web admin's **Duplicates** page
-lists them, the most alike first; a click on a row opens it side by side in full. Photos and videos that are linked as
-variants of each other are not listed.
+lists them, the most alike first; a click on a row opens it side by side in full. Under each
+one are its buttons:
+
+- **Open File**.
+- **Link as Variants, This One First** links all that are shown there: the library then shows this one for them.
+- **Not a Duplicate**: this one is different from the others, and is not listed with them again.
+- **Remove** moves this one to **Recovery** at once.
+
+After each decision the next duplicates open. Photos and videos that are linked as variants of each other are not
+listed.
 
 It looks for them once after the server starts, when everything is read and learned, and later 10 minutes after it last
 read something new, at most once an hour.

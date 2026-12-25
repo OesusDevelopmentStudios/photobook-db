@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Photos and videos that are nearly the same, as the tagger found them; only in the auto-tagging edition."""
+"""Photos and videos that are nearly the same, as the tagger found them, to be removed, linked as variants or said to be
+different; only in the auto-tagging edition."""
 
-from typing import Annotated
+from dataclasses import replace
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import APIRouter, Form, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from photobook_db.admin_web._media_files import browser_shows, file_response, thumbnail_response
-from photobook_db.admin_web._session import AdminPage, PageError
+from photobook_db.admin_web._session import AdminForm, AdminPage, PageError
 from photobook_db.admin_web._tagging import tagger
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.access import Restrictions
@@ -24,11 +26,21 @@ router = APIRouter(prefix="/duplicates")
 PAGE_SIZE = 100
 MAX_THUMBNAILS = 6  # in a row of the table
 NO_LONGER_ALIKE = "This photo or video has no duplicates any more."
+NOTHING_TO_UNDO = "This was undone already."
 NOT_FOUND = "This photo or video does not exist."
+
+Decision = Literal["removed", "linked", "different"]
+Shown = Annotated[list[Int64], Form()]  # the whole set as the page showed it: only that was decided about
 
 
 @router.get("", response_class=HTMLResponse)
-def duplicates_page(request: Request, session: AdminPage, page: Annotated[int, Query(ge=1)] = 1) -> HTMLResponse:
+def duplicates_page(
+    request: Request,
+    session: AdminPage,
+    page: Annotated[int, Query(ge=1)] = 1,
+    done: Decision | None = None,
+    media: Int64 | None = None,
+) -> HTMLResponse:
     sets = _sets(request)
     pages = max(1, (len(sets) + PAGE_SIZE - 1) // PAGE_SIZE)
     page = min(page, pages)  # the last one may have emptied since
@@ -39,30 +51,72 @@ def duplicates_page(request: Request, session: AdminPage, page: Annotated[int, Q
         "page": page,
         "pages": pages,
         "max_thumbnails": MAX_THUMBNAILS,
+        "decided": _decided(request, done, media),
     }
     return templates.TemplateResponse(request, "duplicates.html", context)
 
 
 @router.get("/{media_id}", response_class=HTMLResponse)
-def duplicate_set_page(request: Request, session: AdminPage, media_id: Int64) -> HTMLResponse:
-    """The set this photo or video is in, side by side"""
+def duplicate_set_page(
+    request: Request,
+    session: AdminPage,
+    media_id: Int64,
+    done: Decision | None = None,
+    media: Int64 | None = None,
+) -> HTMLResponse:
+    """The set this photo or video is in, side by side. done, media: what was decided on the page before"""
     sets = _sets(request)
-    index = next((index for index, one in enumerate(sets) if media_id in one.media_ids), None)
-    if index is None:
-        raise PageError(404, NO_LONGER_ALIKE)
-
-    media = request.app.state.media.get_media_list(sets[index].media_ids)
+    index = _index_of(sets, media_id)
+    records = request.app.state.media.get_media_list(sets[index].media_ids)
     context = {
         "session": session,
-        "items": [(one, browser_shows(one)) for one in media],
+        "items": [(one, browser_shows(one)) for one in records],
         "likeness": sets[index].likeness,
         "position": index + 1,
         "set_count": len(sets),
         "previous": sets[index - 1].media_ids[0] if index > 0 else None,
         "next": sets[index + 1].media_ids[0] if index + 1 < len(sets) else None,
         "page": index // PAGE_SIZE + 1,
+        "decided": _decided(request, done, media),
     }
     return templates.TemplateResponse(request, "duplicate_set.html", context)
+
+
+@router.post("/{media_id}/remove")
+def remove(request: Request, session: AdminForm, media_id: Int64) -> RedirectResponse:
+    """Into Recovery, as if a user had deleted it; refused once it has no duplicate, so that one of them stays."""
+    sets = _sets(request)
+    index = _index_of(sets, media_id)
+    admin = replace(session.user, may_delete_media=True)  # the permission is for the app
+    request.app.state.media.delete_media([media_id], admin, Restrictions([]))
+    return _next_set(request, sets, index, "removed", media_id)
+
+
+@router.post("/{media_id}/link")
+def link(request: Request, _session: AdminForm, media_id: Int64, shown: Shown) -> RedirectResponse:
+    """The whole set as variants, this one first"""
+    sets = _sets(request)
+    index = _index_of(sets, media_id)
+    request.app.state.variants.link([media_id, *_others(sets[index], media_id, shown)], Restrictions([]))
+    return _next_set(request, sets, index, "linked", media_id)
+
+
+@router.post("/{media_id}/different")
+def different(request: Request, _session: AdminForm, media_id: Int64, shown: Shown) -> RedirectResponse:
+    """From all others of the set"""
+    sets = _sets(request)
+    index = _index_of(sets, media_id)
+    request.app.state.duplicates.mark_different(media_id, _others(sets[index], media_id, shown))
+    return _next_set(request, sets, index, "different", media_id)
+
+
+@router.post("/{media_id}/different/undo")
+def undo_different(request: Request, _session: AdminForm, media_id: Int64) -> RedirectResponse:
+    tagger(request)
+    if not request.app.state.duplicates.undo_different(media_id):
+        raise PageError(404, NOTHING_TO_UNDO)
+
+    return RedirectResponse(f"/admin/duplicates/{media_id}", status_code=303)
 
 
 @router.get("/media/{media_id}/file")
@@ -93,6 +147,50 @@ templates.env.filters.update(likeness=_likeness, playing_time=_playing_time)
 def _sets(request: Request) -> list[DuplicateSet]:
     tagger(request)  # else there is no such page
     return request.app.state.duplicates.list_sets()
+
+
+def _index_of(sets: list[DuplicateSet], media_id: int) -> int:
+    index = next((index for index, one in enumerate(sets) if media_id in one.media_ids), None)
+    if index is None:
+        raise PageError(404, NO_LONGER_ALIKE)
+
+    return index
+
+
+def _others(one: DuplicateSet, media_id: int, shown: list[int]) -> list[int]:
+    others = [other for other in one.media_ids if other != media_id and other in shown]
+    if not others:
+        raise PageError(409, NO_LONGER_ALIKE)
+
+    return others
+
+
+def _next_set(
+    request: Request, before: list[DuplicateSet], index: int, done: Decision, media_id: int
+) -> RedirectResponse:
+    """What is left of the set just decided about; else the one that now has its place in the list, or the last."""
+    sets = _sets(request)
+    decided = set(before[index].media_ids)
+    following = next((one for one in sets if decided.intersection(one.media_ids)), None)
+    if following is None and sets:
+        following = sets[min(index, len(sets) - 1)]
+
+    path = "" if following is None else f"/{following.media_ids[0]}"
+    return RedirectResponse(f"/admin/duplicates{path}?done={done}&media={media_id}", status_code=303)
+
+
+def _decided(request: Request, done: Decision | None, media_id: int | None) -> tuple[Decision, MediaRecord] | None:
+    """For the message on the next page; none if it was undone since."""
+    if done is None or media_id is None:
+        return None
+
+    media = request.app.state.media
+    try:
+        record = media.get_deleted_media(media_id) if done == "removed" else _existing_media(request, media_id)
+    except (Problem, PageError):
+        return None
+
+    return done, record
 
 
 def _existing_media(request: Request, media_id: int) -> MediaRecord:

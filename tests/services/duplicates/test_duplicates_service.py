@@ -103,6 +103,42 @@ def test_leaves_out_pairs_that_are_variants(library: Library) -> None:
     ]
 
 
+def test_leaves_out_pairs_that_are_different(library: Library) -> None:
+    library.find(("red", "green", 0.99), ("green", "blue", 0.985), ("red", "blue", 0.98), ("teal", "navy", 0.98))
+    red, green, blue, navy, teal = (library.records[one].id for one in ("red", "green", "blue", "navy", "teal"))
+
+    library.duplicates.mark_different(blue, [red, green])
+    library.duplicates.mark_different(green, [blue])  # said before
+    assert [set(colours) for colours, _likeness in library.sets()] == [{"red", "green"}, {"teal", "navy"}]
+
+    library.duplicates.mark_different(teal, [navy])
+    assert [set(colours) for colours, _likeness in library.sets()] == [{"red", "green"}]
+
+
+def test_undoes_only_what_was_said_last(library: Library) -> None:
+    library.find(("red", "green", 0.99), ("green", "blue", 0.98), ("teal", "navy", 0.98))
+    red, green, blue, navy, teal = (library.records[one].id for one in ("red", "green", "blue", "navy", "teal"))
+    library.duplicates.mark_different(green, [red])
+    library.duplicates.mark_different(blue, [green])
+    library.duplicates.mark_different(teal, [navy])
+
+    assert library.duplicates.undo_different(green)
+    assert [set(colours) for colours, _likeness in library.sets()] == [{"green", "blue"}]
+    assert library.duplicates.undo_different(green)
+    assert [set(colours) for colours, _likeness in library.sets()] == [{"red", "green", "blue"}]
+    assert not library.duplicates.undo_different(green)
+
+
+def test_forgets_what_was_said_of_a_file_deleted_for_good(library: Library) -> None:
+    """SQLite may give its id to a new one"""
+    red, green = (library.records[one].id for one in ("red", "green"))
+    library.duplicates.mark_different(red, [green])
+
+    library.media.media.remove_media_record(red)
+
+    assert not library.duplicates.undo_different(green)
+
+
 def test_has_none_before_the_tagger_made_its_file(library: Library, tmp_path: Path) -> None:
     file = tmp_path / FINGERPRINTS_FILE_NAME
 

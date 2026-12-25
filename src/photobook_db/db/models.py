@@ -215,6 +215,17 @@ media_tag = Table(
 )
 
 
+class NotDuplicate(Base):
+    """The admin said these two are different, though the tagger finds them nearly the same."""
+
+    __tablename__ = "not_duplicate"
+    __table_args__ = (CheckConstraint("first_id < second_id", name="order"),)
+
+    first_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    second_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True, index=True)
+    created_at: Mapped[datetime]
+
+
 class AutoTagBlock(Base):
     """The tagger never adds this tag to this item again: a human took it off after the tagger had added it."""
 
