@@ -193,8 +193,15 @@ class Fingerprints:
                 connection.execute(query, (names,))
 
     def duplicates(self) -> list[DuplicatePair]:
-        """The most alike first. Also of media deleted since they were found."""
+        """The most alike first. Also of media deleted since they were found. None before the file is prepared: that is
+        done beside the server's start, so a request may come first."""
+        if not self._path.exists():  # opening it would make an empty one
+            return []
+
         with self._connection() as connection:
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'duplicate'").fetchone() is None:
+                return []
+
             rows = connection.execute(
                 "SELECT first, second, likeness FROM duplicate ORDER BY likeness DESC, first, second"
             ).fetchall()

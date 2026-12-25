@@ -1,0 +1,55 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# Photos and videos that are nearly the same, side by side, and the way to the other sets #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% from "_icons.html" import icon %}
+{% block layout %}{{ super() }} wide{% endblock %}
+{% block title %}Duplicates{% endblock %}
+{% block heading %}{{ items | length }} duplicates, {{ likeness | likeness }} alike{% endblock %}
+{% block back %}
+{{ back_button("/admin/duplicates" ~ ("?page=" ~ page if page > 1 else ""), "Back to Duplicates") }}
+{% endblock %}
+{% block content %}
+{% if set_count > 1 %}
+<nav class="steps" aria-label="Sets of duplicates">
+    {% if previous is not none %}
+    <a class="button secondary" href="/admin/duplicates/{{ previous }}" rel="prev">Previous</a>
+    {% endif %}
+    <span class="hint">{{ position | number }} of {{ set_count | number }}</span>
+    {% if next is not none %}
+    <a class="button secondary" href="/admin/duplicates/{{ next }}" rel="next">Next</a>
+    {% endif %}
+</nav>
+{% endif %}
+
+<div class="side-by-side" tabindex="0" role="group" aria-label="Duplicates">
+    {% for media, browser_shows_it in items %}
+    {% set path = "/admin/duplicates/media/" ~ media.id %}
+    <figure>
+        {% if media.media_kind == "video" %}
+        <video src="{{ path }}/file" poster="{{ path }}/thumbnail?size=1024" width="{{ media.width }}"
+               height="{{ media.height }}" controls preload="none"></video>
+        {% else %}
+        <img src="{{ path }}/{{ "file" if browser_shows_it else "thumbnail?size=1024" }}" width="{{ media.width }}"
+             height="{{ media.height }}" alt="{{ media.original_filename }}" loading="lazy">
+        {% endif %}
+        <figcaption>
+            <h2>{{ media.original_filename }}</h2>
+            <dl>
+                <dt>Size</dt><dd>{{ media.width }} × {{ media.height }}, {{ media.file_size | filesizeformat }}</dd>
+                {% if media.duration_ms is not none %}
+                <dt>Length</dt><dd>{{ media.duration_ms | playing_time }}</dd>
+                {% endif %}
+                <dt>Taken</dt><dd>{{ media.taken_at.strftime("%Y-%m-%d %H:%M") }}</dd>
+                <dt>Uploaded</dt><dd>{{ media.imported_at | utc }}</dd>
+            </dl>
+            <div class="icon-buttons">
+                <a class="icon-button" href="{{ path }}/file" title="Open File"
+                   aria-label="Open {{ media.original_filename }}">{{ icon("open") }}</a>
+            </div>
+        </figcaption>
+    </figure>
+    {% endfor %}
+</div>
+{% endblock %}

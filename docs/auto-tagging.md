@@ -107,6 +107,16 @@ names. It never adds a tag a person removed from that item. In a namespace with 
 person's value, nor one that a restricted tag names. So a restricted user never sees more because of the tagger. A tag
 it adds may imply others, as any tag does.
 
+## Duplicates
+
+The tagger also finds photos and videos that are nearly the same, such as a smaller copy of a photo, in the categories
+it reads (**Preview** or **On**). A video is compared by a single picture of it. The web admin's **Duplicates** page
+lists them, the most alike first; a click on a row opens it side by side in full. Photos and videos that are linked as
+variants of each other are not listed.
+
+It looks for them once after the server starts, when everything is read and learned, and later 10 minutes after it last
+read something new, at most once an hour.
+
 ## Turning it off
 
 Turning a category off, or auto tagging as a whole, asks what to do with the automatic tags, if there are any:

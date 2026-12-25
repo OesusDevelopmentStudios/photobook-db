@@ -10,7 +10,7 @@
 {% block back %}{{ back_button("/admin/recovery", "Back to Recovery") }}{% endblock %}
 {% block content %}
 {% if deletion.media_count > 1 %}
-<nav class="deleted-together" aria-label="Deleted together">
+<nav class="steps" aria-label="Deleted together">
     {% if previous is not none %}
     <a class="button secondary" href="/admin/recovery/media/{{ previous.id }}" rel="prev">Previous</a>
     {% endif %}

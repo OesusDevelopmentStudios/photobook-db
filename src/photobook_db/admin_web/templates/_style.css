@@ -49,17 +49,32 @@ tr.deleted-files td { padding-top: 0; }
 .deleted-files li img { width: 3rem; height: 3rem; object-fit: cover; border-radius: 4px; }
 .deleted-files li span { flex: 1; overflow-wrap: anywhere; }
 .deleted-files form, .deleted-files .icon-button { flex: none; margin: 0; }
-/* One of them in full: as large as fits, never larger than it is */
-.deleted-together {  /* above the picture and in columns: the buttons stay in place from one to the next */
+/* One in full. The way to the next one is above the picture and in columns: the buttons stay in place. */
+.steps {
     display: grid; grid-template-columns: 7rem 7rem 7rem; justify-content: center; align-items: center;
     margin-bottom: 1rem; text-align: center;
 }
-.deleted-together a.button { margin: 0; }
-.deleted-together [rel="prev"] { grid-column: 1; }
-.deleted-together span { grid-column: 2; }
-.deleted-together [rel="next"] { grid-column: 3; }
+.steps a.button { margin: 0; }
+.steps [rel="prev"] { grid-column: 1; }
+.steps span { grid-column: 2; }
+.steps [rel="next"] { grid-column: 3; }
+/* As large as fits, never larger than it is */
 .deleted-media { text-align: center; }
 .deleted-media img, .deleted-media video { max-width: 100%; max-height: 70vh; border-radius: 4px; }
+/* The duplicates: a click anywhere in a row opens it */
+.duplicates tr { position: relative; }
+.duplicates .thumbnails a::after { content: ""; position: absolute; inset: 0; }
+.duplicates tr:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.duplicates .thumbnails a { color: inherit; text-decoration: none; outline: none; }
+/* Side by side at the same height, however large they are; two always fit, the others are reached by scrolling */
+.side-by-side { display: flex; gap: 1rem; overflow-x: auto; padding-bottom: 0.8rem; }
+.side-by-side figure { flex: none; box-sizing: border-box; min-width: 18rem; max-width: calc(50% - 0.5rem); margin: 0; }
+.side-by-side img, .side-by-side video {
+    display: block; width: auto; max-width: 100%; height: 66vh; margin: 0 auto; object-fit: contain; border-radius: 4px;
+}
+.side-by-side figcaption { width: 0; min-width: 100%; }  /* a long name wraps rather than widen the picture's column */
+.side-by-side h2 { margin: 0.8rem 0 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.side-by-side dl { margin: 0.4rem 0 0; }
 
 /* --- The bar of the pages before the login: the name on an accent block, and an accent line below */
 
@@ -74,6 +89,7 @@ tr.deleted-files td { padding-top: 0; }
 
 .with-sidebar { display: grid; grid-template-columns: 14rem minmax(0, 1fr); }
 .with-sidebar main { box-sizing: border-box; width: 100%; max-width: 66rem; margin: 1.5rem auto; padding: 0 2rem; }
+.with-sidebar.wide main { max-width: none; }
 .sidebar {
     position: sticky; top: 0; box-sizing: border-box; height: 100vh; overflow-y: auto;
     display: flex; flex-direction: column; background: var(--header); border-right: 1px solid var(--border);
@@ -130,6 +146,8 @@ button.log-out:hover { filter: none; background: var(--hover); border-color: var
 @media (max-width: 56rem) {
     .with-sidebar { display: block; }
     .with-sidebar main { margin: 1rem auto; padding: 0 1rem; }
+    .side-by-side figure { min-width: 0; max-width: 90%; }
+    .side-by-side img, .side-by-side video { height: auto; max-height: 66vh; }
     .sidebar {
         z-index: 2; height: auto; max-height: 100vh; flex-flow: row wrap;
         border-right: none; border-bottom: 2px solid var(--accent);
@@ -225,8 +243,8 @@ a.button.back {
 /* With room beside the page, the back button moves out into the left margin and the heading lines up with the
    content below it. */
 @media (min-width: 98rem) {
-    .title-row { position: relative; }
-    .title-row a.button.back { position: absolute; right: calc(100% + 1.5rem); }
+    body:not(.wide) .title-row { position: relative; }
+    body:not(.wide) .title-row a.button.back { position: absolute; right: calc(100% + 1.5rem); }
 }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }

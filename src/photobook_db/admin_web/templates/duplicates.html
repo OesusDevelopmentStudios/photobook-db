@@ -1,0 +1,42 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% block title %}Duplicates{% endblock %}
+{% block heading %}Duplicates{% endblock %}
+{% block content %}
+{% if sets %}
+<p class="hint">{{ "1 set" if set_count == 1 else (set_count | number) ~ " sets" }} of photos and videos that are nearly
+the same{% if pages > 1 %}, page {{ page }} of {{ pages }}{% endif %}</p>
+<table class="duplicates">
+    <tr><th>Photos and videos</th><th class="number">Number</th><th class="number">Likeness</th></tr>
+    {% for one in sets %}
+    <tr>
+        <td class="thumbnails">
+            <a href="/admin/duplicates/{{ one.media_ids[0] }}" aria-label="Compare {{ one.media_ids | length }}">
+                {% for media_id in one.media_ids[:max_thumbnails] %}
+                <img src="/admin/duplicates/media/{{ media_id }}/thumbnail" alt="" loading="lazy">
+                {% endfor %}
+                {% if one.media_ids | length > max_thumbnails %}
+                <span class="hint">+{{ one.media_ids | length - max_thumbnails }} more</span>
+                {% endif %}
+            </a>
+        </td>
+        <td class="number">{{ one.media_ids | length }}</td>
+        <td class="number">{{ one.likeness | likeness }}</td>
+    </tr>
+    {% endfor %}
+</table>
+{% if pages > 1 %}
+<div class="toolbar">
+    {% if page > 1 %}
+    <a class="button secondary" href="/admin/duplicates?page={{ page - 1 }}" rel="prev">Previous page</a>
+    {% endif %}
+    {% if page < pages %}
+    <a class="button secondary" href="/admin/duplicates?page={{ page + 1 }}" rel="next">Next page</a>
+    {% endif %}
+</div>
+{% endif %}
+{% else %}
+<p class="hint">No duplicates found.</p>
+{% endif %}
+{% endblock %}

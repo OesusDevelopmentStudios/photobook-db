@@ -40,6 +40,7 @@ from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
 from photobook_db.services.server_management import ServerManagement
 from photobook_db.services.updates import UpdateCheck
+from photobook_db.services.duplicates import DuplicatesService
 from photobook_db.services.variants import VariantsService
 from photobook_db.utils.access_log import hide_signatures_in_access_log
 from photobook_db.utils.problems import install_problem_handlers
@@ -89,6 +90,8 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.media = MediaService(database, app.state.tags, app.state.storage, settings)
         app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.previews)
         app.state.variants = VariantsService(database)
+        fingerprints = Fingerprints(config.data_dir / FINGERPRINTS_FILE_NAME)
+        app.state.duplicates = DuplicatesService(database, fingerprints)
         app.state.search = SearchService(database, app.state.tags.namespace_names)
         app.state.access = AccessService(database, app.state.tags.namespace_names)
         app.state.importer = ImporterService(

@@ -61,7 +61,7 @@ def test_the_menu_has_tagging_after_the_ratings(edition: Edition) -> None:
     page = page_of(edition)
 
     sections = sections_in(page)
-    assert sections[sections.index("Ratings"):] == ["Ratings", "Tagging", "Recovery", "Settings"]
+    assert sections[sections.index("Ratings"):] == ["Ratings", "Tagging", "Duplicates", "Recovery", "Settings"]
     assert current_section(page) == "Tagging"
 
 

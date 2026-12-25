@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+"""The Duplicates page: what the tagger found to be nearly the same, in a table and side by side."""
+
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import update
+
+from photobook_db.admin_web import duplicates
+from photobook_db.db.models import Media
+from photobook_db.services.auth import Role
+from photobook_db.services.auto_tagging import Fingerprints
+from photobook_db.services.auto_tagging._fingerprints import DuplicatePair
+
+from ..helpers import PASSWORD, jpeg_bytes, make_video, upload_jpeg
+from .conftest import Edition
+from .test_menu import current_section, sections_in
+
+COLOURS = ("red", "green", "blue", "teal", "navy", "olive", "maroon", "purple")
+
+
+@pytest.fixture
+def app_user(edition: Edition) -> dict[str, str]:
+    edition.browser.app.state.auth.create_user("app_user", PASSWORD, Role.USER, may_delete_media=True)
+    login = {"username": "app_user", "password": PASSWORD, "device_name": "t"}
+    token = edition.browser.post("/api/v1/auth/tokens", json=login).json()["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def media_ids(edition: Edition, app_user: dict[str, str]) -> list[int]:
+    """The larger an id, the smaller its picture: a set lists them in this order."""
+    return [upload_jpeg(edition.browser, app_user, colour) for colour in COLOURS]
+
+
+def find(client: TestClient, *pairs: tuple[int, int, float]) -> None:
+    """As the tagger saves them"""
+    state = client.app.state
+    fingerprints: Fingerprints = state.duplicates._fingerprints
+    fingerprints.prepare()
+    sha256 = {media.id: media.sha256 for pair in pairs for media in state.media.get_media_list(list(pair[:2]))}
+    fingerprints.save_duplicates(
+        DuplicatePair(*sorted((sha256[first], sha256[second])), likeness) for first, second, likeness in pairs
+    )
+    with state.database.session() as session:
+        for media_id in sha256:
+            session.execute(update(Media).where(Media.id == media_id).values(width=1000 - media_id, height=500))
+        session.commit()
+
+
+def rows(page: str) -> list[str]:
+    return re.findall(r'<tr>\s*<td class="thumbnails">.*?</tr>', page, re.DOTALL)
+
+
+def links(html: str) -> list[int]:
+    return [int(found) for found in re.findall(r'<a href="/admin/duplicates/(\d+)"', html)]
+
+
+def thumbnails(html: str) -> list[int]:
+    return [int(found) for found in re.findall(r'<img src="/admin/duplicates/media/(\d+)/thumbnail"', html)]
+
+
+def numbers(row: str) -> list[str]:
+    return re.findall(r'<td class="number">([^<]+)</td>', row)
+
+
+def neighbours(page: str) -> list[tuple[str, str]]:
+    return re.findall(r'href="/admin/duplicates([^"]*)" rel="(\w+)"', page)
+
+
+def test_only_the_auto_tagging_edition_has_the_page(admin_browser: TestClient) -> None:
+    assert "Duplicates" not in sections_in(admin_browser.get("/admin").text)
+    assert admin_browser.get("/admin/duplicates").status_code == 404
+    assert admin_browser.get("/admin/duplicates/1").status_code == 404
+
+
+def test_says_when_there_are_none(edition: Edition) -> None:
+    page = edition.browser.get("/admin/duplicates").text
+
+    assert current_section(page) == "Duplicates"
+    assert "No duplicates found." in page and "<table" not in page
+
+
+def test_a_row_is_a_set_and_opens_it(edition: Edition, media_ids: list[int]) -> None:
+    a, b, c, d, e = media_ids[:5]
+    find(edition.browser, (a, b, 0.9849), (c, d, 1.0), (d, e, 0.98))
+
+    page = edition.browser.get("/admin/duplicates").text
+
+    first, second = rows(page)
+    assert (links(first), thumbnails(first), numbers(first)) == ([c], [c, d, e], ["3", "100%"])
+    assert (links(second), thumbnails(second), numbers(second)) == ([a], [a, b], ["2", "98.4%"])
+    assert "2 sets of photos and videos" in page and "page 1" not in page
+
+
+def test_a_row_shows_a_few_thumbnails(edition: Edition, media_ids: list[int]) -> None:
+    find(edition.browser, *((media_ids[0], other, 0.99) for other in media_ids[1:]))
+
+    page = edition.browser.get("/admin/duplicates").text
+
+    [row] = rows(page)
+    assert thumbnails(row) == media_ids[:6]
+    assert "+2 more" in row and numbers(row)[0] == "8"
+    assert "1 set of photos and videos" in page
+
+
+def test_a_long_list_has_pages(edition: Edition, media_ids: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(duplicates, "PAGE_SIZE", 2)
+    find(edition.browser, *((first, second, 0.99) for first, second in zip(media_ids[::2], media_ids[1::2])))
+    address = "/admin/duplicates"
+
+    first, second, after = (edition.browser.get(address, params={"page": page}).text for page in (1, 2, 9))
+
+    assert links(edition.browser.get(address).text) == links(first) == [media_ids[0], media_ids[2]]
+    assert links(second) == links(after) == [media_ids[4], media_ids[6]]
+    assert neighbours(first) == [("?page=2", "next")]
+    assert neighbours(second) == neighbours(after) == [("?page=1", "prev")]
+    assert "4 sets" in second and "page 2 of 2" in second
+    assert edition.browser.get(address, params={"page": 0}).status_code == 422
+
+    back = [re.findall(r'back" href="([^"]+)"', edition.browser.get(f"{address}/{one}").text) for one in media_ids[::2]]
+    assert back == [[address], [address], [f"{address}?page=2"], [f"{address}?page=2"]]
+
+
+def test_shows_a_set_side_by_side(edition: Edition, media_ids: list[int]) -> None:
+    a, b, c = media_ids[:3]
+    find(edition.browser, (a, b, 0.99), (b, c, 0.98))
+
+    for media_id in (a, b, c):  # whichever of them the address names
+        page = edition.browser.get(f"/admin/duplicates/{media_id}").text
+
+        assert re.findall(r'<img src="/admin/duplicates/media/(\d+)/file"', page) == [str(a), str(b), str(c)]
+
+    assert current_section(page) == "Duplicates"
+    assert re.findall(r"<h2>(\w+\.jpg)</h2>", page) == ["red.jpg", "green.jpg", "blue.jpg"]
+    assert "3 duplicates, 99% alike" in page and f"{1000 - a} × 500" in page
+    assert '<body class="with-sidebar wide">' in page
+    assert neighbours(page) == [] and "1 of 1" not in page
+
+
+def test_leads_from_set_to_set(edition: Edition, media_ids: list[int]) -> None:
+    a, b, c, d, e, f = media_ids[:6]
+    find(edition.browser, (a, b, 1.0), (c, d, 0.99), (e, f, 0.98))
+
+    pages = [edition.browser.get(f"/admin/duplicates/{media_id}").text for media_id in (a, c, e)]
+
+    assert neighbours(pages[0]) == [(f"/{c}", "next")]
+    assert neighbours(pages[1]) == [(f"/{a}", "prev"), (f"/{e}", "next")]
+    assert neighbours(pages[2]) == [(f"/{c}", "prev")]
+    assert "2 of 3" in pages[1]
+
+
+def test_a_video_has_a_player_and_its_length(edition: Edition, media_ids: list[int]) -> None:
+    photo, video = media_ids[:2]
+    find(edition.browser, (photo, video, 0.99))
+    make_video(edition.browser, video)
+
+    page = edition.browser.get(f"/admin/duplicates/{photo}").text
+
+    assert f'<video src="/admin/duplicates/media/{video}/file"' in page
+    assert f'poster="/admin/duplicates/media/{video}/thumbnail?size=1024"' in page
+    assert re.findall(r"<dt>Length</dt><dd>([^<]+)</dd>", page) == ["0:02"]
+
+
+def test_what_browsers_do_not_show_has_a_large_thumbnail(edition: Edition, media_ids: list[int]) -> None:
+    first, second = media_ids[:2]
+    find(edition.browser, (first, second, 0.99))
+    with edition.browser.app.state.database.session() as session:
+        session.execute(update(Media).where(Media.id == first).values(mime_type="image/tiff"))
+        session.commit()
+
+    page = edition.browser.get(f"/admin/duplicates/{first}").text
+
+    assert f'<img src="/admin/duplicates/media/{first}/thumbnail?size=1024"' in page
+    assert f'<img src="/admin/duplicates/media/{second}/file"' in page
+
+
+def test_one_without_duplicates_has_no_page(edition: Edition, media_ids: list[int]) -> None:
+    find(edition.browser, (media_ids[0], media_ids[1], 0.99))
+
+    response = edition.browser.get(f"/admin/duplicates/{media_ids[2]}")
+
+    assert response.status_code == 404 and "has no duplicates any more" in response.text
+
+
+def test_the_files_are_for_the_admin_and_not_of_deleted_media(
+    edition: Edition, app_user: dict[str, str], media_ids: list[int]
+) -> None:
+    browser = edition.browser
+    kept, deleted = media_ids[:2]
+    browser.post("/api/v1/media/bulk-delete", json={"media_ids": [deleted]}, headers=app_user)
+
+    file = browser.get(f"/admin/duplicates/media/{kept}/file")
+    assert (file.status_code, file.content) == (200, jpeg_bytes("red", (8, 8)))
+    assert file.headers["cache-control"] == "private, no-store"
+    thumbnail = browser.get(f"/admin/duplicates/media/{kept}/thumbnail")
+    assert (thumbnail.status_code, thumbnail.headers["content-type"]) == (200, "image/webp")
+    assert browser.get(f"/admin/duplicates/media/{kept}/thumbnail", params={"size": 300}).status_code == 404
+    for name in ("file", "thumbnail"):
+        assert browser.get(f"/admin/duplicates/media/{deleted}/{name}").status_code == 404
+
+    browser.cookies.clear()  # logged out
+    for path in ("", f"/{kept}", f"/media/{kept}/file", f"/media/{kept}/thumbnail"):
+        response = browser.get(f"/admin/duplicates{path}", headers=app_user, follow_redirects=False)
+        assert response.status_code == 303 and response.headers["location"].startswith("/admin/login")

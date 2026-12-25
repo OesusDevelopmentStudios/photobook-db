@@ -8,8 +8,9 @@ from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
+from photobook_db.admin_web._media_files import browser_shows, file_response, thumbnail_response
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.media import DeletedItem, DeletionInfo, MediaRecord, MediaService
@@ -23,7 +24,6 @@ router = APIRouter(prefix="/recovery")
 NOT_IN_RECOVERY = "This photo or video is not in Recovery."
 MEDIA_GONE = "This photo or video is back already, or is deleted for good."
 DELETION_GONE = "This deletion was undone already, or is deleted for good."
-NOT_SHOWN_BY_BROWSERS = {"image/tiff", "image/jp2"}  # Safari aside: a large thumbnail stands in
 
 
 @router.get("", response_class=HTMLResponse)
@@ -109,7 +109,7 @@ def deleted_media_page(request: Request, session: AdminPage, media_id: Int64) ->
     context = {
         "session": session,
         "media": record,
-        "browser_shows_it": record.mime_type not in NOT_SHOWN_BY_BROWSERS,
+        "browser_shows_it": browser_shows(record),
         "deletion": deletion,
         "position": index + 1,
         "previous": deletion.items[index - 1] if index > 0 else None,
@@ -121,30 +121,14 @@ def deleted_media_page(request: Request, session: AdminPage, media_id: Int64) ->
 
 @router.get("/media/{media_id}/file")
 def deleted_media_file(request: Request, _session: AdminPage, media_id: Int64) -> FileResponse:
-    record = _deleted_media(request, media_id)
-    return FileResponse(
-        request.app.state.storage.absolute_path(record.storage_path),
-        media_type=record.mime_type,
-        filename=record.original_filename,
-        content_disposition_type="inline",
-        headers={"Cache-Control": "private, no-store"},  # once deleted for good, no copy stays in the browser
-    )
+    return file_response(request, _deleted_media(request, media_id))
 
 
 @router.get("/media/{media_id}/thumbnail")
 def deleted_media_thumbnail(
     request: Request, _session: AdminPage, media_id: Int64, size: int = THUMBNAIL_SIZES[0]
-) -> Response:
-    if size not in THUMBNAIL_SIZES:
-        raise PageError(404, "There is no thumbnail of this size.")
-
-    state = request.app.state
-    record = _deleted_media(request, media_id)
-    source = state.storage.absolute_path(record.storage_path)
-    thumbnail = state.previews.thumbnail_file(
-        source, record.sha256, size, record.revision, record.duration_ms
-    )
-    return FileResponse(thumbnail, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"})
+) -> FileResponse:
+    return thumbnail_response(request, _deleted_media(request, media_id), size)
 
 
 def time_left(deletion: DeletionInfo, now: datetime) -> str:
