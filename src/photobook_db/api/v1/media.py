@@ -24,6 +24,7 @@ from photobook_db.api.v1.dependencies import (
     StorageServiceDependency,
     StreamServiceDependency,
     TagsServiceDependency,
+    VariantsServiceDependency,
 )
 from photobook_db.api.v1.tags import TagWithCount
 from photobook_db.services.access import Restrictions
@@ -152,6 +153,18 @@ class DeletedCount(BaseModel):
 
 class ChangedMedia(BaseModel):
     items: list[MediaObject] = Field(description="Every media item of the request, in its order, as it is now")
+
+
+class VariantLink(BaseModel):
+    media_ids: list[Int64] = Field(
+        min_length=2, max_length=1000, description="The first one becomes the first variant you see"
+    )
+
+
+class VariantList(BaseModel):
+    items: list[MediaObject] = Field(
+        description="All variants you can see, this one included, the first one first; empty if there is no other"
+    )
 
 
 class Rotation(BaseModel):
@@ -293,6 +306,21 @@ def delete_many(
 
 
 @router.post(
+    "/variants",
+    summary="Link photos and videos as variants of each other, all or nothing",
+    description="Each keeps its own tags. Those that have variants already bring them along.",
+    responses=problem_responses(401, 404, 422),
+)
+def link_variants(
+    link: VariantLink,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+    variants: VariantsServiceDependency,
+) -> VariantList:
+    return _variant_list(variants.link(link.media_ids, restrictions), restrictions, media_service)
+
+
+@router.post(
     "/{media_id}/rotation",
     summary="Turn an image, saved into its file without losing quality",
     description=(
@@ -312,6 +340,48 @@ def rotate_media(
 @router.get("/{media_id}", summary="One photo or video", responses=problem_responses(401, 404, 422))
 def get_media(media_id: Int64, restrictions: CurrentRestrictions, media_service: MediaServiceDependency) -> MediaObject:
     return _media_object(media_service.get_visible_media(media_id, restrictions), restrictions)
+
+
+@router.get(
+    "/{media_id}/variants",
+    summary="The photos and videos linked with this one as variants",
+    responses=problem_responses(401, 404, 422),
+)
+def get_variants(
+    media_id: Int64,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+    variants: VariantsServiceDependency,
+) -> VariantList:
+    return _variant_list(variants.variants_of(media_id, restrictions), restrictions, media_service)
+
+
+@router.post(
+    "/{media_id}/variants/first",
+    summary="Make this the first of its variants, for everyone",
+    description="It goes ahead of all variants you can see. Without other variants, nothing changes.",
+    responses=problem_responses(401, 404, 422),
+)
+def put_variant_first(
+    media_id: Int64,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+    variants: VariantsServiceDependency,
+) -> VariantList:
+    return _variant_list(variants.put_first(media_id, restrictions), restrictions, media_service)
+
+
+@router.post(
+    "/{media_id}/variants/unlink",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Take this one out of its variants; the others stay linked",
+    description="Without other variants, nothing changes.",
+    responses=problem_responses(401, 404, 422),
+)
+def unlink_variant(
+    media_id: Int64, restrictions: CurrentRestrictions, variants: VariantsServiceDependency
+) -> None:
+    variants.unlink(media_id, restrictions)
 
 
 @router.get(
@@ -458,6 +528,11 @@ def create_stream_url(
     record = _visible_video(media_id, restrictions, media_service)
     grant = streams.grant(record.id, authentication.token_id)
     return StreamUrl(url=f"/api/v1/media/{record.id}/file?{grant.query()}", expires_at=grant.expires_at)
+
+
+def _variant_list(media_ids: list[int], restrictions: Restrictions, media_service: MediaService) -> VariantList:
+    records = media_service.get_media_list(media_ids)
+    return VariantList(items=[_media_object(record, restrictions) for record in records])
 
 
 def _visible_video(media_id: int, restrictions: Restrictions, media_service: MediaService) -> MediaRecord:

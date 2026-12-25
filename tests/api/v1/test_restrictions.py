@@ -187,6 +187,23 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
     assert albums == [("trip", 1, setup.safe_id)]
 
 
+def check_linking_refuses(client: TestClient, setup: Setup) -> None:
+    body = {"media_ids": [setup.safe_id, setup.private_id]}
+    assert client.post("/api/v1/media/variants", json=body, headers=setup.restricted_user).status_code == 404
+
+
+def check_variants_leave_it_out(client: TestClient, setup: Setup) -> None:
+    """Not even how many there are"""
+    expect_not_found("GET", "/api/v1/media/{media_id}/variants")(client, setup)
+    third_id = upload(client, setup.admin, jpeg_bytes("yellow", (8, 8)), tags=[]).json()["id"]
+    body = {"media_ids": [setup.private_id, setup.safe_id, third_id]}
+    assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 200
+
+    response = client.get(f"/api/v1/media/{setup.safe_id}/variants", headers=setup.restricted_user)
+    assert list(response.json()) == ["items"]
+    assert [item["id"] for item in response.json()["items"]] == [setup.safe_id, third_id]
+
+
 def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
     client.app.state.auth.update_user(setup.restricted_user_id, may_delete_media=True)
     body = {"media_ids": [setup.safe_id, setup.private_id]}
@@ -290,6 +307,14 @@ ACCESS_RULES = {
     ("POST", "/api/v1/media"): check_upload_refuses,
     ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
+    ("POST", "/api/v1/media/variants"): check_linking_refuses,
+    ("GET", "/api/v1/media/{media_id}/variants"): check_variants_leave_it_out,
+    ("POST", "/api/v1/media/{media_id}/variants/first"): expect_not_found(
+        "POST", "/api/v1/media/{media_id}/variants/first"
+    ),
+    ("POST", "/api/v1/media/{media_id}/variants/unlink"): expect_not_found(
+        "POST", "/api/v1/media/{media_id}/variants/unlink"
+    ),
     ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),
     ("GET", "/api/v1/media/{media_id}/tag-counts"): expect_not_found("GET", "/api/v1/media/{media_id}/tag-counts"),
     ("GET", "/api/v1/media/{media_id}/file"): expect_not_found("GET", "/api/v1/media/{media_id}/file"),

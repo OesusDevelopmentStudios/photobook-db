@@ -1053,6 +1053,20 @@ def test_the_update_lets_older_deletions_wait(database_path: Path) -> None:
     assert rows(database_path, "SELECT created_at FROM deletion WHERE id = 99") == [("2026-12-20 10:00:00",)]
 
 
+def test_the_update_links_no_variants(database_path: Path) -> None:
+    add_ratings(database_path)
+    migrate(database_path, "0014_delete_now")
+    before = schema(database_path)
+
+    migrate(database_path, "0015_variants")
+
+    assert set(rows(database_path, "SELECT variant_group, variant_rank FROM media")) == {(None, None)}
+
+    migrate(database_path, "0014_delete_now", downgrade=True)
+
+    assert schema(database_path) == before
+
+
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:
     assert rows(database_path, "SELECT kind FROM job") == []
 

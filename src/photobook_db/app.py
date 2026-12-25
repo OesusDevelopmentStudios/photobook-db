@@ -40,6 +40,7 @@ from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
 from photobook_db.services.server_management import ServerManagement
 from photobook_db.services.updates import UpdateCheck
+from photobook_db.services.variants import VariantsService
 from photobook_db.utils.access_log import hide_signatures_in_access_log
 from photobook_db.utils.problems import install_problem_handlers
 from photobook_db.utils.time import utc_now
@@ -87,6 +88,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.album_tag_admin = AlbumTagAdmin(database, app.state.albums)
         app.state.media = MediaService(database, app.state.tags, app.state.storage, settings)
         app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.previews)
+        app.state.variants = VariantsService(database)
         app.state.search = SearchService(database, app.state.tags.namespace_names)
         app.state.access = AccessService(database, app.state.tags.namespace_names)
         app.state.importer = ImporterService(

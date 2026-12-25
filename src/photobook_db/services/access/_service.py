@@ -4,7 +4,7 @@
 from collections.abc import Callable, Collection, Iterable
 from functools import cached_property
 
-from sqlalchemy import ColumnElement, and_, delete, not_, select, update
+from sqlalchemy import ColumnElement, and_, delete, not_, select, true, update
 
 from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Tag, User, UserRestriction
@@ -45,7 +45,11 @@ class Restrictions:
     def visible_media_filter(self) -> ColumnElement[bool]:
         """Added to every query that reads media: search, lookup by id, file, thumbnail, bulk changes. Deleted media
         are hidden from everyone, admins too."""
-        return and_(NOT_DELETED, *(not_(matching_condition(match)) for match in self._blocked))
+        return and_(NOT_DELETED, self.allowed_media_filter())
+
+    def allowed_media_filter(self) -> ColumnElement[bool]:
+        """What the user may see, deleted media too: only to look past a deletion, never to show anything."""
+        return and_(true(), *(not_(matching_condition(match)) for match in self._blocked))
 
     @cached_property
     def hidden_albums(self) -> frozenset[str]:

@@ -19,6 +19,7 @@ from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
+from photobook_db.services.variants import VariantsService
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
 
@@ -94,6 +95,10 @@ def stream_service(request: Request) -> StreamService:
     return request.app.state.streams
 
 
+def variants_service(request: Request) -> VariantsService:
+    return request.app.state.variants
+
+
 def current_authentication(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_token)],
     auth: Annotated[AuthService, Depends(auth_service)],
@@ -159,6 +164,7 @@ SameMachineDependency = Annotated[SameMachine, Depends(same_machine)]
 SearchServiceDependency = Annotated[SearchService, Depends(search_service)]
 StorageServiceDependency = Annotated[StorageService, Depends(storage_service)]
 StreamServiceDependency = Annotated[StreamService, Depends(stream_service)]
+VariantsServiceDependency = Annotated[VariantsService, Depends(variants_service)]
 CurrentAuthentication = Annotated[Authentication, Depends(current_authentication)]
 CurrentAdmin = Annotated[Authentication, Depends(current_admin)]
 CurrentRestrictions = Annotated[Restrictions, Depends(current_restrictions)]

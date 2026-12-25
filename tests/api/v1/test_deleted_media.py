@@ -91,6 +91,26 @@ def check_bulk_refuses(client: TestClient, setup: Setup) -> None:
     assert "general:beach" not in client.get(f"/api/v1/media/{setup.kept_id}", headers=setup.admin).json()["tags"]
 
 
+def check_linking_refuses(client: TestClient, setup: Setup) -> None:
+    body = {"media_ids": [setup.kept_id, setup.deleted_id]}
+    assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 404
+
+
+def check_variants_leave_it_out(client: TestClient, setup: Setup) -> None:
+    """Linked before it was deleted"""
+    expect_not_found("GET", "/api/v1/media/{media_id}/variants")(client, setup)
+    third_id = upload(client, setup.admin, jpeg_bytes("yellow", (8, 8)), tags=[]).json()["id"]
+    client.app.state.media.undo_media_deletion(setup.deleted_id)
+    body = {"media_ids": [setup.deleted_id, setup.kept_id, third_id]}
+    assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 200
+    deletion = {"media_ids": [setup.deleted_id]}
+    assert client.post("/api/v1/media/bulk-delete", json=deletion, headers=setup.admin).status_code == 200
+
+    for headers in everyone(setup):
+        items = client.get(f"/api/v1/media/{setup.kept_id}/variants", headers=headers).json()["items"]
+        assert [item["id"] for item in items] == [setup.kept_id, third_id]
+
+
 def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
     client.app.state.auth.update_user(setup.user_id, may_delete_media=True)
     body = {"media_ids": [setup.kept_id, setup.deleted_id]}
@@ -166,6 +186,14 @@ DELETED_RULES = {
     ("POST", "/api/v1/media"): check_upload_brings_it_back,
     ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
+    ("POST", "/api/v1/media/variants"): check_linking_refuses,
+    ("GET", "/api/v1/media/{media_id}/variants"): check_variants_leave_it_out,
+    ("POST", "/api/v1/media/{media_id}/variants/first"): expect_not_found(
+        "POST", "/api/v1/media/{media_id}/variants/first"
+    ),
+    ("POST", "/api/v1/media/{media_id}/variants/unlink"): expect_not_found(
+        "POST", "/api/v1/media/{media_id}/variants/unlink"
+    ),
     ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),
     ("GET", "/api/v1/media/{media_id}/tag-counts"): check_tag_counts_leave_it_out,
     ("GET", "/api/v1/media/{media_id}/file"): expect_not_found("GET", "/api/v1/media/{media_id}/file"),

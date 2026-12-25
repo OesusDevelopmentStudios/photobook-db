@@ -158,6 +158,7 @@ class Media(Base):
         # Keyset pagination sorts by these columns, with the id as tie-breaker.
         Index(None, "taken_at", "id"),
         Index(None, "imported_at", "id"),
+        Index(None, "variant_group", "variant_rank"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -189,6 +190,9 @@ class Media(Base):
     frame_rate: Mapped[float | None] = mapped_column(Float)
     # Set while the media item is deleted: hidden from everyone, until undone or deleted for good
     deletion_id: Mapped[int | None] = mapped_column(ForeignKey("deletion.id"), index=True)
+    # Media with the same number are variants of each other, in the order of their ranks; one alone in it has none
+    variant_group: Mapped[int | None]
+    variant_rank: Mapped[int | None]
 
 
 # Every query that shows or counts media leaves out deleted ones (Restrictions.visible_media_filter() includes it).
