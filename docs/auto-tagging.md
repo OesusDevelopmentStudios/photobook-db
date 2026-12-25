@@ -115,6 +115,9 @@ lists them, the most alike first; a click on a row opens it side by side in full
 one are its buttons:
 
 - **Open File**.
+- **Merge into This One** gives this one the tags of all others shown there and their places in albums, and moves the
+  others to **Recovery**. Where a photo or video has only one tag, such as its rating, and theirs differ, it asks which
+  one to keep. Bringing the others back does not take the tags off again.
 - **Link as Variants, This One First** links all that are shown there: the library then shows this one for them.
 - **Not a Duplicate**: this one is different from the others, and is not listed with them again.
 - **Remove** moves this one to **Recovery** at once.

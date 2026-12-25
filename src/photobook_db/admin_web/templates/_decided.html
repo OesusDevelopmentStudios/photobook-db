@@ -7,6 +7,8 @@
 <div class="success decided" role="status">
     {% if done == "removed" %}
     <span>{{ media.original_filename }} is in <a href="/admin/recovery/media/{{ media.id }}">Recovery</a>.</span>
+    {% elif done == "merged" %}
+    <span>The others are merged into {{ media.original_filename }} and are in <a href="/admin/recovery">Recovery</a>.</span>
     {% elif done == "linked" %}
     <span>{{ media.original_filename }} is the first of its variants.</span>
     {% else %}

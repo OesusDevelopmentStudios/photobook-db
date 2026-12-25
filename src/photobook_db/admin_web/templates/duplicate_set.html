@@ -50,6 +50,7 @@
                 {% endfor %}
                 <a class="icon-button" href="{{ path }}/file" title="Open File"
                    aria-label="Open {{ media.original_filename }}">{{ icon("open") }}</a>
+                {{ decision(media, "merge", "Merge into This One", "merge") }}
                 {{ decision(media, "link", "Link as Variants, This One First", "link") }}
                 {{ decision(media, "different", "Not a Duplicate", "different") }}
                 {{ decision(media, "remove", "Remove", "delete", " danger") }}

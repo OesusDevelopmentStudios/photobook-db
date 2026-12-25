@@ -1,23 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Photos and videos that are nearly the same, as the tagger found them, to be removed, linked as variants or said to be
-different; only in the auto-tagging edition."""
+"""Photos and videos that are nearly the same, as the tagger found them, to be merged, removed, linked as variants
+or said to be different; only in the auto-tagging edition."""
 
 from dataclasses import replace
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from photobook_db.admin_web._media_files import browser_shows, file_response, thumbnail_response
-from photobook_db.admin_web._session import AdminForm, AdminPage, PageError
+from photobook_db.admin_web._messages import problem_message
+from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._tagging import tagger
 from photobook_db.admin_web._templates import templates
 from photobook_db.services.access import Restrictions
+from photobook_db.services.auth import UserInfo
 from photobook_db.services.duplicates import DuplicateSet
 from photobook_db.services.media import MediaRecord
 from photobook_db.services.previews import THUMBNAIL_SIZES
+from photobook_db.services.tags import TagName
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
 
@@ -29,8 +32,20 @@ NO_LONGER_ALIKE = "This photo or video has no duplicates any more."
 NOTHING_TO_UNDO = "This was undone already."
 NOT_FOUND = "This photo or video does not exist."
 
-Decision = Literal["removed", "linked", "different"]
+Decision = Literal["merged", "removed", "linked", "different"]
 Shown = Annotated[list[Int64], Form()]  # the whole set as the page showed it: only that was decided about
+
+CHOICE_FIELD = "value-"  # and the namespace
+
+
+async def _choices(request: Request) -> dict[str, str]:
+    """By namespace, from a form with a field for each"""
+    fields = (await request.form()).items()
+    return {
+        name.removeprefix(CHOICE_FIELD): value
+        for name, value in fields
+        if name.startswith(CHOICE_FIELD) and isinstance(value, str)
+    }
 
 
 @router.get("", response_class=HTMLResponse)
@@ -82,13 +97,43 @@ def duplicate_set_page(
     return templates.TemplateResponse(request, "duplicate_set.html", context)
 
 
+@router.post("/{media_id}/merge", response_model=None)
+def merge(
+    request: Request,
+    session: AdminForm,
+    media_id: Int64,
+    shown: Shown,
+    choices: Annotated[dict[str, str], Depends(_choices)],
+) -> HTMLResponse | RedirectResponse:
+    """The others into this one. Asks first where they differ in a namespace with one value per item."""
+    sets = _sets(request)
+    index = _index_of(sets, media_id)
+    others = _others(sets[index], media_id, shown)
+    state = request.app.state
+    differing = state.media.differing_values(media_id, others)
+    chosen = {
+        namespace: value for namespace, values in differing.items()
+        for value in values if str(value) == choices.get(namespace)
+    }
+    if len(chosen) < len(differing):
+        return _merge_question(request, session, media_id, others, differing)
+
+    groups = [state.variants.variants_of(one, Restrictions([])) for one in (media_id, *others)]
+    try:
+        state.media.merge_duplicates(media_id, others, chosen, _as_deleting(session))
+    except Problem as problem:
+        raise PageError(problem.status, problem_message(problem)) from None
+
+    state.variants.take_places(media_id, others, groups)
+    return _next_set(request, sets, index, "merged", media_id)
+
+
 @router.post("/{media_id}/remove")
 def remove(request: Request, session: AdminForm, media_id: Int64) -> RedirectResponse:
     """Into Recovery, as if a user had deleted it; refused once it has no duplicate, so that one of them stays."""
     sets = _sets(request)
     index = _index_of(sets, media_id)
-    admin = replace(session.user, may_delete_media=True)  # the permission is for the app
-    request.app.state.media.delete_media([media_id], admin, Restrictions([]))
+    request.app.state.media.delete_media([media_id], _as_deleting(session), Restrictions([]))
     return _next_set(request, sets, index, "removed", media_id)
 
 
@@ -147,6 +192,27 @@ templates.env.filters.update(likeness=_likeness, playing_time=_playing_time)
 def _sets(request: Request) -> list[DuplicateSet]:
     tagger(request)  # else there is no such page
     return request.app.state.duplicates.list_sets()
+
+
+def _as_deleting(session: AdminSession) -> UserInfo:
+    """The permission to delete is for the app; here the admin always may."""
+    return replace(session.user, may_delete_media=True)
+
+
+def _merge_question(
+    request: Request, session: AdminSession, media_id: int, others: list[int], differing: dict[str, list[TagName]]
+) -> HTMLResponse:
+    records = request.app.state.media.get_media_list([media_id, *others])
+    context = {
+        "session": session,
+        "items": records,
+        "choices": {
+            namespace: [(value, [one for one in records if value in one.tags]) for value in values]
+            for namespace, values in differing.items()
+        },
+        "choice_field": CHOICE_FIELD,
+    }
+    return templates.TemplateResponse(request, "duplicate_merge.html", context)
 
 
 def _index_of(sets: list[DuplicateSet], media_id: int) -> int:

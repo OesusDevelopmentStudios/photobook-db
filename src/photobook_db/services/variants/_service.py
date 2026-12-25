@@ -75,6 +75,15 @@ class VariantsService:
 
         return _visible_variants(linked)
 
+    def take_places(self, media_id: int, other_ids: list[int], groups: list[list[int]]) -> None:
+        """For the admin, once an item stands for others that are deleted: it joins their variants, and is the first
+        if one of them was. groups: variants_of() each of them and the item, from before."""
+        everything = Restrictions([])
+        left = [one for group in groups for one in group if one != media_id and one not in other_ids]
+        if left:
+            first = next(group[0] for group in groups if group)
+            self.link([media_id if first in other_ids else first, media_id, *left], everything)
+
     def put_first(self, media_id: int, restrictions: Restrictions) -> list[int]:
         """Ahead of all variants the user sees. Gives them as variants_of() does; nothing changes if there is no other.
         Raises 404 not_found."""

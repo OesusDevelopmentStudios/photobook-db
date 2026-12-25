@@ -86,6 +86,31 @@ def test_an_item_given_twice_counts_once(library: Library) -> None:
     assert library.link("blue", "green", "blue") == ["blue", "green"]
 
 
+@pytest.mark.parametrize(
+    "groups, expected",
+    [
+        ([("green", "blue", "teal")], ["red", "blue", "teal"]),  # the removed one was the first
+        ([("blue", "green")], ["blue", "red"]),  # it was not
+        ([("navy", "red"), ("green", "blue")], ["navy", "red", "blue"]),  # both had variants
+        ([("red", "navy")], ["red", "navy"]),
+        ([("green", "red")], []),
+        ([], []),
+    ],
+)
+def test_one_item_takes_the_places_of_a_removed_one(
+    library: Library, groups: list[tuple[str, ...]], expected: list[str]
+) -> None:
+    library.add(*{"red", "green", "blue", "teal", "navy"} - set(library.ids))
+    for group in groups:
+        library.link(*group)
+    before = [library.variants.variants_of(library.ids[colour], EVERYTHING) for colour in ("red", "green")]
+    library.delete("green")
+
+    library.variants.take_places(library.ids["red"], [library.ids["green"]], before)
+
+    assert library.variants_of("red") == expected
+
+
 def test_linking_needs_two_different_items(library: Library) -> None:
     assert raised_problem(lambda: library.link("blue", "blue")).code == "validation_error"
 

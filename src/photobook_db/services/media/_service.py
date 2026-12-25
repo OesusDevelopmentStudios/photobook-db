@@ -3,7 +3,7 @@
 
 import logging
 from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 from typing import Literal
@@ -28,6 +28,7 @@ from photobook_db.services.media._automatic_tags import (
     may_add,
     may_take_back,
 )
+from photobook_db.services.media._merging import brought_tags, differing_values, stronger_origin
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
@@ -111,8 +112,6 @@ class MediaRecord:
     variant_group: int | None = None  # not for users: VariantsService says which variants they see
 
 
-# In a merge, an item that had both tags keeps the first of their origins.
-_ORIGIN_STRENGTH = ("user", "kept", "owner", "auto")
 _TAGGER_BATCH = 50  # items per transaction: the tagger's changes never hold up the users' for long
 # Ids in one IN (...): SQLite takes 32,766 values in one statement unless built with more
 _IDS_AT_ONCE = 10_000
@@ -403,20 +402,57 @@ class MediaService:
 
         unique_ids = list(dict.fromkeys(media_ids))
         with self._database.session() as session:
-            deletion = Deletion(user_id=user.id, created_at=utc_now())
-            session.add(deletion)
-            session.flush()  # for its id, and the write lock: no one else deletes them between the check and the change
-            deleted = session.execute(
-                update(Media)
-                .where(Media.id.in_(unique_ids), restrictions.visible_media_filter())
-                .values(deletion_id=deletion.id)
-            ).rowcount
-            if deleted != len(unique_ids):
-                raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
-
+            _delete(session, unique_ids, user, restrictions)
             session.commit()
 
         return len(unique_ids)
+
+    def differing_values(self, media_id: int, other_ids: list[int]) -> dict[str, list[TagName]]:
+        """What merge_duplicates() needs a choice for: by namespace with one value per item, the values these have, if
+        there are several, the suggested one first."""
+        with self._database.session() as session:
+            return self._differing_values(_tags_with_origins_of(session, [media_id, *other_ids]), media_id, other_ids)
+
+    def merge_duplicates(
+        self, media_id: int, other_ids: list[int], chosen: dict[str, TagName], user: UserInfo
+    ) -> None:
+        """For the admin: the item gets the others' tags, as brought_tags() says, and their places in the albums it is
+        not in; the others are deleted as one deletion. All or nothing: raises 404 not_found for one that does not
+        exist or is deleted, 409 value_not_chosen without one of differing_values() for each namespace there, 409
+        value_implied if another of the tags implies another value, and what a change of tags raises."""
+        everything = Restrictions([])
+        with self._database.session() as session:
+            _delete(session, other_ids, user, everything)  # first, for the write lock
+            media = session.scalar(select(Media).where(Media.id == media_id, NOT_DELETED))
+            if media is None:
+                raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
+
+            tags = _tags_with_origins_of(session, [media_id, *other_ids])
+            differing = self._differing_values(tags, media_id, other_ids)
+            if any(chosen.get(namespace) not in values for namespace, values in differing.items()):
+                raise Problem(409, "value_not_chosen", "Their tags differ", "Choose the value to keep.")
+
+            kept = dict(tags.get(media_id, []))
+            brought = brought_tags(
+                kept,
+                [dict(tags.get(other, [])) for other in other_ids],
+                {namespace: chosen[namespace] for namespace in differing},
+                _blocks_of(session, [media_id]).get(media_id, set()),
+            )
+            changed_ids = self._change_tags(
+                session, [media], [media_id], list(brought), set(), _no_check, brought=brought
+            )
+            _check_kept(_tags_of(session, [media_id])[media_id], [chosen[namespace] for namespace in differing])
+            _take_album_places(session, media_id, other_ids, [tag for tag in brought if tag not in kept])
+            session.commit()
+
+        self._move_files_to_layout(changed_ids)
+
+    def _differing_values(
+        self, tags: dict[int, list[tuple[TagName, str]]], media_id: int, other_ids: list[int]
+    ) -> dict[str, list[TagName]]:
+        kept, *others = (dict(tags.get(one, [])) for one in (media_id, *other_ids))
+        return differing_values(kept, others, self._tags.single_value_namespace_names(), self._tags.ratings())
 
     def deletions_kept_days(self) -> int:
         """How long a deletion can be undone"""
@@ -757,10 +793,11 @@ class MediaService:
         check: TagChangeCheck,
         by: Changer = "admin",
         merged: tuple[TagName, TagName] | None = None,
+        brought: dict[TagName, str] | None = None,
     ) -> list[int]:
         """Does not commit. Returns the ids of the media whose tags changed. merged: (old tag, new tag), the new one
-        replacing the old one, with the stronger origin of the two."""
-        rules = self._rules(session, check, by, merged)
+        replacing the old one, with the stronger origin of the two. brought: additions that keep these origins."""
+        rules = replace(self._rules(session, check, by, merged), brought=brought or {})
         current_tags = _tags_with_origins_of(session, media_ids)
         changes = [
             change
@@ -990,6 +1027,20 @@ class MediaService:
                 _logger.error("Could not move the file of media %s after a tag change: %s", media_id, error)
 
 
+def _delete(session: Session, media_ids: list[int], user: UserInfo, restrictions: Restrictions) -> None:
+    """As one deletion; does not commit. Raises 404 not_found for one the user cannot see."""
+    deletion = Deletion(user_id=user.id, created_at=utc_now())
+    session.add(deletion)
+    session.flush()  # for its id, and the write lock: no one else deletes them between the check and the change
+    deleted = session.execute(
+        update(Media)
+        .where(Media.id.in_(media_ids), restrictions.visible_media_filter())
+        .values(deletion_id=deletion.id)
+    ).rowcount
+    if deleted != len(media_ids):
+        raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
+
+
 def duplicate_media(sha256: str, existing_media_id: int | None) -> Problem:
     extra: dict[str, object] = {"sha256": sha256}
     if existing_media_id is not None:
@@ -1056,6 +1107,7 @@ class _ChangeRules:
     default_rating: TagName | None  # the most open one; None only in a library without ratings
     copyright_owners: dict[str, str]  # each copyright tag that has an owner, with its owner's name
     merged: tuple[TagName, TagName] | None = None
+    brought: dict[TagName, str] = field(default_factory=dict)  # those of the additions that have an origin already
 
 
 def _tag_change(
@@ -1078,11 +1130,11 @@ def _tag_change(
         rating = rules.default_rating
     new_tags = _completed(changed, rules, rating)
     # The category after the implications: one may bring another
-    outdated = _of_the_old_category(old_tags, new_tags) if rules.merged is None else set()
+    outdated = _of_the_old_category(old_tags, new_tags) - set(rules.brought) if rules.merged is None else set()
     if outdated:
         changed = [tag for tag in changed if tag not in outdated]
         new_tags = _completed(changed, rules, rating)
-    origins = _origins(new_tags, _merged_origins(old_tags, rules.merged), additions, rules.implications, rules.by)
+    origins = _origins(new_tags, _merged_origins(old_tags, rules), additions, rules.implications, rules.by)
     origins |= {tag: "owner" for tag in new_tags if _follows_from_owners(tag, changed)}
     if by_user:
         blocked += [
@@ -1174,14 +1226,20 @@ def _origins(
     return origins
 
 
-def _merged_origins(old_tags: dict[TagName, str], merged: tuple[TagName, TagName] | None) -> dict[TagName, str]:
-    """As if the item had the new tag with the stronger origin of the two."""
+def _merged_origins(old_tags: dict[TagName, str], rules: _ChangeRules) -> dict[TagName, str]:
+    """As if the item had the new tag, or those brought by its duplicates, with the stronger origin of the two."""
+    if rules.brought:
+        return old_tags | {
+            tag: stronger_origin(origin, old_tags.get(tag, origin)) for tag, origin in rules.brought.items()
+        }
+
+    merged = rules.merged
     if merged is None or merged[0] not in old_tags:
         return old_tags
 
     old_tag, new_tag = merged
     origins = [old_tags[old_tag], old_tags.get(new_tag, "auto")]
-    return {**old_tags, new_tag: min(origins, key=_ORIGIN_STRENGTH.index)}
+    return {**old_tags, new_tag: stronger_origin(*origins)}
 
 
 def _with_owners(tags: list[TagName], copyright_owners: dict[str, str]) -> list[TagName]:
@@ -1382,6 +1440,27 @@ def _place(session: Session, tag_id: int, media_ids: list[int], kept: dict[int, 
             for media_id, position in zip(media_ids, positions, strict=True)
         ],
     )
+
+
+def _check_kept(tags: list[TagName], chosen: list[TagName]) -> None:
+    lost = next((value for value in chosen if value not in tags), None)
+    if lost is not None:
+        detail = f"{lost} cannot be kept: another of their tags implies another {lost.namespace}."
+        raise Problem(409, "value_implied", "Their tags do not fit together", detail)
+
+
+def _take_album_places(session: Session, media_id: int, other_ids: list[int], new_tags: list[TagName]) -> None:
+    """In each album the item was just added to: the first place one of the others has there. They keep theirs too, for
+    when they come back."""
+    albums = [tag for tag in new_tags if tag.namespace == ALBUM_NAMESPACE]
+    links = media_tag.c
+    for tag_id in _tag_ids(session, albums):
+        place = select(func.min(links.position)).where(links.tag_id == tag_id, links.media_id.in_(other_ids))
+        session.execute(
+            update(media_tag)
+            .where(links.tag_id == tag_id, links.media_id == media_id)
+            .values(position=session.scalar(place))
+        )
 
 
 def _is_album(session: Session, tag_id: int) -> bool:

@@ -18,7 +18,7 @@ from photobook_db.services.auth import Role
 from photobook_db.services.auto_tagging import Fingerprints
 from photobook_db.services.auto_tagging._fingerprints import DuplicatePair
 
-from ..helpers import PASSWORD, jpeg_bytes, make_video, upload_jpeg
+from ..helpers import PASSWORD, change_tags, jpeg_bytes, make_video, upload_jpeg
 from .conftest import Edition, post
 from .test_menu import current_section, sections_in
 
@@ -261,7 +261,7 @@ def test_each_picture_has_its_buttons(edition: Edition, media_ids: list[int]) ->
 
     page = edition.browser.get(f"/admin/duplicates/{media_ids[0]}").text
 
-    names = ["Link as Variants, This One First", "Not a Duplicate", "Remove"]
+    names = ["Merge into This One", "Link as Variants, This One First", "Not a Duplicate", "Remove"]
     assert re.findall(r'<button type="submit" class="icon-button[^"]*"[^>]*\stitle="([^"]+)"', page) == names * 2
     assert 'aria-label="Remove: green.jpg"' in page
     assert "decided" not in page.split("</style>")[1]
@@ -351,7 +351,7 @@ def test_one_is_different_from_all_others_until_undone(edition: Edition, media_i
     assert post(edition.browser, address).status_code == 404
 
 
-@pytest.mark.parametrize("action", ["link", "different"])
+@pytest.mark.parametrize("action", ["merge", "link", "different"])
 def test_decides_only_about_what_the_page_showed(edition: Edition, media_ids: list[int], action: str) -> None:
     """The tagger may find more, or one may be deleted, while the page is open."""
     a, b, c, d = media_ids[:4]
@@ -361,8 +361,9 @@ def test_decides_only_about_what_the_page_showed(edition: Edition, media_ids: li
     assert sets(edition.browser) == [[a, b, c]]
     decide(edition.browser, a, action, [a, b, d])
 
-    assert sets(edition.browser) == [[b, c]]  # a pair of the two is left out either way
     assert variants(edition.browser, a) == ([a, b] if action == "link" else [])
+    assert c not in [item.id for one in edition.browser.app.state.media.list_deletions() for item in one.items]
+    assert sets(edition.browser) == ([] if action == "merge" else [[b, c]])
 
 
 def test_the_message_goes_once_it_is_no_longer_so(edition: Edition, media_ids: list[int]) -> None:
@@ -375,5 +376,71 @@ def test_the_message_goes_once_it_is_no_longer_so(edition: Edition, media_ids: l
 
 
 def test_the_standard_edition_decides_nothing(admin_browser: TestClient) -> None:
-    for action in ("remove", "link", "different", "different/undo"):
+    for action in ("merge", "remove", "link", "different", "different/undo"):
         assert post(admin_browser, f"/admin/duplicates/1/{action}", shown=["1", "2"]).status_code == 404
+
+
+def tag_texts(browser: TestClient, media_id: int) -> list[str]:
+    return [str(tag) for tag in browser.app.state.media.get_media(media_id).tags]
+
+
+def test_merges_the_others_into_the_chosen_one(
+    edition: Edition, app_user: dict[str, str], media_ids: list[int]
+) -> None:
+    browser = edition.browser
+    a, b, c, d, e = media_ids[:5]
+    find(browser, (a, b, 1.0), (b, c, 1.0), (d, e, 0.99))
+    change_tags(browser, app_user, a, ["sea", "album:trip"])
+    browser.app.state.variants.link([a, media_ids[6]], Restrictions([]))
+
+    response = decide(browser, b, "merge")
+
+    assert (response.status_code, response.headers["location"]) == (303, f"/admin/duplicates/{d}?done=merged&media={b}")
+    assert message(browser, response) == "The others are merged into green.jpg and are in Recovery."
+    assert {"general:sea", "album:trip"} <= set(tag_texts(browser, b))
+    assert variants(browser, b) == [b, media_ids[6]]
+    [deletion] = browser.app.state.media.list_deletions()
+    assert ({item.id for item in deletion.items}, deletion.username) == ({a, c}, "admin_user")
+
+
+def test_asks_which_value_to_keep(edition: Edition, app_user: dict[str, str], media_ids: list[int]) -> None:
+    browser = edition.browser
+    a, b = media_ids[:2]
+    find(browser, (a, b, 1.0))
+    change_tags(browser, app_user, b, ["rating:private"])
+
+    question = decide(browser, a, "merge")
+
+    assert question.status_code == 200 and "Merge into red.jpg" in question.text
+    assert re.findall(r'name="value-rating" value="([^"]+)"( checked)?>', question.text) == [
+        ("rating:private", " checked"), ("rating:public", "")
+    ]
+    having = re.findall(r"<label>.*?/media/(\d+)/thumbnail.*?</label>", question.text, re.DOTALL)
+    assert having == [str(b), str(a)]
+    shown = re.findall(r'name="shown" value="(\d+)"', question.text)
+    address = f"/admin/duplicates/{a}/merge"
+    assert f'action="{address}"' in question.text
+    assert browser.app.state.media.list_deletions() == []
+
+    assert post(browser, address, shown=shown, **{"value-rating": "rating:other"}).status_code == 200  # asks again
+    answer = post(browser, address, shown=shown, **{"value-rating": "rating:public"})
+
+    assert answer.status_code == 303
+    assert "rating:public" in tag_texts(browser, a) and sets(browser) == []
+
+
+def test_says_why_tags_cannot_be_merged(edition: Edition, app_user: dict[str, str], media_ids: list[int]) -> None:
+    browser = edition.browser
+    a, b = media_ids[:2]
+    find(browser, (a, b, 1.0))
+    change_tags(browser, app_user, a, ["category:scraps"])
+    change_tags(browser, app_user, b, ["category:sketchbook", "drawing"])
+    tags = browser.app.state.tags
+    tags.add_implication(tags.parse_tag("drawing"), tags.parse_tag("category:sketchbook"))
+
+    response = post(
+        browser, f"/admin/duplicates/{a}/merge", shown=[str(a), str(b)], **{"value-category": "category:scraps"}
+    )
+
+    assert response.status_code == 409 and "category:scraps cannot be kept" in response.text
+    assert sets(browser) == [[a, b]]
