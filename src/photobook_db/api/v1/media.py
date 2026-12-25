@@ -33,6 +33,7 @@ from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
 from photobook_db.services.search import DEFAULT_LIMIT, MAX_LIMIT, MediaKind, Order, SearchRequest, Sort
 from photobook_db.services.storage import StorageService
+from photobook_db.services.variants import VariantsService
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem, problem_responses, validation_error, validation_errors
 from photobook_db.utils.time import as_utc
@@ -101,6 +102,7 @@ class MediaObject(BaseModel):
     )
     links: MediaLinks
     media_kind: Literal["image", "video"]
+    variant_count: int = Field(description="How many variants you can see, this one included; 0 if there is no other")
     video: VideoDetails | None = Field(
         default=None, exclude_if=lambda value: value is None, description="Videos only; an image's object has none"
     )
@@ -211,6 +213,7 @@ def search_media(
     restrictions: CurrentRestrictions,
     search: SearchServiceDependency,
     media_service: MediaServiceDependency,
+    variants: VariantsServiceDependency,
     q: SearchText = "",
     sort: Annotated[Sort, Query(description="album: the order media were added to `album`; needs it")] = Sort.TAKEN_AT,
     order: Annotated[Order, Query(description="Ignored for sort=random and sort=album")] = Order.DESC,
@@ -219,6 +222,10 @@ def search_media(
     cursor: Annotated[str | None, Query(max_length=500, description="next_cursor of the previous page")] = None,
     album: AlbumName = None,
     media_kind: MediaKindFilter = None,
+    variants_of: Annotated[
+        Int64 | None,
+        Query(description="A media id: only this item and its variants, i.e. the one that shows for them in a search"),
+    ] = None,
 ) -> MediaList:
     request = SearchRequest(
         query=q,
@@ -229,13 +236,17 @@ def search_media(
         cursor=cursor,
         album=album,
         media_kind=media_kind,
+        variants_of=variants_of,
     )
     visible_media = restrictions.visible_media_filter()
     hidden_albums = restrictions.hidden_albums
     page = search.search(request, visible_media, hidden_albums)
-    total = search.count(q, visible_media, album, media_kind, hidden_albums) if cursor is None else None
+    total = None
+    if cursor is None:
+        total = search.count(q, visible_media, album, media_kind, hidden_albums, variants_of)
+
     return MediaList(
-        items=[_media_object(record, restrictions) for record in media_service.get_media_list(page.media_ids)],
+        items=_media_objects(media_service.get_media_list(page.media_ids), restrictions, variants),
         next_cursor=page.next_cursor,
         total=total,
     )
@@ -256,6 +267,7 @@ async def upload_media(
     importer: ImporterServiceDependency,
     import_failures: ImportFailuresDependency,
     uploads: UploadsInProgressDependency,
+    variants: VariantsServiceDependency,
 ) -> MediaObject:
     # Async only to stream the file in; the database and the files are used from the thread pool.
     incoming = await run_in_threadpool(importer.new_incoming_path)
@@ -279,7 +291,7 @@ async def upload_media(
             raise
 
     response.headers["Location"] = f"/api/v1/media/{record.id}"
-    return _media_object(record, restrictions)
+    return await run_in_threadpool(_media_object, record, restrictions, variants)
 
 
 @router.post(
@@ -289,11 +301,14 @@ async def upload_media(
     responses=problem_responses(401, 404, 422),
 )
 def change_tags_of_many(
-    changes: BulkTagChanges, restrictions: CurrentRestrictions, media_service: MediaServiceDependency
+    changes: BulkTagChanges,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+    variants: VariantsServiceDependency,
 ) -> ChangedMedia:
     media_service.change_tags_of_many(changes.media_ids, changes.add_tags, changes.remove_tags, restrictions)
     records = media_service.get_media_list(list(dict.fromkeys(changes.media_ids)))
-    return ChangedMedia(items=[_media_object(record, restrictions) for record in records])
+    return ChangedMedia(items=_media_objects(records, restrictions, variants))
 
 
 @router.post(
@@ -324,7 +339,7 @@ def link_variants(
     media_service: MediaServiceDependency,
     variants: VariantsServiceDependency,
 ) -> VariantList:
-    return _variant_list(variants.link(link.media_ids, restrictions), restrictions, media_service)
+    return _variant_list(variants.link(link.media_ids, restrictions), restrictions, media_service, variants)
 
 
 @router.post(
@@ -338,15 +353,23 @@ def link_variants(
     responses=problem_responses(401, 404, 422),
 )
 def rotate_media(
-    media_id: Int64, rotation: Rotation, restrictions: CurrentRestrictions, rotations: RotationServiceDependency
+    media_id: Int64,
+    rotation: Rotation,
+    restrictions: CurrentRestrictions,
+    rotations: RotationServiceDependency,
+    variants: VariantsServiceDependency,
 ) -> MediaObject:
-    record = rotations.rotate(media_id, rotation.degrees, restrictions)
-    return _media_object(record, restrictions)
+    return _media_object(rotations.rotate(media_id, rotation.degrees, restrictions), restrictions, variants)
 
 
 @router.get("/{media_id}", summary="One photo or video", responses=problem_responses(401, 404, 422))
-def get_media(media_id: Int64, restrictions: CurrentRestrictions, media_service: MediaServiceDependency) -> MediaObject:
-    return _media_object(media_service.get_visible_media(media_id, restrictions), restrictions)
+def get_media(
+    media_id: Int64,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+    variants: VariantsServiceDependency,
+) -> MediaObject:
+    return _media_object(media_service.get_visible_media(media_id, restrictions), restrictions, variants)
 
 
 @router.get(
@@ -360,7 +383,7 @@ def get_variants(
     media_service: MediaServiceDependency,
     variants: VariantsServiceDependency,
 ) -> VariantList:
-    return _variant_list(variants.variants_of(media_id, restrictions), restrictions, media_service)
+    return _variant_list(variants.variants_of(media_id, restrictions), restrictions, media_service, variants)
 
 
 @router.post(
@@ -375,7 +398,7 @@ def put_variant_first(
     media_service: MediaServiceDependency,
     variants: VariantsServiceDependency,
 ) -> VariantList:
-    return _variant_list(variants.put_first(media_id, restrictions), restrictions, media_service)
+    return _variant_list(variants.put_first(media_id, restrictions), restrictions, media_service, variants)
 
 
 @router.post(
@@ -537,9 +560,10 @@ def create_stream_url(
     return StreamUrl(url=f"/api/v1/media/{record.id}/file?{grant.query()}", expires_at=grant.expires_at)
 
 
-def _variant_list(media_ids: list[int], restrictions: Restrictions, media_service: MediaService) -> VariantList:
-    records = media_service.get_media_list(media_ids)
-    return VariantList(items=[_media_object(record, restrictions) for record in records])
+def _variant_list(
+    media_ids: list[int], restrictions: Restrictions, media_service: MediaService, variants: VariantsService
+) -> VariantList:
+    return VariantList(items=_media_objects(media_service.get_media_list(media_ids), restrictions, variants))
 
 
 def _visible_video(media_id: int, restrictions: Restrictions, media_service: MediaService) -> MediaRecord:
@@ -575,7 +599,20 @@ def _client_has(request: Request, etag: str) -> bool:
     return etag in (tag.strip() for tag in if_none_match.split(",")) or if_none_match.strip() == "*"
 
 
-def _media_object(record: MediaRecord, restrictions: Restrictions) -> MediaObject:
+def _media_object(record: MediaRecord, restrictions: Restrictions, variants: VariantsService) -> MediaObject:
+    [media_object] = _media_objects([record], restrictions, variants)
+    return media_object
+
+
+def _media_objects(
+    records: list[MediaRecord], restrictions: Restrictions, variants: VariantsService
+) -> list[MediaObject]:
+    groups = {record.variant_group for record in records if record.variant_group is not None}
+    counts = variants.visible_counts(groups, restrictions)
+    return [_to_media_object(record, restrictions, counts.get(record.variant_group, 0)) for record in records]
+
+
+def _to_media_object(record: MediaRecord, restrictions: Restrictions, variant_count: int) -> MediaObject:
     base = media_path(record.id)
     rev = revision_query(record.revision)
     return MediaObject(
@@ -604,6 +641,7 @@ def _media_object(record: MediaRecord, restrictions: Restrictions) -> MediaObjec
             storyboard=f"{base}/storyboard" if record.media_kind == "video" else None,
         ),
         media_kind=record.media_kind,  # type: ignore[arg-type]
+        variant_count=variant_count,
         video=_video_details(record),
     )
 

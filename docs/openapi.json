@@ -425,6 +425,25 @@
               "title": "Media Kind"
             },
             "description": "Only images or only videos; left out: both"
+          },
+          {
+            "name": "variants_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A media id: only this item and its variants, i.e. the one that shows for them in a search",
+              "title": "Variants Of"
+            },
+            "description": "A media id: only this item and its variants, i.e. the one that shows for them in a search"
           }
         ],
         "responses": {
@@ -3401,6 +3420,11 @@
             ],
             "title": "Media Kind"
           },
+          "variant_count": {
+            "type": "integer",
+            "title": "Variant Count",
+            "description": "How many variants you can see, this one included; 0 if there is no other"
+          },
           "video": {
             "anyOf": [
               {
@@ -3434,7 +3458,8 @@
           "tags",
           "auto_tags",
           "links",
-          "media_kind"
+          "media_kind",
+          "variant_count"
         ],
         "title": "MediaObject"
       },

@@ -14,7 +14,7 @@ from sqlalchemy import update
 
 from photobook_db.db.models import Media
 
-from ...helpers import PASSWORD, change_tags, delete_media, make_video, restrict, upload_jpeg
+from ...helpers import PASSWORD, change_tags, delete_media, jpeg_bytes, make_video, restrict, upload, upload_jpeg
 from .conftest import token_headers
 
 TAGS = {
@@ -133,6 +133,67 @@ def test_unlinked_ones_show_again(client: TestClient, library: Library) -> None:
     assert client.post(path, headers=library.admin).status_code == 204
 
     assert library.found() == ["red", "yellow", "green", "grey"]
+
+
+def test_the_one_that_shows_for_an_items_variants(library: Library) -> None:
+    """Which tile stands for them in a list, asked with any one of them"""
+    for colour in ("red", "green", "blue"):
+        variants_of = library.ids[colour]
+        assert library.found(variants_of=variants_of) == ["red"]
+        assert library.found(variants_of=variants_of, q="summer") == ["green"]
+        assert library.found(variants_of=variants_of, q="date:2002-06-01") == []
+
+    library.tag(["blue"], "album:trip")
+    assert library.found(variants_of=library.ids["red"], album="trip") == ["blue"]
+
+
+def test_an_item_without_variants_shows_for_itself(library: Library) -> None:
+    assert library.found(variants_of=library.ids["grey"]) == ["grey"]
+    assert library.found(variants_of=library.ids["grey"], q="summer") == []
+
+
+def test_asking_with_an_unseen_item_gives_nothing(library: Library) -> None:
+    """Else its variants would tell that it exists."""
+    assert library.found(library.limited, variants_of=library.ids["green"]) == ["green"]
+    assert library.found(library.limited, variants_of=library.ids["red"]) == []
+    assert library.found(library.limited, variants_of=9999) == []
+
+
+def test_media_tell_how_many_variants_the_user_sees(client: TestClient, library: Library) -> None:
+    def counts(headers: dict[str, str]) -> dict[str, int]:
+        items = client.get("/api/v1/media", headers=headers).json()["items"]
+        return {library.colour(item["id"]): item["variant_count"] for item in items}
+
+    def own_count(colour: str, headers: dict[str, str]) -> int:
+        return client.get(f"/api/v1/media/{library.ids[colour]}", headers=headers).json()["variant_count"]
+
+    assert counts(library.admin) == {"red": 3, "yellow": 0, "grey": 0}
+    assert counts(library.limited) == {"green": 2, "yellow": 0, "grey": 0}
+    assert own_count("blue", library.admin) == 3
+
+    delete_media(client, library.limited, library.ids["green"])
+
+    assert own_count("blue", library.admin) == 2
+    assert own_count("blue", library.limited) == 0  # it is left alone with the red one: nothing tells
+
+
+def test_every_answer_with_media_tells_their_variants(client: TestClient, library: Library) -> None:
+    green = library.ids["green"]
+    path = f"/api/v1/media/{green}"
+    retagged = change_tags(client, library.admin, green, ["beach"]).json()["items"]
+    variants = client.get(f"{path}/variants", headers=library.admin).json()["items"]
+    first = client.post(f"{path}/variants/first", headers=library.admin).json()["items"]
+    rotated = client.post(f"{path}/rotation", json={"degrees": 90}, headers=library.admin).json()
+
+    assert {item["variant_count"] for item in [*retagged, *variants, *first, rotated]} == {3}
+
+
+def test_a_deleted_variant_uploaded_again_tells_its_variants(client: TestClient, library: Library) -> None:
+    delete_media(client, library.limited, library.ids["green"])
+
+    response = upload(client, library.admin, jpeg_bytes("green", (8, 8)))
+
+    assert (response.json()["id"], response.json()["variant_count"]) == (library.ids["green"], 3)
 
 
 def test_an_album_shows_the_first_of_the_variants_in_it(library: Library) -> None:

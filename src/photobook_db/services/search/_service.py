@@ -47,6 +47,7 @@ class SearchRequest:
     cursor: str | None = None
     album: str | None = None
     media_kind: MediaKind | None = None  # None: both
+    variants_of: int | None = None  # a media id: only this item and its variants
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,10 @@ class SearchService:
         sort_key = _sort_key(request.sort, request.seed, links)
         descending = request.sort not in (Sort.RANDOM, Sort.ALBUM) and request.order == Order.DESC
         statement = _in_album(select(Media.id, sort_key), links)
-        conditions = [matching_condition(tree, hidden_albums), visible_media, _of_kind(request.media_kind)]
+        conditions = [
+            matching_condition(tree, hidden_albums), visible_media, _of_kind(request.media_kind),
+            _in_group_of(request.variants_of, visible_media),
+        ]
         statement = statement.where(*conditions, _is_first_variant(links, conditions))
         if request.cursor is not None:
             last_value, last_id = _page_end(request.cursor, request.sort)
@@ -98,12 +102,16 @@ class SearchService:
         album: str | None = None,
         media_kind: MediaKind | None = None,
         hidden_albums: Collection[str] = (),
+        variants_of: int | None = None,
     ) -> int:
         """Raises 400 invalid_query or 422 invalid_tag."""
         tree = parse_query(query, self._namespace_names())
         links = None if album is None else _album_links(album, hidden_albums)
         statement = _in_album(select(func.count(Media.id)), links)
-        conditions = [matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind)]
+        conditions = [
+            matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind),
+            _in_group_of(variants_of, visible_media),
+        ]
         statement = statement.where(*conditions, _is_first_variant(links, conditions))
         with self._database.session() as session:
             return session.scalar(statement) or 0
@@ -111,6 +119,16 @@ class SearchService:
 
 def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
     return true() if media_kind is None else Media.media_kind == media_kind.value
+
+
+def _in_group_of(media_id: int | None, visible_media: ColumnElement[bool]) -> ColumnElement[bool]:
+    """Nothing for an item the user cannot see: its variants would tell that it exists."""
+    if media_id is None:
+        return true()
+
+    # Its own look at the media table, not the search's row
+    group = select(Media.variant_group).where(Media.id == media_id, visible_media).correlate(None).scalar_subquery()
+    return or_(Media.id == media_id, Media.variant_group == group)
 
 
 def _album_links(album: str, hidden_albums: Collection[str]) -> Subquery:

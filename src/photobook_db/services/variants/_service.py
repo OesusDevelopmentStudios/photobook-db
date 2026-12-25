@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from sqlalchemy import bindparam, func, select, update
@@ -36,6 +37,20 @@ class VariantsService:
         not_found."""
         with self._database.session() as session:
             return _visible_variants(_group_of(session, media_id, restrictions))
+
+    def visible_counts(self, groups: Collection[int], restrictions: Restrictions) -> dict[int, int]:
+        """How many variants the user sees of each of these groups; without groups of which they see fewer than two."""
+        if not groups:
+            return {}
+
+        counts = (
+            select(Media.variant_group, func.count())
+            .where(Media.variant_group.in_(groups), restrictions.visible_media_filter())
+            .group_by(Media.variant_group)
+            .having(func.count() > 1)
+        )
+        with self._database.session() as session:
+            return dict(session.execute(counts).all())
 
     def link(self, media_ids: list[int], restrictions: Restrictions) -> list[int]:
         """The groups they are in become one, with all their members; the first of media_ids then is the first variant

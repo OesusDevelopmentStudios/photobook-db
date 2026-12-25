@@ -108,6 +108,7 @@ class MediaRecord:
     audio_codec: str | None = None  # None: no sound
     bitrate: int | None = None
     frame_rate: float | None = None
+    variant_group: int | None = None  # not for users: VariantsService says which variants they see
 
 
 # In a merge, an item that had both tags keeps the first of their origins.
@@ -1484,6 +1485,7 @@ def _record_with_tags(media: Media, tags_with_origins: list[tuple[TagName, str]]
         audio_codec=media.audio_codec,
         bitrate=media.bitrate,
         frame_rate=media.frame_rate,
+        variant_group=media.variant_group,
     )
 
 
