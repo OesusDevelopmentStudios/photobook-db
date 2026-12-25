@@ -71,6 +71,18 @@ def neighbours(page: str) -> list[tuple[str, str]]:
     return re.findall(r'href="/admin/duplicates([^"]*)" rel="(\w+)"', page)
 
 
+def greyed_out(page: str) -> list[str]:
+    """What the buttons without anywhere to go say"""
+    buttons = re.findall(r'<button type="button"([^>]*) disabled>(.*?)</button>', page, re.DOTALL)
+    return [title[1] if (title := re.search(r'title="([^"]+)"', given)) else text for given, text in buttons]
+
+
+def found(page: str) -> str:
+    """The number in the box above the table"""
+    [number] = re.findall(r'<span class="tile-name">Found</span>\s*<strong>([^<]+)</strong>', page)
+    return number
+
+
 def test_only_the_auto_tagging_edition_has_the_page(admin_browser: TestClient) -> None:
     assert "Duplicates" not in sections_in(admin_browser.get("/admin").text)
     assert admin_browser.get("/admin/duplicates").status_code == 404
@@ -93,7 +105,7 @@ def test_a_row_is_a_set_and_opens_it(edition: Edition, media_ids: list[int]) -> 
     first, second = rows(page)
     assert (links(first), thumbnails(first), numbers(first)) == ([c], [c, d, e], ["3", "100%"])
     assert (links(second), thumbnails(second), numbers(second)) == ([a], [a, b], ["2", "98.4%"])
-    assert "2 sets of photos and videos" in page and "page 1" not in page
+    assert found(page) == "2" and 'class="page-steps"' not in page
 
 
 def test_a_row_shows_a_few_thumbnails(edition: Edition, media_ids: list[int]) -> None:
@@ -104,7 +116,7 @@ def test_a_row_shows_a_few_thumbnails(edition: Edition, media_ids: list[int]) ->
     [row] = rows(page)
     assert thumbnails(row) == media_ids[:6]
     assert "+2 more" in row and numbers(row)[0] == "8"
-    assert "1 set of photos and videos" in page
+    assert found(page) == "1"
 
 
 def test_a_long_list_has_pages(edition: Edition, media_ids: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,9 +128,11 @@ def test_a_long_list_has_pages(edition: Edition, media_ids: list[int], monkeypat
 
     assert links(edition.browser.get(address).text) == links(first) == [media_ids[0], media_ids[2]]
     assert links(second) == links(after) == [media_ids[4], media_ids[6]]
-    assert neighbours(first) == [("?page=2", "next")]
-    assert neighbours(second) == neighbours(after) == [("?page=1", "prev")]
-    assert "4 sets" in second and "page 2 of 2" in second
+    # Above and below the table, an arrow each way
+    assert neighbours(first) == [("?page=2", "next")] * 2
+    assert neighbours(second) == neighbours(after) == [("?page=1", "prev")] * 2
+    assert (greyed_out(first), greyed_out(second)) == (["Previous page"] * 2, ["Next page"] * 2)
+    assert found(second) == "4" and second.count("Page 2/2") == 2
     assert edition.browser.get(address, params={"page": 0}).status_code == 422
 
     back = [re.findall(r'back" href="([^"]+)"', edition.browser.get(f"{address}/{one}").text) for one in media_ids[::2]]
@@ -138,7 +152,7 @@ def test_shows_a_set_side_by_side(edition: Edition, media_ids: list[int]) -> Non
     assert re.findall(r"<h2>(\w+\.jpg)</h2>", page) == ["red.jpg", "green.jpg", "blue.jpg"]
     assert "3 duplicates, 99% alike" in page and f"{1000 - a} × 500" in page
     assert '<body class="with-sidebar wide">' in page
-    assert neighbours(page) == [] and "1 of 1" not in page
+    assert neighbours(page) == [] and greyed_out(page) == ["Previous", "Next"]
 
 
 def test_leads_from_set_to_set(edition: Edition, media_ids: list[int]) -> None:
@@ -150,6 +164,7 @@ def test_leads_from_set_to_set(edition: Edition, media_ids: list[int]) -> None:
     assert neighbours(pages[0]) == [(f"/{c}", "next")]
     assert neighbours(pages[1]) == [(f"/{a}", "prev"), (f"/{e}", "next")]
     assert neighbours(pages[2]) == [(f"/{c}", "prev")]
+    assert [greyed_out(page) for page in pages] == [["Previous"], [], ["Next"]]
     assert "2 of 3" in pages[1]
 
 

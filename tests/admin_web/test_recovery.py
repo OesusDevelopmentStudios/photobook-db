@@ -228,6 +228,8 @@ def test_leads_through_what_was_deleted_together(admin_browser: TestClient, app_
     assert neighbours(pages[1]) == [(str(first), "prev"), (str(third), "next")]
     assert neighbours(pages[2]) == [(str(second), "prev")]
     assert "2 of 3" in pages[1]
+    greyed_out = [re.findall(r'class="secondary" disabled>(\w+)</button>', page) for page in pages]
+    assert greyed_out == [["Previous"], [], ["Next"]]
 
 
 def test_a_deleted_photo_is_for_the_admin_only(admin_browser: TestClient, app_user: dict[str, str]) -> None:

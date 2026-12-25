@@ -2,7 +2,7 @@
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {# One deleted photo or video in full, and the way to the others deleted with it #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button %}
+{% from "_buttons.html" import back_button, step_button %}
 {% from "_icons.html" import icon %}
 {% set path = "/admin/recovery/media/" ~ media.id %}
 {% block title %}{{ media.original_filename }}{% endblock %}
@@ -11,13 +11,9 @@
 {% block content %}
 {% if deletion.media_count > 1 %}
 <nav class="steps" aria-label="Deleted together">
-    {% if previous is not none %}
-    <a class="button secondary" href="/admin/recovery/media/{{ previous.id }}" rel="prev">Previous</a>
-    {% endif %}
+    {{ step_button("/admin/recovery/media/" ~ previous.id if previous is not none else none, "Previous", "prev") }}
     <span class="hint">{{ position }} of {{ deletion.media_count }}</span>
-    {% if next is not none %}
-    <a class="button secondary" href="/admin/recovery/media/{{ next.id }}" rel="next">Next</a>
-    {% endif %}
+    {{ step_button("/admin/recovery/media/" ~ next.id if next is not none else none, "Next", "next") }}
 </nav>
 {% endif %}
 
