@@ -228,7 +228,8 @@ class MediaService:
             # The new tag exists afterwards, even if no media item had the old one.
             new_tag_ids = tag_ids_of(session, additions)
             keep_level(session, old_tag_id, new_tag_ids)
-            tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id == old_tag_id)
+            # The media of the new tag too: it may imply more now.
+            tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_([old_tag_id, *new_tag_ids]))
             media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
             added_times = added_times_of(session, old_tag_id)
             had_new_tag = set(added_times_of(session, new_tag_ids[0])) if new_tag_ids else set()
@@ -236,9 +237,6 @@ class MediaService:
             if new_tag is None:
                 delete_implications(session, [old_tag_id])
             else:
-                # The media of the new tag too: it may imply more now.
-                tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_([old_tag_id, *new_tag_ids]))
-                media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
                 self._move_implications(session, old_tag, new_tag, old_tag_id, new_tag_ids[0], tagged_ids)
                 move_blocks(session, old_tag_id, new_tag_ids[0])
             merged = None if new_tag is None else (old_tag, new_tag)
@@ -649,9 +647,9 @@ class MediaService:
 
     def completed_tags(self, tags: list[TagName], check: TagChangeCheck | None = None) -> list[TagName]:
         """The tags an item given these ends up with: also what they imply, their owners and a rating, the most open
-        one if they bring none. Raises what `check`
-        raises (a user's restrictions), then 422 implication_conflict for two implied values of a single-value
-        namespace: in this order, so that a user never learns of a tag the restrictions hide."""
+        one if they bring none. Raises what `check` raises (a user's restrictions), then 422 implication_conflict for
+        two implied values of a single-value namespace: in this order, so that a user never learns of a tag the
+        restrictions hide."""
         with self._database.session() as session:
             rules = self._rules(session, check or no_check, "admin")
 
