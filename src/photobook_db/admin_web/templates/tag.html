@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button %}
+{% from "_buttons.html" import back_button, icon_submit %}
 {% block title %}{{ tag }}{% endblock %}
 {% block heading %}{{ kind | capitalize }} <code>{{ tag }}</code>{% endblock %}
 {% block back %}{{ back_button(tags_path, "Back to the ratings" if namespace.name == "rating" else "Back to the namespace") }}{% endblock %}
@@ -28,7 +28,12 @@ moves the affected files to their new folders.
 {% if owners_allowed and admin_may_change %}
 <h2>Owner</h2>
 {% if tag.owner %}
-<p>Owned by <a href="{{ owner_path }}"><code>copyright:{{ tag.owner }}</code></a>.</p>
+<form method="post" action="{{ tag_path }}/owner" class="field-with-button">
+    <span>Owned by <a href="{{ owner_path }}"><code>copyright:{{ tag.owner }}</code></a></span>
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="owner" value="">
+    {{ icon_submit("remove", "Remove Owner") }}
+</form>
 {% else %}
 <p>No owner.</p>
 {% endif %}
@@ -37,15 +42,8 @@ moves the affected files to their new folders.
     <input name="owner" required list="owners" autocomplete="off" spellcheck="false" aria-label="Owner"
            placeholder="An owner, such as a studio or an artist" value="{{ typed_owner }}">
     <datalist id="owners">{% for name in owner_names %}<option value="{{ name }}">{% endfor %}</datalist>
-    <button type="submit">{{ "Change Owner" if tag.owner else "Set Owner" }}</button>
+    {{ icon_submit("apply", "Change Owner" if tag.owner else "Set Owner") }}
 </form>
-{% if tag.owner %}
-<form method="post" action="{{ tag_path }}/owner">
-    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-    <input type="hidden" name="owner" value="">
-    <button type="submit" class="secondary">Remove Owner</button>
-</form>
-{% endif %}
 {% if tag.namespace == "copyright" %}
 <p class="hint">It stays this tag; its photos and videos, and those of the tags it owns, get the owner's copyright tag
 too, after asking.</p>
@@ -80,7 +78,7 @@ merge.</p>
             <form method="post" action="{{ tag_path }}/implications/remove">
                 <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
                 <input type="hidden" name="implied" value="{{ implied }}">
-                <button type="submit" class="secondary" aria-label="Remove {{ implied }}">Remove</button>
+                {{ icon_submit("remove", "Remove", "Remove " ~ implied) }}
             </form>
         </td>
     </tr>
@@ -104,7 +102,7 @@ merge.</p>
     <input id="implied-tag" name="implied" required list="implied-tags" autocomplete="off" spellcheck="false"
            aria-label="Implied tag" placeholder="Tag" value="{{ typed_implied }}">
     <datalist id="implied-tags">{% for name in suggestions %}<option value="{{ name }}">{% endfor %}</datalist>
-    <button type="submit">Add</button>
+    {{ icon_submit("add", "Add") }}
 </form>
 <p class="hint">Every photo and video with the {{ kind }} gets the tags it implies, now and from now on. They keep them
 when the implication goes.</p>
@@ -124,7 +122,7 @@ when the implication goes.</p>
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
     <input type="hidden" name="from_tag_page" value="true">
     <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New name" value="{{ new_tag }}">
-    <button type="submit">Rename</button>
+    {{ icon_submit("apply", "Rename") }}
 </form>
 <p class="hint">Renaming to an existing {{ kind }} merges the two, after asking. A tag stays in its namespace. Restricted
 tags follow.</p>

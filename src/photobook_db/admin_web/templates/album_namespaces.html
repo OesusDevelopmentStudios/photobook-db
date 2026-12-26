@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import pencil_icon %}
+{% from "_buttons.html" import icon_disabled, icon_link %}
 {% block title %}Album Tags{% endblock %}
 {% block heading %}Album Tags{% endblock %}
 {% block content %}
@@ -27,15 +27,13 @@
         <td>{% if namespace.single_value %}one{% else %}any number{% endif %}</td>
         <td>{% if namespace.is_builtin %}built-in{% else %}custom{% endif %}</td>
         <td class="row-actions">
-            <a class="button secondary" href="{{ tags_path }}">
-                {%- if namespace.user_editable %}{{ pencil_icon() }} Edit{% else %}View{% endif -%}
-            </a>
+            {% set action = "Edit" if namespace.user_editable else "View" %}
+            {{ icon_link(tags_path, action | lower, action, action ~ " " ~ namespace.name) }}
             {% if namespace.is_builtin %}
-            <span class="disabled-reason" title="Built-in namespaces cannot be removed.">
-                <button type="button" class="danger" disabled>Remove</button>
-            </span>
+            {{ icon_disabled("delete", "Remove " ~ namespace.name, "Built-in namespaces cannot be removed.") }}
             {% else %}
-            <a class="button danger" href="/admin/album-tags/{{ namespace.name }}/delete">Remove</a>
+            {{ icon_link("/admin/album-tags/" ~ namespace.name ~ "/delete", "delete", "Remove…",
+                         "Remove " ~ namespace.name ~ "…", danger=true) }}
             {% endif %}
         </td>
     </tr>

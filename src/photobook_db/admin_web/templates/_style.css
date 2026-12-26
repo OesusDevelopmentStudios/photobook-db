@@ -200,7 +200,8 @@ fieldset {
 legend { padding: 0 0.4rem; }
 .field-with-button { display: flex; gap: 0.5rem; align-items: center; }
 .field-with-button button { margin-top: 0; flex: none; }
-table + .field-with-button { margin-top: 1rem; }  /* a field to add a row, under the rows */
+/* A field to add a row, under the rows, or to change what the line above says */
+table + .field-with-button, .field-with-button + .field-with-button { margin-top: 1rem; }
 input, textarea, select {
     box-sizing: border-box; padding: 0.4rem 0.5rem; font: inherit;
     background: var(--view); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
@@ -255,7 +256,7 @@ a.button.back {
 }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
-.toolbar form { display: flex; gap: 0.5rem; flex: 1; max-width: 40rem; }
+.toolbar form { display: flex; align-items: center; gap: 0.5rem; flex: 1; max-width: 40rem; }
 .toolbar button, .toolbar a.button { margin-top: 0; }
 .toolbar a.button { margin-left: auto; }
 .toolbar-actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
@@ -286,12 +287,11 @@ th[aria-sort] a.sort::after { margin-left: 0.4rem; font-size: 0.7em; vertical-al
 th[aria-sort="ascending"] a.sort::after { content: "▲"; }
 th[aria-sort="descending"] a.sort::after { content: "▼"; }
 tr:has(td):hover { background: var(--hover); }
-td form button, td .disabled-reason button, td a.button { margin-top: 0; }  /* a button in a row sits on its middle line */
+td form button, td .disabled-reason button { margin-top: 0; }  /* a button in a row sits on its middle line */
 /* A row's buttons, at its right end. A rename field opens under them, over the rows below. */
 td.row-actions { position: relative; }
 .row-actions { text-align: right; white-space: nowrap; }
 .row-actions > * { display: inline-block; margin-left: 0.4rem; vertical-align: middle; }
-.row-actions a.button { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0; }
 .icon-button {
     display: inline-flex; align-items: center; justify-content: center;
     box-sizing: border-box; width: 2.1rem; height: 2.1rem;

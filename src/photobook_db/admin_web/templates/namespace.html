@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button, pencil_icon %}
+{% from "_buttons.html" import back_button, icon_submit %}
+{% from "_icons.html" import icon %}
 {% block title %}Namespace {{ namespace.name }}{% endblock %}
 {% block heading %}Namespace <code>{{ namespace.name }}:</code>{% endblock %}
 {% block back %}{{ back_button("/admin/namespaces", "Back to all namespaces") }}{% endblock %}
@@ -44,7 +45,7 @@ new folders.{% endif %}</p>
                          else "A tag nothing has yet, so that users get it as a suggestion" %}
     <input name="tag_name" required autocomplete="off" spellcheck="false" value="{{ new_tag_name }}"
            aria-label="New {{ kind }}" placeholder="{{ placeholder }}">
-    <button type="submit">Add {{ kind | capitalize }}</button>
+    {{ icon_submit("add", "Add " ~ kind | capitalize) }}
 </form>
 {% else %}
 <p class="hint">The server sets these tags from the files themselves,
@@ -57,7 +58,7 @@ so they cannot be added, renamed or deleted here.</p>
         <input name="search" type="search" value="{{ search }}" placeholder="{{ kind | capitalize }}s starting with…"
                aria-label="{{ kind | capitalize }}s starting with" spellcheck="false">
         <input type="hidden" name="sort" value="{{ sort }}">
-        <button type="submit" class="secondary">Search</button>
+        {{ icon_submit("search", "Search") }}
     </form>
 </div>
 
@@ -78,7 +79,7 @@ so they cannot be added, renamed or deleted here.</p>
         <td class="row-actions">
             <details class="rename"{% if refused %} open{% endif %}>
                 <summary class="icon-button" title="Rename {{ match.tag }}" aria-label="Rename {{ match.tag }}">
-                    {{ pencil_icon() }}
+                    {{ icon("edit") }}
                 </summary>
                 <form method="post" action="{{ tag_path }}/rename" class="field-with-button">
                     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
@@ -87,7 +88,7 @@ so they cannot be added, renamed or deleted here.</p>
                     <input type="hidden" name="sort" value="{{ sort }}">
                     <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New tag"
                            value="{{ renaming.new_tag if refused else match.tag.name_with_owner() }}">
-                    <button type="submit">Rename</button>
+                    {{ icon_submit("apply", "Rename") }}
                 </form>
             </details>
         </td>

@@ -2,8 +2,7 @@
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {# One deleted photo or video in full, and the way to the others deleted with it #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button, step_button %}
-{% from "_icons.html" import icon %}
+{% from "_buttons.html" import back_button, icon_link, icon_submit, step_button %}
 {% set path = "/admin/recovery/media/" ~ media.id %}
 {% block title %}{{ media.original_filename }}{% endblock %}
 {% block heading %}{{ media.original_filename }}{% endblock %}
@@ -34,9 +33,8 @@
 
 <form method="post" action="{{ path }}/undo" class="icon-buttons">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-    <button type="submit" class="icon-button" title="Bring Back" aria-label="Bring Back">{{ icon("undo") }}</button>
-    <a class="icon-button" href="{{ path }}/file" title="Open File" aria-label="Open File">{{ icon("open") }}</a>
-    <a class="icon-button danger" href="{{ path }}/delete" title="Delete Permanently…"
-       aria-label="Delete Permanently…">{{ icon("delete") }}</a>
+    {{ icon_submit("undo", "Bring Back") }}
+    {{ icon_link(path ~ "/file", "open", "Open File") }}
+    {{ icon_link(path ~ "/delete", "delete", "Delete Permanently…", danger=true) }}
 </form>
 {% endblock %}

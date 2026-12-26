@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import pencil_icon %}
+{% from "_buttons.html" import icon_link, icon_submit %}
 {% from "_icons.html" import icon %}
 {% block title %}Ratings{% endblock %}
 {% block heading %}Ratings{% endblock %}
@@ -48,16 +48,16 @@ the affected files to their new folders.</p>
                     aria-label="Move {{ name }} down"{% if loop.last %} disabled{% endif %}>{{ icon("down") }}</button>
             <details class="rename">
                 <summary class="icon-button" title="Rename {{ name }}" aria-label="Rename {{ name }}">
-                    {{ pencil_icon() }}
+                    {{ icon("edit") }}
                 </summary>
                 <form method="post" action="{{ path }}/rename" class="field-with-button">
                     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
                     <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New name"
                            value="{{ name }}">
-                    <button type="submit">Rename</button>
+                    {{ icon_submit("apply", "Rename") }}
                 </form>
             </details>
-            <a class="button secondary" href="{{ path }}/delete">Delete…</a>
+            {{ icon_link(path ~ "/delete", "delete", "Delete…", "Delete " ~ name ~ "…", danger=true) }}
         </td>
     </tr>
     {% endfor %}
@@ -69,7 +69,7 @@ the affected files to their new folders.</p>
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
     <input name="name" required autocomplete="off" spellcheck="false" value="{{ typed }}" aria-label="New rating"
            placeholder="Name">
-    <button type="submit">Add Rating</button>
+    {{ icon_submit("add", "Add Rating") }}
 </form>
 <script src="/admin/static/ratings.js"></script>
 {% endblock %}

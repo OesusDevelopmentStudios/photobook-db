@@ -123,9 +123,9 @@ def listed_tags(page: str) -> list[str]:
 def test_each_namespace_has_an_edit_button(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/namespaces").text
 
-    assert re.search(r'<a class="button secondary" href="/admin/namespaces/author/tags">\s*<svg', page)
+    assert '<a class="icon-button" href="/admin/namespaces/author/tags" title="Edit"' in page
     assert "<td><code>author:</code></td>" in page  # the name itself is no link
-    assert '<a class="button secondary" href="/admin/namespaces/meta/tags">View</a>' in page  # nothing to edit
+    assert '<a class="icon-button" href="/admin/namespaces/meta/tags" title="View"' in page  # nothing to edit
 
 
 def test_shows_the_namespace_and_its_tags(admin_browser: TestClient) -> None:

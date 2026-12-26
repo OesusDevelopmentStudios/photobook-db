@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button %}
+{% from "_buttons.html" import back_button, icon_submit %}
 {% block title %}User {{ user.username }}{% endblock %}
 {% block heading %}User {{ user.username }}{% if user.role == "admin" %} <span class="hint">(admin)</span>{% endif %}{% endblock %}
 {% block back %}{{ back_button("/admin/users", "Back to all users") }}{% endblock %}
@@ -38,7 +38,7 @@
         <td>
             <form method="post" action="/admin/users/{{ user.id }}/devices/{{ device.id }}/revoke">
                 <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-                <button type="submit" class="secondary">Log out</button>
+                {{ icon_submit("log-out", "Log Out", "Log out " ~ device.device_name) }}
             </form>
         </td>
     </tr>

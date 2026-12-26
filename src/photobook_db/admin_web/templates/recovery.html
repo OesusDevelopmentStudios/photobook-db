@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_icons.html" import icon %}
+{% from "_buttons.html" import icon_link, icon_submit %}
 {% block title %}Recovery{% endblock %}
 {% block heading %}Recovery{% endblock %}
 {% block content %}
@@ -29,10 +29,8 @@
         <td>{{ deletion.created_at | utc }}</td>
         <td>{{ left }}</td>
         <td class="row-actions">
-            <a class="icon-button" href="/admin/recovery/{{ deletion.id }}/undo" title="Bring Back…"
-               aria-label="Bring Back…">{{ icon("undo") }}</a>
-            <a class="icon-button danger" href="/admin/recovery/{{ deletion.id }}/delete" title="Delete Permanently…"
-               aria-label="Delete Permanently…">{{ icon("delete") }}</a>
+            {{ icon_link("/admin/recovery/" ~ deletion.id ~ "/undo", "undo", "Bring Back…") }}
+            {{ icon_link("/admin/recovery/" ~ deletion.id ~ "/delete", "delete", "Delete Permanently…", danger=true) }}
         </td>
     </tr>
     {% if many %}
@@ -50,12 +48,10 @@
                         </a>
                         <form method="post" action="/admin/recovery/media/{{ item.id }}/undo">
                             <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-                            <button type="submit" class="icon-button" title="Bring Back"
-                                    aria-label="Bring Back {{ item.original_filename }}">{{ icon("undo") }}</button>
+                            {{ icon_submit("undo", "Bring Back", "Bring Back " ~ item.original_filename) }}
                         </form>
-                        <a class="icon-button danger" href="/admin/recovery/media/{{ item.id }}/delete"
-                           title="Delete Permanently…"
-                           aria-label="Delete {{ item.original_filename }} Permanently…">{{ icon("delete") }}</a>
+                        {{ icon_link("/admin/recovery/media/" ~ item.id ~ "/delete", "delete", "Delete Permanently…",
+                                     "Delete " ~ item.original_filename ~ " Permanently…", danger=true) }}
                     </li>
                     {% endfor %}
                 </ul>

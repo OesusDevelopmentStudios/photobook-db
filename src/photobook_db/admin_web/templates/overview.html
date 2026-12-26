@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
+{% from "_buttons.html" import icon_submit %}
 {% from "_folders.html" import host_folder %}
 {% from "_jobs.html" import job_title, job_status, job_progress %}
 {% block title %}Overview{% endblock %}
@@ -127,7 +128,7 @@
         <td class="button-cell">
             <form method="post" action="/admin/warnings/{{ failure.id }}/dismiss">
                 <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-                <button type="submit" class="secondary">Dismiss</button>
+                {{ icon_submit("remove", "Dismiss") }}
             </form>
         </td>
     </tr>

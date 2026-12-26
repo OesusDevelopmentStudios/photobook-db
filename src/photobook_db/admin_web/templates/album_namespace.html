@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button, pencil_icon %}
+{% from "_buttons.html" import back_button, icon_link, icon_submit %}
+{% from "_icons.html" import icon %}
 {% block title %}Album namespace {{ namespace.name }}{% endblock %}
 {% block heading %}Album namespace <code>{{ namespace.name }}:</code>{% endblock %}
 {% block back %}{{ back_button("/admin/album-tags", "Back to all album namespaces") }}{% endblock %}
@@ -34,7 +35,7 @@
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
     <input name="tag_name" required autocomplete="off" spellcheck="false" value="{{ new_tag_name }}"
            aria-label="New {{ kind }}">
-    <button type="submit">Add {{ kind | capitalize }}</button>
+    {{ icon_submit("add", "Add " ~ kind | capitalize) }}
 </form>
 {% else %}
 <p class="hint">The server sets these tags, so they cannot be added, renamed or deleted here.</p>
@@ -46,7 +47,7 @@
         <input name="search" type="search" value="{{ search }}" placeholder="{{ kind | capitalize }}s starting with…"
                aria-label="{{ kind | capitalize }}s starting with" spellcheck="false">
         <input type="hidden" name="sort" value="{{ sort }}">
-        <button type="submit" class="secondary">Search</button>
+        {{ icon_submit("search", "Search") }}
     </form>
 </div>
 
@@ -67,7 +68,7 @@
         <td class="row-actions">
             <details class="rename"{% if refused %} open{% endif %}>
                 <summary class="icon-button" title="Rename {{ use.tag }}" aria-label="Rename {{ use.tag }}">
-                    {{ pencil_icon() }}
+                    {{ icon("edit") }}
                 </summary>
                 <form method="post" action="{{ tag_path }}/rename" class="field-with-button">
                     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
@@ -75,10 +76,10 @@
                     <input type="hidden" name="sort" value="{{ sort }}">
                     <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New name"
                            value="{{ renaming[1] if refused else use.tag.name }}">
-                    <button type="submit">Rename</button>
+                    {{ icon_submit("apply", "Rename") }}
                 </form>
             </details>
-            <a class="button secondary" href="{{ tag_path }}/delete" aria-label="Delete {{ use.tag }}">Delete</a>
+            {{ icon_link(tag_path ~ "/delete", "delete", "Delete…", "Delete " ~ use.tag ~ "…", danger=true) }}
         </td>
         {% endif %}
     </tr>

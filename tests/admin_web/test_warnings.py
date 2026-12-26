@@ -46,9 +46,9 @@ def test_lists_the_warnings_newest_first(admin_browser: TestClient) -> None:
     when = r"\d{4}-\d\d-\d\d \d\d:\d\d UTC"
     first, second = warning_rows(page)
     too_large = "File too large The server accepts videos of at most 1000 bytes."
-    assert re.fullmatch(f"{when} sample_user waves.mp4 {too_large} Dismiss", first)
+    assert re.fullmatch(f"{when} sample_user waves.mp4 {too_large}", first)
     damaged = "Not a supported image The image data is damaged."
-    assert re.fullmatch(f"{when} sample_user notes.jpg {damaged} Dismiss", second)
+    assert re.fullmatch(f"{when} sample_user notes.jpg {damaged}", second)
     assert page.index("<h2>Warnings</h2>") < page.index("<h2>Finished jobs</h2>")
     assert "Each is forgotten 30 days later." in page
 
@@ -60,7 +60,7 @@ def test_a_warning_without_a_name_or_user(admin_browser: TestClient) -> None:
 
     [row] = warning_rows(admin_browser.get("/admin").text)
 
-    assert row.endswith("a removed user no name given Not a supported image The image data is damaged. Dismiss")
+    assert row.endswith("a removed user no name given Not a supported image The image data is damaged.")
 
 
 def test_dismisses_one(admin_browser: TestClient) -> None:

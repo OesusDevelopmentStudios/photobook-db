@@ -341,7 +341,7 @@ def test_a_tag_page_has_an_owner_section(admin_browser: TestClient, tags: TagsSe
     assert "<h2>Owner</h2>\n\n<p>No owner.</p>" in page
     assert '<form method="post" action="/admin/namespaces/general/tags/summer/owner"' in page
     assert '<datalist id="owners"><option value="studio_a"></datalist>' in page
-    assert "Set Owner</button>" in page and "Remove Owner" not in page
+    assert 'aria-label="Set Owner"' in page and "Remove Owner" not in page
 
 
 @pytest.mark.parametrize("path", ["rating/tags/public", "meta/tags/jpeg"])
@@ -375,8 +375,8 @@ def test_setting_an_owner_asks_then_changes_every_item(
     assert location == "/admin/namespaces/general/tags/summer%40studio_a?renamed_from=general%3Asummer"
     assert tags.media_count(TagName("general", "summer", "studio_a")) == 3
     page = admin_browser.get(location).text
-    assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>.' in page
-    assert "Change Owner</button>" in page and "Remove Owner</button>" in page
+    assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>' in page
+    assert 'aria-label="Change Owner"' in page and 'aria-label="Remove Owner"' in page
 
 
 # A copyright tag is one tag of its name: it gets the owner itself, and its page keeps its address.
@@ -395,7 +395,7 @@ def test_a_copyright_tag_gets_an_owner_after_asking(
     response = post(admin_browser, f"{path}/owner", owner="Studio A", confirmed="true")
     assert response.headers["location"] == f"{path}?renamed_from=copyright%3Agame_a"
     page = admin_browser.get(path).text
-    assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>.' in page
+    assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>' in page
     assert tags.copyright_owners() == {"game_a": "studio_a"}
     assert tags.media_count(TagName("copyright", "studio_a")) == 3  # the items of summer@game_a
 

@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
+{% from "_buttons.html" import icon_submit %}
 {% block title %}Users{% endblock %}
 {% block heading %}Users{% endblock %}
 {% block content %}
@@ -8,7 +9,7 @@
     <form method="get" action="/admin/users" role="search">
         <input name="search" type="search" value="{{ search }}" placeholder="Search by username"
                aria-label="Search by username">
-        <button type="submit" class="secondary">Search</button>
+        {{ icon_submit("search", "Search") }}
     </form>
     <a class="button" href="/admin/users/new">+ Add New User</a>
 </div>
