@@ -111,7 +111,7 @@
         </form>
     </div>
 </div>
-<p class="hint">Uploads refused for the file itself. Each is forgotten {{ failure_lifetime_days }} days later.</p>
+<p class="hint">Refused uploads of the last {{ failure_lifetime_days }} days</p>
 <table class="warnings">
     <tr><th>When</th><th>By</th><th>File</th><th>Problem</th><th></th></tr>
     {% for failure in import_failures %}

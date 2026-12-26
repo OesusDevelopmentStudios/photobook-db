@@ -15,13 +15,13 @@
     <label>Name
         <input name="name" required autocomplete="off" spellcheck="false" value="{{ name }}" placeholder="weather">
     </label>
-    <span class="hint">Letters a–z, digits and “_”. <code>year</code>, <code>month</code> and <code>date</code> are
-        search fields, so they cannot be used.</span>
+    <span class="hint">Letters a–z, digits and “_”, but not <code>year</code>, <code>month</code> or
+        <code>date</code>.</span>
     <label>
         <input type="checkbox" name="single_value" value="true"{% if single_value %} checked{% endif %}>
         One tag per {{ tagged }}
     </label>
-    <span class="hint">Like <code>category</code>: a new tag in this namespace replaces the old one.</span>
+    <span class="hint">A new one replaces the old one, as with <code>category</code>.</span>
     <button type="submit">Create namespace</button>
 </form>
 {% endblock %}

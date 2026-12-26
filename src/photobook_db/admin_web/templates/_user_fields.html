@@ -2,6 +2,7 @@
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {# The fields a new and an existing user share. `limits_fields` is false for the admin account, which has neither limits
    nor the delete permission. #}
+{% from "_buttons.html" import help %}
 <label>Username
     <input name="username" required autocomplete="off" value="{{ form.username }}">
 </label>
@@ -20,14 +21,14 @@
 <label>Restricted tags
     <textarea name="restricted_tags" rows="4" spellcheck="false">{{ form.restricted_tags }}</textarea>
 </label>
-<span class="hint">One tag per line, e.g. <code>general:draft</code>, or <code>*</code> at the end for many, e.g.
-    <code>character:*</code>. The user can neither see photos and videos with any of them nor give them. They may name
-    tags that do not exist yet.</span>
+<span class="hint">One per line, e.g. <code>general:draft</code> or <code>character:*</code>
+    {{ help("The user can neither see photos and videos with any of these tags nor give the tags. Tags that do not exist "
+            ~ "yet can be named too.") }}</span>
 <label>
     <input type="checkbox" name="may_delete_media" value="true"{% if form.may_delete_media %} checked{% endif %}>
     May delete photos and videos
 </label>
-<span class="hint">Any photo or video the user can see, from the app.</span>
+<span class="hint">All they can see</span>
 {% else %}
 <p class="hint">The admin account sees everything.</p>
 {% endif %}

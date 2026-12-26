@@ -187,7 +187,7 @@ def test_says_why_a_tag_cannot_be_added(admin_browser: TestClient, tag_name: str
 def test_the_meta_namespace_takes_no_new_tags(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/namespaces/meta/tags").text
 
-    assert "cannot be added, renamed or deleted here" in page
+    assert "The server sets these tags from the files." in page
     assert 'name="tag_name"' not in page
     assert post(admin_browser, "/admin/namespaces/meta/tags", tag_name="video").status_code == 422
 
@@ -246,7 +246,7 @@ def test_the_category_page_lists_its_values(admin_browser: TestClient) -> None:
     assert "<dt>Values</dt><dd>fixed: photos and videos may have only the values listed here</dd>" in page
     assert "<h2>Add a value</h2>" in page and "<h2>Values</h2>" in page
     assert listed_tags(page) == ["artwork", "photo"]  # nothing has either: by name
-    assert "deleting one takes it off all of them" in page
+    assert "Every photo and video with the value follows a change." in page
 
 
 def test_adds_a_category_value(admin_browser: TestClient, tags: TagsService) -> None:

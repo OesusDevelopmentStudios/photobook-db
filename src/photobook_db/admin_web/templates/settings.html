@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
+{% from "_buttons.html" import help %}
 {% from "_folders.html" import host_folder %}
 {% from "_tagging_live.html" import computer %}
 {% block title %}Settings{% endblock %}
@@ -93,10 +94,9 @@
         {% if section == "general" %}
         <form method="post" action="/admin/settings/accent">
             <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-            <div class="setting" id="accent-color">
-                <span class="hint">The accent colour of these pages. Pick the one your Plasma desktop uses to match
-                    it.</span>
-                <div class="swatches" role="group" aria-label="Accent colour">
+            <fieldset class="choices setting" id="accent-color">
+                <legend>Accent colour</legend>
+                <div class="swatches">
                     {% for name, color in plasma_accent_colors %}
                     <button type="submit" class="swatch" name="accent_color" value="{{ color }}"
                             style="--swatch: {{ color }}" title="{{ name }}" aria-label="{{ name }}"
@@ -112,7 +112,7 @@
                     <span class="hint">In use: <code>{{ accent_color }}</code></span>
                     {% endif %}
                 </div>
-            </div>
+            </fieldset>
         </form>
 
         {% elif section == "uploads" %}
@@ -124,8 +124,7 @@
                            value="{{ form.max_image_upload_mib }}"
                            min="{{ image_upload_limit_mib[0] }}" max="{{ image_upload_limit_mib[1] }}">
                 </label>
-                <span class="hint">The largest image that can be uploaded, from {{ image_upload_limit_mib[0] }} to
-                    {{ image_upload_limit_mib[1] }} MiB.</span>
+                <span class="hint">{{ image_upload_limit_mib[0] }}–{{ image_upload_limit_mib[1] }} MiB</span>
             </div>
             <div class="setting" id="video-upload-limit">
                 <label>Video upload limit (MiB)
@@ -133,8 +132,7 @@
                            value="{{ form.max_video_upload_mib }}"
                            min="{{ video_upload_limit_mib[0] }}" max="{{ video_upload_limit_mib[1] }}">
                 </label>
-                <span class="hint">The largest video that can be uploaded, from {{ video_upload_limit_mib[0] }} to
-                    {{ video_upload_limit_mib[1] }} MiB.</span>
+                <span class="hint">{{ video_upload_limit_mib[0] }}–{{ video_upload_limit_mib[1] }} MiB</span>
             </div>
             <button type="submit">Save</button>
         </form>
@@ -146,10 +144,8 @@
                 <label>Path template
                     <input name="path_template" required spellcheck="false" value="{{ form.path_template }}">
                 </label>
-                <span class="hint">The folders each photo or video is stored in, e.g.
-                    <code>{category}/{author}/{year}</code>. Placeholders are namespaces, <code>{year}</code> and
-                    <code>{month}</code>.
-                    A change moves every file in the background.</span>
+                <span class="hint">Any namespace, <code>{year}</code> and <code>{month}</code>, e.g.
+                    <code>{category}/{author}/{year}</code>. A change moves every file, in the background.</span>
             </div>
             <button type="submit">Save</button>
         </form>
@@ -160,9 +156,9 @@
                     <input name="days_in_recovery" type="number" required step="1" value="{{ days_in_recovery }}"
                            min="{{ days_in_recovery_range[0] }}" max="{{ days_in_recovery_range[1] }}">
                 </label>
-                <span class="hint">How long deleted photos and videos can be brought back before they are deleted for
-                    good, from {{ days_in_recovery_range[0] }} to {{ days_in_recovery_range[1] }} days. A change counts
-                    for what is in <a href="/admin/recovery">Recovery</a> already.</span>
+                <span class="hint">{{ days_in_recovery_range[0] }}–{{ days_in_recovery_range[1] }} days
+                    {{ help("How long deleted photos and videos can be brought back. A change also counts for those "
+                            ~ "deleted already.") }}</span>
             </div>
             <button type="submit">Save</button>
         </form>
@@ -170,8 +166,8 @@
             <dl>
                 <dt>Library folder</dt><dd>{{ host_folder(library_folder) }}</dd>
             </dl>
-            <p class="hint">The library folder is set when the server starts (<code>PHOTOBOOK_LIBRARY_DIR</code>). In
-                the container install.sh sets up, <a href="/admin/settings?section=server">Server</a> moves it.</p>
+            <p class="hint">{% if manageable %}Can be moved under <a href="/admin/settings?section=server">Server</a>.
+                {%- else %}Set with <code>PHOTOBOOK_LIBRARY_DIR</code> when the server starts.{% endif %}</p>
         </div>
 
         {% elif section == "tagging" %}
@@ -238,8 +234,9 @@
                     <input type="checkbox" name="update_check" value="true"{% if update_check %} checked{% endif %}>
                     Check for new photobook-db versions
                 </label>
-                <span class="hint">Once a day the server asks GitHub for photobook-db's latest release, sending only
-                    its own version. A newer one is shown at the top of these pages and to the app's users.</span>
+                <span class="hint">Once a day, from GitHub
+                    {{ help("The server sends only its own version. A newer one shows at the top of these pages and to "
+                            ~ "the app's users.") }}</span>
             </div>
             <button type="submit">Save</button>
         </form>
@@ -249,12 +246,11 @@
                 <dt>Last check</dt>
                 <dd>
                     {% if last_update_check is none %}
-                    {% if update_check %}Not yet: the first is a minute after the server starts.{% else %}None.{% endif %}
+                    {% if update_check %}Not yet{% else %}None{% endif %}
                     {% else %}
                     {{ last_update_check.checked_at | utc }}
                     {% if last_update_check.error %}
-                    <span class="hint">· failed: {{ last_update_check.error }}
-                        {%- if update_check %} It is tried again a day later.{% endif %}</span>
+                    <span class="hint">· failed: {{ last_update_check.error }}</span>
                     {% endif %}
                     {% endif %}
                 </dd>
@@ -263,11 +259,10 @@
                 <dd>
                     <a href="{{ last_update_check.url }}">{{ last_update_check.latest_version }}</a>
                     {% if newer_release is not none %}
-                    <span class="hint">· newer than this server.
-                        {% if not newer_release.same_line %}It starts a new 0.x line: the app's users need its
-                        new version too before they can connect again.{% endif %}</span>
+                    <span class="hint">· newer than this server
+                        {%- if not newer_release.same_line %}; the apps must be updated too{% endif %}</span>
                     {% else %}
-                    <span class="hint">· this server is up to date.</span>
+                    <span class="hint">· this server is up to date</span>
                     {% endif %}
                 </dd>
                 {% endif %}
@@ -284,9 +279,9 @@
                 <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
                 <fieldset{% if server.busy %} disabled{% endif %}>
                     <legend>Update to {{ newer_release.version }}</legend>
-                    <span class="hint">The host helper downloads it while the server runs, backs up the database
-                        (the last 3 backups are kept) and restarts the server. If the new version does not start, the
-                        old one comes back with its database.</span>
+                    <span class="hint">Backs up the database and restarts the server.
+                        {{ help("The new version is downloaded while the server runs. If it does not start, the old "
+                                ~ "one comes back with its database. The last 3 backups are kept.") }}</span>
                     {% if not newer_release.same_line %}
                     <label>
                         <input type="checkbox" name="new_line_confirmed" value="true" required>
@@ -301,8 +296,7 @@
                 </fieldset>
             </form>
             {% else %}
-            <p class="hint">Without Server Management (see <a href="/admin/settings?section=server">Server</a>),
-                update the server the way it was installed, e.g. <code>podman auto-update</code> or
+            <p class="hint">Update it the way it was installed, e.g. <code>podman auto-update</code> or
                 <code>pipx upgrade photobook-db</code>.</p>
             {% endif %}
         </div>
@@ -346,7 +340,7 @@
             {%- if status.working and status.phase %} ({{ status.phase }}
             {%- if status.progress is not none and status.progress.total > 0 %},
             {{ (100 * status.progress.done / status.progress.total) | round | int }}%{% endif %}){% endif %}.
-            The forms wait until it is done: reload this page to see how it went.</p>
+            Reload this page to see how it went.</p>
         {% endif %}
 
         <div class="setting" id="server-port">
@@ -361,7 +355,7 @@
                     <span class="hint">
                         {% if unit.address == "" %}Other devices in the network can connect.
                         {% else %}Only this computer can connect ({{ unit.address }}).{% endif %}
-                        A new port restarts the server, and the apps need the new address.</span>
+                        A change restarts the server, and the apps need the new address.</span>
                     <label>Your password
                         <input name="password" type="password" required autocomplete="current-password">
                     </label>
@@ -378,12 +372,13 @@
                     <label>Folder for the photos and videos
                         <input name="folder" required spellcheck="false" value="{{ server_form.library_dir }}">
                     </label>
-                    <span class="hint">On the computer the server runs on: an empty or new folder in your home
-                        folder or under /mnt, /media, /run/media or /srv.
+                    <span class="hint">An empty or new folder in your home folder or under /mnt, /media, /run/media or
+                        /srv.
                         {% if unit.data_dir and unit.library_dir and unit.data_dir.startswith(unit.library_dir ~ "/") %}
                         The database inside it moves along.{% endif %}
-                        The server stops while the files move: a moment on the same disk; to another disk, as long as
-                        copying and checking every file takes.</span>
+                        The server stops while the files move.
+                        {{ help("On the same disk that is a moment. To another disk, every file is copied and "
+                                ~ "checked.") }}</span>
                     <label>Your password
                         <input name="password" type="password" required autocomplete="current-password">
                     </label>
@@ -397,7 +392,7 @@
             <dl>
                 <dt>Database folder</dt><dd>The Podman volume <code>{{ unit.data_dir }}</code></dd>
             </dl>
-            <p class="hint">A database in a Podman volume is moved by hand, not here.</p>
+            <p class="hint">Can only be moved by hand.</p>
             {% else %}
             <form method="post" action="/admin/settings/server/database">
                 <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">

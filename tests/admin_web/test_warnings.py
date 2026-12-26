@@ -50,7 +50,7 @@ def test_lists_the_warnings_newest_first(admin_browser: TestClient) -> None:
     damaged = "Not a supported image The image data is damaged."
     assert re.fullmatch(f"{when} sample_user notes.jpg {damaged}", second)
     assert page.index("<h2>Warnings</h2>") < page.index("<h2>Finished jobs</h2>")
-    assert "Each is forgotten 30 days later." in page
+    assert "Refused uploads of the last 30 days" in page
 
 
 def test_a_warning_without_a_name_or_user(admin_browser: TestClient) -> None:

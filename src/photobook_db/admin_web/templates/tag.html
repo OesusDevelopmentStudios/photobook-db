@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button, icon_submit %}
+{% from "_buttons.html" import back_button, help, icon_submit %}
 {% block title %}{{ tag }}{% endblock %}
 {% block heading %}{{ kind | capitalize }} <code>{{ tag }}</code>{% endblock %}
 {% block back %}{{ back_button(tags_path, "Back to the ratings" if namespace.name == "rating" else "Back to the namespace") }}{% endblock %}
@@ -26,7 +26,15 @@ moves the affected files to their new folders.
 {% endif %}
 
 {% if owners_allowed and admin_may_change %}
-<h2>Owner</h2>
+<div class="toolbar">
+    <h2>Owner</h2>
+    {% if tag.namespace == "copyright" %}
+    {{ help("It stays this tag. Its photos and videos, and those of the tags it owns, get the owner's copyright tag "
+            ~ "too.") }}
+    {% else %}
+    {{ help("Every photo and video with the tag gets the owned tag instead. If that tag exists, the two merge.") }}
+    {% endif %}
+</div>
 {% if tag.owner %}
 <form method="post" action="{{ tag_path }}/owner" class="field-with-button">
     <span>Owned by <a href="{{ owner_path }}"><code>copyright:{{ tag.owner }}</code></a></span>
@@ -44,13 +52,6 @@ moves the affected files to their new folders.
     <datalist id="owners">{% for name in owner_names %}<option value="{{ name }}">{% endfor %}</datalist>
     {{ icon_submit("apply", "Change Owner" if tag.owner else "Set Owner") }}
 </form>
-{% if tag.namespace == "copyright" %}
-<p class="hint">It stays this tag; its photos and videos, and those of the tags it owns, get the owner's copyright tag
-too, after asking.</p>
-{% else %}
-<p class="hint">Every photo and video with the tag gets the owned tag instead, after asking; if that tag exists, the two
-merge.</p>
-{% endif %}
 {% endif %}
 
 {% if owned is not none %}
@@ -68,7 +69,11 @@ merge.</p>
 {% endif %}
 
 {% if takes_implications and admin_may_change %}
-<h2>Implies</h2>
+<div class="toolbar">
+    <h2>Implies</h2>
+    {{ help("Every photo and video with the " ~ kind ~ " gets these tags too, now and from now on. They keep them when "
+            ~ "the implication goes.") }}
+</div>
 {% if implies %}
 <table>
     {% for implied, path in implies %}
@@ -104,8 +109,6 @@ merge.</p>
     <datalist id="implied-tags">{% for name in suggestions %}<option value="{{ name }}">{% endfor %}</datalist>
     {{ icon_submit("add", "Add") }}
 </form>
-<p class="hint">Every photo and video with the {{ kind }} gets the tags it implies, now and from now on. They keep them
-when the implication goes.</p>
 <script src="/admin/static/tag-suggestions.js"></script>
 
 <h2>Implied by</h2>
@@ -117,25 +120,27 @@ when the implication goes.</p>
 {% endif %}
 
 {% if admin_may_change %}
-<h2>Rename</h2>
+<div class="toolbar">
+    <h2>Rename</h2>
+    {{ help("The name of an existing " ~ kind ~ " merges the two, after asking. Restricted tags follow.") }}
+</div>
 <form method="post" action="{{ tag_path }}/rename" class="field-with-button">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
     <input type="hidden" name="from_tag_page" value="true">
     <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New name" value="{{ new_tag }}">
     {{ icon_submit("apply", "Rename") }}
 </form>
-<p class="hint">Renaming to an existing {{ kind }} merges the two, after asking. A tag stays in its namespace. Restricted
-tags follow.</p>
 
-<h2>Delete</h2>
-{% if owned is not none %}
-<p>Deletes the owner, after asking. The tags it owns stay, without an owner; one whose name a tag without owner has
-already merges into it.</p>
-{% else %}
-<p>Takes the {{ kind }} off its photos and videos and deletes it, after asking.</p>
-{% endif %}
+<div class="toolbar">
+    <h2>Delete</h2>
+    {% if owned is not none %}
+    {{ help("The tags it owns stay, without an owner. One whose name exists without an owner merges into that.") }}
+    {% else %}
+    {{ help("Its photos and videos stay, without the " ~ kind ~ ".") }}
+    {% endif %}
+</div>
 <a class="button danger" href="{{ tag_path }}/delete">Delete {{ tag }}…</a>
 {% else %}
-<p class="hint">The server sets the {{ namespace.name }} tags from the files, so they cannot be renamed or deleted.</p>
+<p class="hint">The server sets the {{ namespace.name }} tags from the files.</p>
 {% endif %}
 {% endblock %}

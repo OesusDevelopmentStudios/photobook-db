@@ -31,6 +31,12 @@
 </span>
 {% endmacro %}
 
+{# A question mark that explains more on hover, on focus and on a tap: under the line it stands in #}
+{% macro help(text) %}
+<span class="help" tabindex="0" role="img" aria-label="{{ text }}">{{ icon("help") }}</span>
+<span class="help-text" aria-hidden="true">{{ text }}</span>
+{% endmacro %}
+
 {# One step back or on; greyed out, but in its place, where there is none (href is none). #}
 {% macro step_button(href, name, rel) %}
 {% if href is none %}

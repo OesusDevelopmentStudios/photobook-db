@@ -289,7 +289,7 @@ def test_fixed_values_and_the_servers_tags_have_pages_too(admin_browser: TestCli
     assert "<h1>Value <code>rating:public</code></h1>" in value and "/rename" in value
     assert "<h1>Tag <code>meta:jpeg</code></h1>" in server_tag
     assert "/rename" not in server_tag and "/delete" not in server_tag
-    assert "The server sets the meta tags from the files, so they cannot be renamed or deleted." in server_tag
+    assert "The server sets the meta tags from the files." in server_tag
 
 
 def test_an_unknown_tag_has_no_page(admin_browser: TestClient) -> None:
@@ -338,7 +338,7 @@ def test_a_tag_page_has_an_owner_section(admin_browser: TestClient, tags: TagsSe
 
     page = admin_browser.get("/admin/namespaces/general/tags/summer").text
 
-    assert "<h2>Owner</h2>\n\n<p>No owner.</p>" in page
+    assert "<p>No owner.</p>" in page
     assert '<form method="post" action="/admin/namespaces/general/tags/summer/owner"' in page
     assert '<datalist id="owners"><option value="studio_a"></datalist>' in page
     assert 'aria-label="Set Owner"' in page and "Remove Owner" not in page
@@ -385,7 +385,7 @@ def test_a_copyright_tag_gets_an_owner_after_asking(
 ) -> None:
     admin_browser.app.state.tag_admin.set_owner(TagName("general", "summer"), "game_a", None)
     path = "/admin/namespaces/copyright/tags/game_a"
-    assert "<h2>Owner</h2>\n\n<p>No owner.</p>" in admin_browser.get(path).text
+    assert "<p>No owner.</p>" in admin_browser.get(path).text
 
     question = post(admin_browser, f"{path}/owner", owner="Studio A").text
 
@@ -428,7 +428,7 @@ def test_offers_only_owners_a_tag_may_have(admin_browser: TestClient, tags: Tags
     general_page = admin_browser.get("/admin/namespaces/general/tags/summer").text
 
     assert '<datalist id="owners"><option value="studio_a"></datalist>' in copyright_page
-    assert "It stays this tag; its photos and videos, and those of the tags it owns" in copyright_page
+    assert "It stays this tag. Its photos and videos, and those of the tags it owns" in copyright_page
     options = '<option value="game_a"><option value="game_b"><option value="studio_a">'
     assert f'<datalist id="owners">{options}</datalist>' in general_page
 
@@ -518,7 +518,7 @@ def test_deleting_an_owner_says_its_tags_stay(admin_browser: TestClient, tags: T
     page = admin_browser.get("/admin/namespaces/copyright/tags/studio_a").text
     question = admin_browser.get("/admin/namespaces/copyright/tags/studio_a/delete").text
 
-    assert "Deletes the owner, after asking. The tags it owns stay, without an owner" in page
+    assert "The tags it owns stay, without an owner" in page
     assert "<code>hero@studio_a</code> becomes <code>hero</code>, merged\ninto <code>hero</code>" in question
     assert "The tags it owns stay" not in admin_browser.get("/admin/namespaces/general/tags/hero%40studio_a").text
 
@@ -542,7 +542,7 @@ def test_a_tag_page_shows_what_it_implies_and_what_implies_it(admin_browser: Tes
     assert '<input type="hidden" name="implied" value="general:building">' in page
     assert f"Which imply in turn:\n{general_link('structure')}." in page
     assert f"<h2>Implied by</h2>\n\n<p>{general_link('cottage')}</p>" in page
-    assert "<h2>Implies</h2>\n\n<p>Nothing.</p>" in admin_browser.get("/admin/namespaces/general/tags/structure").text
+    assert "<p>Nothing.</p>" in admin_browser.get("/admin/namespaces/general/tags/structure").text
 
 
 @pytest.mark.parametrize("path", ["album/tags/trip", "copyright/tags/studio_a", "meta/tags/jpeg"])

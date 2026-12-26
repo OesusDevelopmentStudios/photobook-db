@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button, icon_submit %}
+{% from "_buttons.html" import back_button, help, icon_submit %}
 {% from "_icons.html" import icon %}
 {% block title %}Namespace {{ namespace.name }}{% endblock %}
 {% block heading %}Namespace <code>{{ namespace.name }}:</code>{% endblock %}
@@ -48,11 +48,17 @@ new folders.{% endif %}</p>
     {{ icon_submit("add", "Add " ~ kind | capitalize) }}
 </form>
 {% else %}
-<p class="hint">The server sets these tags from the files themselves,
-so they cannot be added, renamed or deleted here.</p>
+<p class="hint">The server sets these tags from the files.</p>
 {% endif %}
 
-<h2>{{ kind | capitalize }}s</h2>
+<div class="toolbar">
+    <h2>{{ kind | capitalize }}s</h2>
+    {% if fixed %}
+    {{ help("A click opens a value's page, with Delete. Every photo and video with the value follows a change.") }}
+    {% elif admin_may_change %}
+    {{ help("A click opens a tag's page, with Owner, Implies and Delete. The name of an existing tag merges the two.") }}
+    {% endif %}
+</div>
 <div class="toolbar">
     <form method="get" action="{{ tags_path }}" role="search">
         <input name="search" type="search" value="{{ search }}" placeholder="{{ kind | capitalize }}s starting with…"
@@ -100,11 +106,6 @@ so they cannot be added, renamed or deleted here.</p>
 <p class="hint">No tags{% if search %} start with that{% endif %}.</p>
 {% endif %}
 
-<p class="hint">A {{ kind }}'s own page has more, such as Delete.
-{% if fixed %}Renaming a value renames it on every photo and video; deleting one takes it off all of them.
-{% elif admin_may_change %}Renaming to an existing tag merges the two. A tag stays in its namespace.
-Restricted tags follow.{% endif %}
-</p>
 {% if next_cursor or cursor %}
 {% set first_page_path = tags_path ~ "?search=" ~ (search | urlencode) ~ "&sort=" ~ sort %}
 <div class="toolbar">

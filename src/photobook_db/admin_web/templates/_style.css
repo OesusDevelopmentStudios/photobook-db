@@ -35,6 +35,17 @@ code {
     padding: 0 0.3rem; font-size: 0.9em;
 }
 .hint { color: var(--muted-text); font-size: 0.9rem; }
+.help { display: inline-flex; vertical-align: middle; color: var(--muted-text); cursor: help; border-radius: 50%; }
+.help:hover { color: var(--text); }
+.help:focus-visible { outline: 2px solid var(--accent); }
+.help-text {
+    display: none; position: absolute; left: 0; top: calc(100% + 0.2rem); z-index: 2; box-sizing: border-box;
+    width: max-content; max-width: min(28rem, 100%); padding: 0.5rem 0.7rem; font-size: 0.9rem;
+    background: var(--header); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
+}
+:has(> .help) { position: relative; }  /* its line: what the text lies under */
+.hint:has(> .help) { display: block; }
+.help:hover + .help-text, .help:focus + .help-text { display: block; }
 .thumbnails img { width: 3rem; height: 3rem; object-fit: cover; border-radius: 4px; vertical-align: middle; }
 /* A deletion's files: a row of their own under it, opened on request */
 tr.has-files td { border-bottom: none; }
