@@ -14,6 +14,7 @@ from photobook_db.api.v1.dependencies import (
     CurrentAuthentication,
     CurrentRestrictions,
     FileRestrictions,
+    DeletionsServiceDependency,
     MediaServiceDependency,
     ImporterServiceDependency,
     ImportFailuresDependency,
@@ -321,10 +322,10 @@ def delete_many(
     deletion: BulkDeletion,
     authentication: CurrentAuthentication,
     restrictions: CurrentRestrictions,
-    media_service: MediaServiceDependency,
+    deletions: DeletionsServiceDependency,
 ) -> DeletedCount:
     """403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user."""
-    return DeletedCount(deleted=media_service.delete_media(deletion.media_ids, authentication.user, restrictions))
+    return DeletedCount(deleted=deletions.delete_media(deletion.media_ids, authentication.user, restrictions))
 
 
 @router.post(

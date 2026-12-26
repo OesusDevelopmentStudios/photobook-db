@@ -133,7 +133,7 @@ def remove(request: Request, session: AdminForm, media_id: Int64) -> RedirectRes
     """Into Recovery, as if a user had deleted it; refused once it has no duplicate, so that one of them stays."""
     sets = _sets(request)
     index = _index_of(sets, media_id)
-    request.app.state.media.delete_media([media_id], _as_deleting(session), Restrictions([]))
+    request.app.state.deletions.delete_media([media_id], _as_deleting(session), Restrictions([]))
     return _next_set(request, sets, index, "removed", media_id)
 
 
@@ -250,9 +250,9 @@ def _decided(request: Request, done: Decision | None, media_id: int | None) -> t
     if done is None or media_id is None:
         return None
 
-    media = request.app.state.media
+    deletions = request.app.state.deletions
     try:
-        record = media.get_deleted_media(media_id) if done == "removed" else _existing_media(request, media_id)
+        record = deletions.get_deleted_media(media_id) if done == "removed" else _existing_media(request, media_id)
     except (Problem, PageError):
         return None
 

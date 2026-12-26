@@ -625,7 +625,7 @@ def test_a_new_item_read_before_is_not_read_again(setup: Setup) -> None:
         connection.exec_driver_sql(f"UPDATE media SET deletion_id = 1 WHERE id = {item}")
     setup.tagger.read_requests.clear()
 
-    setup.library.media.undo_deletion(1)  # new to the tagger
+    setup.library.deletions.undo_deletion(1)  # new to the tagger
     setup.auto_tagging.step()
 
     assert setup.tagger.read_requests == []

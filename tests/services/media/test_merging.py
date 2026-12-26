@@ -60,7 +60,7 @@ def test_the_kept_one_gets_the_others_tags(library: Library, admin: UserInfo) ->
     merge(library, admin, kept, *others)
 
     assert library.origins(kept) == dict.fromkeys(["general:beach", "general:sea", "season:summer"], "user")
-    [deletion] = library.media.list_deletions()
+    [deletion] = library.deletions.list_deletions()
     assert [item.id for item in deletion.items] == others
     assert "general:beach" not in tag_texts(library, others[1])  # they stay as they were
 
@@ -89,7 +89,7 @@ def test_the_kept_one_takes_the_others_places_in_albums(library: Library, admin:
 
     assert album(library, "trip") == [first, kept, last]
     assert album(library, "home") == [kept]
-    library.media.undo_deletion(library.media.list_deletions()[0].id)
+    library.deletions.undo_deletion(library.deletions.list_deletions()[0].id)
     assert set(album(library, "trip")[1:3]) == {early, kept} and album(library, "home") == [early, kept]
 
 
@@ -113,7 +113,7 @@ def test_asks_where_values_differ(library: Library, admin: UserInfo) -> None:
     for chosen in ({}, {"season": "summer"}, {"season": "spring", "rating": "public"}):
         problem = raised_problem(lambda: merge(library, admin, kept, *others, **chosen))
         assert (problem.status, problem.code) == (409, "value_not_chosen")
-    assert library.media.list_deletions() == [] and "general:sea" not in tag_texts(library, kept)
+    assert library.deletions.list_deletions() == [] and "general:sea" not in tag_texts(library, kept)
 
     merge(library, admin, kept, *others, season="summer", rating="private")
 
@@ -202,7 +202,7 @@ def test_a_value_another_tag_rules_out_cannot_be_chosen(library: Library, admin:
     problem = raised_problem(lambda: merge(library, admin, kept, other, season="winter"))
 
     assert (problem.status, problem.code) == (409, "value_implied")
-    assert library.origins(kept) == {"season:winter": "user"} and library.media.list_deletions() == []
+    assert library.origins(kept) == {"season:winter": "user"} and library.deletions.list_deletions() == []
 
 
 def test_the_kept_file_moves_where_its_tags_put_it(library: Library, admin: UserInfo) -> None:
@@ -219,9 +219,9 @@ def test_the_kept_file_moves_where_its_tags_put_it(library: Library, admin: User
 def test_changes_nothing_if_one_is_gone(library: Library, admin: UserInfo) -> None:
     kept, gone = library.add_media("red").id, library.add_media("blue").id
     other = library.add_media("green", ("sea",)).id
-    library.media.delete_media([gone], admin, Restrictions([]))
+    library.deletions.delete_media([gone], admin, Restrictions([]))
 
     assert raised_problem(lambda: merge(library, admin, kept, other, gone)).status == 404
     assert raised_problem(lambda: merge(library, admin, gone, other)).status == 404
 
-    assert len(library.media.list_deletions()) == 1 and library.origins(kept) == {}
+    assert len(library.deletions.list_deletions()) == 1 and library.origins(kept) == {}

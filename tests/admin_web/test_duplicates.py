@@ -280,7 +280,7 @@ def test_removes_one_at_once_and_opens_the_next(
     )
     assert message(edition.browser, response) == "green.jpg is in Recovery."
     assert sets(edition.browser) == [[c, d]]
-    [deletion] = edition.browser.app.state.media.list_deletions()
+    [deletion] = edition.browser.app.state.deletions.list_deletions()
     assert (deletion.username, [item.id for item in deletion.items]) == ("admin_user", [b])
     assert edition.browser.get(f"/api/v1/media/{a}", headers=app_user).status_code == 200
     assert decide(edition.browser, a, "remove", [a, b]).status_code == 404  # the only one left stays
@@ -362,7 +362,7 @@ def test_decides_only_about_what_the_page_showed(edition: Edition, media_ids: li
     decide(edition.browser, a, action, [a, b, d])
 
     assert variants(edition.browser, a) == ([a, b] if action == "link" else [])
-    assert c not in [item.id for one in edition.browser.app.state.media.list_deletions() for item in one.items]
+    assert c not in [item.id for one in edition.browser.app.state.deletions.list_deletions() for item in one.items]
     assert sets(edition.browser) == ([] if action == "merge" else [[b, c]])
 
 
@@ -399,7 +399,7 @@ def test_merges_the_others_into_the_chosen_one(
     assert message(browser, response) == "The others are merged into green.jpg and are in Recovery."
     assert {"general:sea", "album:trip"} <= set(tag_texts(browser, b))
     assert variants(browser, b) == [b, media_ids[6]]
-    [deletion] = browser.app.state.media.list_deletions()
+    [deletion] = browser.app.state.deletions.list_deletions()
     assert ({item.id for item in deletion.items}, deletion.username) == ({a, c}, "admin_user")
 
 
@@ -420,7 +420,7 @@ def test_asks_which_value_to_keep(edition: Edition, app_user: dict[str, str], me
     shown = re.findall(r'name="shown" value="(\d+)"', question.text)
     address = f"/admin/duplicates/{a}/merge"
     assert f'action="{address}"' in question.text
-    assert browser.app.state.media.list_deletions() == []
+    assert browser.app.state.deletions.list_deletions() == []
 
     assert post(browser, address, shown=shown, **{"value-rating": "rating:other"}).status_code == 200  # asks again
     answer = post(browser, address, shown=shown, **{"value-rating": "rating:public"})

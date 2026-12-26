@@ -151,7 +151,7 @@ def test_moves_the_file_when_its_folder_changes(library: Library) -> None:
 # The relayout job and a tag change may both move one file; the second finds it in place, not renamed beside itself
 def test_a_file_moved_twice_at_once_moves_once(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
     image = library.add_media("red", ("category:photo",))
-    monkeypatch.setattr(library.media, "_move_files_to_layout", lambda media_ids: None)
+    monkeypatch.setattr(library.media, "move_files_to_layout", lambda media_ids: None)
     library.change_tags(image.id, add_tags=["category:artwork"], remove_tags=[])
     get_media = library.media.get_media
     other_move = threading.Thread(target=library.media.move_file_to_layout, args=(image.id,))

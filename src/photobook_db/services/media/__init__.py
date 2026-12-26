@@ -8,12 +8,15 @@ from photobook_db.services.media._automatic_tags import (
     TaggingItem,
     matches,
 )
-from photobook_db.services.media._records import MediaRecord, NewMedia
-from photobook_db.services.media._rotation import RotationService
-from photobook_db.services.media._service import (
+from photobook_db.services.media._deletions import (
     DELETIONS_KEPT_DAYS_RANGE,
     DeletedItem,
     DeletionInfo,
+    DeletionsService,
+)
+from photobook_db.services.media._records import MediaRecord, NewMedia
+from photobook_db.services.media._rotation import RotationService
+from photobook_db.services.media._service import (
     KindSize,
     MediaEvent,
     MediaService,
@@ -27,6 +30,7 @@ __all__ = [
     "DELETIONS_KEPT_DAYS_RANGE",
     "DeletedItem",
     "DeletionInfo",
+    "DeletionsService",
     "KindSize",
     "MediaEvent",
     "MediaRecord",

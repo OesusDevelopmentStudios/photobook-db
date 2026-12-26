@@ -47,13 +47,13 @@ def library(database: Database, tmp_path: Path) -> Iterator[Library]:
 def test_moves_the_files_of_deleted_media_too(library: Library) -> None:
     deleted = library.add_media("red", ("category:photo",))
     deleter = AuthService(library.database).create_user("restricted_user", PASSWORD, may_delete_media=True)
-    library.media.delete_media([deleted.id], deleter, Restrictions([]))
+    library.deletions.delete_media([deleted.id], deleter, Restrictions([]))
     library.storage.set_path_template("{year}/{category}")
 
     assert library.run_relayout().result == {"moved": 1, "unchanged": 0, "failed": []}
 
-    (deletion,) = library.media.list_deletions()
-    library.media.undo_deletion(deletion.id)
+    (deletion,) = library.deletions.list_deletions()
+    library.deletions.undo_deletion(deletion.id)
     restored = library.media.get_media(deleted.id)
     assert str(PurePosixPath(restored.storage_path).parent) == "2024/photo"
     assert (library.library_dir / restored.storage_path).is_file()

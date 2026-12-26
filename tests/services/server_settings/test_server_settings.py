@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from photobook_db.db import Database, SettingsStore
-from photobook_db.services.media import MediaService
+from photobook_db.services.media import DeletionsService, MediaService
 from photobook_db.services.importer import (
     DEFAULT_MAX_IMAGE_UPLOAD_BYTES,
     DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
@@ -34,9 +34,15 @@ def server_settings(database: Database, tmp_path: Path) -> ServerSettings:
     settings = SettingsStore(database)
     tags = TagsService(database, lambda: storage.path_template_namespaces())
     storage = StorageService(database, settings, Path("/srv/library"), tags.folder_namespace_names)
-    media = MediaService(database, tags, storage, settings)
+    media = MediaService(database, tags, storage)
     importer = ImporterService(
-        media, tags, storage, PreviewsService(tmp_path / "thumbnails", VideoProbe()), settings, VideoProbe()
+        media,
+        DeletionsService(database, settings, media),
+        tags,
+        storage,
+        PreviewsService(tmp_path / "thumbnails", VideoProbe()),
+        settings,
+        VideoProbe(),
     )
     relayout = Relayout(JobsService(database), media)
     return ServerSettings(storage, importer, relayout, settings)

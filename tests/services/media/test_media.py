@@ -36,7 +36,7 @@ def media(database: Database, tmp_path: Path) -> MediaService:
     tags = TagsService(database, lambda: storage.path_template_namespaces())
     settings = SettingsStore(database)
     storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
-    return MediaService(database, tags, storage, settings)
+    return MediaService(database, tags, storage)
 
 
 def another_image(number: int) -> NewMedia:

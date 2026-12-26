@@ -56,7 +56,7 @@ class Library:
 
     def delete(self, colour: str) -> int:
         """Returns the deletion's id."""
-        self.services.media.delete_media([self.ids[colour]], self.user, EVERYTHING)
+        self.services.deletions.delete_media([self.ids[colour]], self.user, EVERYTHING)
         with self.database.session() as session:
             deletion_id = session.get_one(Media, self.ids[colour]).deletion_id
         assert deletion_id is not None
@@ -220,7 +220,7 @@ def test_a_deleted_variant_is_none_until_it_is_back_in_its_place(library: Librar
     assert library.variants_of("red") == ["red", "blue"]
     assert raised_problem(lambda: library.variants_of("green")).status == 404
 
-    library.services.media.undo_deletion(deletion_id)
+    library.services.deletions.undo_deletion(deletion_id)
 
     assert library.variants_of("red") == ["green", "red", "blue"]
 
@@ -231,7 +231,7 @@ def test_with_only_deleted_variants_left_nothing_changes(library: Library) -> No
 
     assert library.put_first("blue") == []
     library.unlink("blue")
-    library.services.media.undo_deletion(deletion_id)
+    library.services.deletions.undo_deletion(deletion_id)
 
     assert library.variants_of("blue") == ["green", "blue"]
 
@@ -241,7 +241,7 @@ def test_a_first_variant_chosen_after_a_deletion_stays_first(library: Library) -
     deletion_id = library.delete("yellow")
 
     library.put_first("blue")
-    library.services.media.undo_deletion(deletion_id)
+    library.services.deletions.undo_deletion(deletion_id)
 
     assert library.variants_of("blue") == ["blue", "yellow", "green"]
 
@@ -251,7 +251,7 @@ def test_a_deleted_first_variant_the_user_never_saw_stays_first(library: Library
     deletion_id = library.delete("red")
 
     library.put_first("blue", RESTRICTED)
-    library.services.media.undo_deletion(deletion_id)
+    library.services.deletions.undo_deletion(deletion_id)
 
     assert library.variants_of("blue") == ["red", "blue", "green"]
 

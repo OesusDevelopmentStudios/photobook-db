@@ -85,7 +85,7 @@ def test_the_largest_picture_comes_first(library: Library) -> None:
 def test_leaves_out_what_is_deleted(library: Library) -> None:
     library.find(("red", "green", 0.99), ("green", "blue", 0.98), ("teal", "navy", 0.99))
     user = AuthService(library.database).create_user("some_user", PASSWORD, may_delete_media=True)
-    library.media.media.delete_media([library.records[colour].id for colour in ("red", "teal")], user, EVERYTHING)
+    library.media.deletions.delete_media([library.records[colour].id for colour in ("red", "teal")], user, EVERYTHING)
 
     [(colours, likeness)] = library.sets()
 

@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from photobook_db.db import SettingsStore
 from photobook_db.services.access import Restrictions
-from photobook_db.services.media import MediaRecord, MediaService, NewMedia, duplicate_media
+from photobook_db.services.media import DeletionsService, MediaRecord, MediaService, NewMedia, duplicate_media
 from photobook_db.services.importer._camera_info import CameraInfo
 from photobook_db.services.importer._inspection import (
     MediaFacts,
@@ -68,6 +68,7 @@ class ImporterService:
     def __init__(
         self,
         media: MediaService,
+        deletions: DeletionsService,
         tags: TagsService,
         storage: StorageService,
         previews: PreviewsService,
@@ -76,6 +77,7 @@ class ImporterService:
         now: Callable[[], datetime] = local_now,
     ) -> None:
         self._media = media
+        self._deletions = deletions
         self._tags = tags
         self._storage = storage
         self._previews = previews
@@ -204,7 +206,7 @@ class ImporterService:
         if existing_media_id is None:
             return
 
-        expiry = self._media.deletion_expiry(existing_media_id)
+        expiry = self._deletions.deletion_expiry(existing_media_id)
         if expiry is not None:
             if expiry <= utc_now():  # the cleanup takes it any moment: not brought back halfway through
                 raise Problem(
@@ -226,7 +228,7 @@ class ImporterService:
         """As the admin's Bring Back, plus the upload's tags, in one change: a refused tag changes nothing."""
         additions = self._tags.resolve_tags(list(metadata.tags))
         restrictions.check_tags_given(additions)
-        self._media.undo_media_deletion(media_id, additions, restrictions.check_tags_allowed)
+        self._deletions.undo_media_deletion(media_id, additions, restrictions.check_tags_allowed)
         return self._media.get_media(media_id)
 
     def _new_media(

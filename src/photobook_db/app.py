@@ -31,7 +31,7 @@ from photobook_db.services.previews import PreviewsService
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.server_settings import ServerSettings
-from photobook_db.services.media import MediaService, RotationService
+from photobook_db.services.media import DeletionsService, MediaService, RotationService
 from photobook_db.services.jobs import CameraInfoReading, JobKind, JobsService, MetaTagging, Purge, Relayout
 from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
 from photobook_db.services.video_probe import VideoProbe
@@ -87,7 +87,8 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         hide_signatures_in_access_log()  # after Uvicorn has set up its logging
         app.state.albums = AlbumsService(database)
         app.state.album_tag_admin = AlbumTagAdmin(database, app.state.albums)
-        app.state.media = MediaService(database, app.state.tags, app.state.storage, settings)
+        app.state.media = MediaService(database, app.state.tags, app.state.storage)
+        app.state.deletions = DeletionsService(database, settings, app.state.media)
         app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.previews)
         app.state.variants = VariantsService(database)
         fingerprints = Fingerprints(config.data_dir / FINGERPRINTS_FILE_NAME)
@@ -95,7 +96,13 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.search = SearchService(database, app.state.tags.namespace_names)
         app.state.access = AccessService(database, app.state.tags.namespace_names)
         app.state.importer = ImporterService(
-            app.state.media, app.state.tags, app.state.storage, app.state.previews, settings, app.state.video_probe
+            app.state.media,
+            app.state.deletions,
+            app.state.tags,
+            app.state.storage,
+            app.state.previews,
+            settings,
+            app.state.video_probe,
         )
         app.state.import_failures = ImportFailures(database)
         app.state.uploads_in_progress = UploadsInProgress()
@@ -106,7 +113,9 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.jobs.register(JobKind.META_TAGS, meta_tagging.run)
         camera_info = CameraInfoReading(app.state.media, app.state.storage, app.state.importer)
         app.state.jobs.register(JobKind.CAMERA_INFO, camera_info.run)
-        purge = app.state.purge = Purge(app.state.jobs, app.state.media, app.state.storage, app.state.previews)
+        purge = app.state.purge = Purge(
+            app.state.jobs, app.state.media, app.state.deletions, app.state.storage, app.state.previews
+        )
         app.state.jobs.register(JobKind.PURGE_DELETIONS, purge.run)
         app.state.jobs.add_housekeeping(purge.start_if_needed)  # also right after the start
         app.state.jobs.add_housekeeping(app.state.import_failures.remove_expired)

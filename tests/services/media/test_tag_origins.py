@@ -124,7 +124,7 @@ def test_a_tag_given_with_a_restored_item_keeps_the_taggers_tag(library: Library
         connection.execute(text("INSERT INTO deletion (id, user_id, created_at) VALUES (1, NULL, datetime('now'))"))
         connection.execute(text("UPDATE media SET deletion_id = 1 WHERE id = :item"), {"item": item})
 
-    library.media.undo_media_deletion(item, [TagName("general", "house")])
+    library.deletions.undo_media_deletion(item, [TagName("general", "house")])
 
     assert library.origins(item) == {"general:house": "kept"}
 

@@ -4,15 +4,14 @@
 import logging
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 from typing import Literal
 
-from sqlalchemy import ColumnElement, Select, delete, func, insert, or_, select, update
+from sqlalchemy import Select, delete, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from photobook_db.db import Database, SettingsStore
+from photobook_db.db import Database
 from photobook_db.db.models import (
     MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Deletion, Media, Namespace, Tag, TagImplication, User, media_tag
 )
@@ -85,41 +84,11 @@ _TAGGER_BATCH = 50  # items per transaction: the tagger's changes never hold up 
 # Ids in one IN (...): SQLite takes 32,766 values in one statement unless built with more
 _IDS_AT_ONCE = 10_000
 
-# How long a deletion can be undone, unless the admin changes it; then its media are deleted for good.
-DELETIONS_KEPT_DAYS_SETTING = "deletions_kept_days"
-DEFAULT_DELETIONS_KEPT_DAYS = 7
-DELETIONS_KEPT_DAYS_RANGE = (1, 365)
-DELETION_PREVIEWS = 6  # media shown per deletion in the admin's history
-
 
 @dataclass(frozen=True)
 class KindSize:
     count: int
     file_size: int  # bytes, of all their files
-
-
-@dataclass(frozen=True)
-class DeletedItem:
-    id: int
-    original_filename: str
-
-
-@dataclass(frozen=True)
-class DeletionInfo:
-    id: int
-    username: str | None  # None: the user was removed since
-    created_at: datetime
-    expires_at: datetime
-    items: list[DeletedItem]  # those still deleted
-
-    @property
-    def media_count(self) -> int:
-        return len(self.items)
-
-    @property
-    def previews(self) -> list[DeletedItem]:
-        """A few of its media, for thumbnails"""
-        return self.items[:DELETION_PREVIEWS]
 
 
 _logger = logging.getLogger(__name__)
@@ -129,11 +98,8 @@ MediaEvent = Literal["new", "file", "tags"]  # an item came (or came back), its 
 
 
 class MediaService:
-    def __init__(
-        self, database: Database, tags: TagsService, storage: StorageService, settings: SettingsStore
-    ) -> None:
+    def __init__(self, database: Database, tags: TagsService, storage: StorageService) -> None:
         self._database = database
-        self._settings = settings
         self._listeners: list[Callable[[MediaEvent, list[int]], None]] = []
         self._tags = tags
         self._storage = storage
@@ -143,7 +109,7 @@ class MediaService:
         not for the tagger's own changes. It must return at once."""
         self._listeners.append(listener)
 
-    def _tell(self, event: MediaEvent, media_ids: list[int]) -> None:
+    def tell(self, event: MediaEvent, media_ids: list[int]) -> None:
         if media_ids:
             for listener in self._listeners:
                 listener(event, media_ids)
@@ -207,12 +173,12 @@ class MediaService:
             if len(media_rows) != len(unique_ids):
                 raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
 
-            changed_ids = self._change_tags(
+            changed_ids = self.change_tags_in(
                 session, media_rows, unique_ids, additions, removals, restrictions.check_tags_allowed, by="user"
             )
             session.commit()
 
-        self._move_files_to_layout(changed_ids)
+        self.move_files_to_layout(changed_ids)
         return len(unique_ids)
 
     def set_meta_tags(self, media_id: int, meta_tags: list[TagName]) -> None:
@@ -226,7 +192,7 @@ class MediaService:
             meta_tags = [*meta_tags, year_tag(media.taken_at)]
             current = tags_of(session, [media_id]).get(media_id, [])
             outdated = {tag for tag in current if tag.namespace == META_NAMESPACE and tag not in meta_tags}
-            self._change_tags(session, [media], [media_id], meta_tags, outdated, no_check)
+            self.change_tags_in(session, [media], [media_id], meta_tags, outdated, no_check)
             session.commit()
 
     def ids_without_meta_tags(self) -> list[int]:
@@ -276,7 +242,7 @@ class MediaService:
                 self._move_implications(session, old_tag, new_tag, old_tag_id, new_tag_ids[0], tagged_ids)
                 move_blocks(session, old_tag_id, new_tag_ids[0])
             merged = None if new_tag is None else (old_tag, new_tag)
-            changed_ids = self._change_tags(
+            changed_ids = self.change_tags_in(
                 session, media_rows, tagged_ids, additions, {old_tag}, no_check, merged=merged
             )
             if new_tag is not None:
@@ -317,7 +283,7 @@ class MediaService:
         # Where it is still blocked, only the tagger gave the tag: those blocks where a human did went just above
         automatic = select(links.media_id).where(links.tag_id == tag_id, links.media_id.in_(blocked))
         media_rows = session.scalars(select(Media).where(Media.id.in_(automatic))).all()
-        return self._change_tags(session, media_rows, automatic, [], {tag}, no_check)
+        return self.change_tags_in(session, media_rows, automatic, [], {tag}, no_check)
 
     def delete_namespace_tags(self, namespace: str) -> list[int]:
         """In one transaction. Returns the ids of the changed media."""
@@ -333,31 +299,11 @@ class MediaService:
             media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
             removals = {TagName(namespace, name, owner) for _tag_id, name, owner in rows}
             delete_implications(session, tag_ids)
-            changed_ids = self._change_tags(session, media_rows, tagged_ids, [], removals, no_check)
+            changed_ids = self.change_tags_in(session, media_rows, tagged_ids, [], removals, no_check)
             session.execute(delete(Tag).where(Tag.id.in_(tag_ids)))
             session.commit()
 
         return changed_ids
-
-    def delete_media(self, media_ids: list[int], user: UserInfo, restrictions: Restrictions) -> int:
-        """Hides them from everyone as one deletion, which the admin can undo until it is deleted for good; their
-        files, tags and album places stay meanwhile. Raises 403 delete_not_allowed without the user's delete
-        permission. All or nothing: raises 404 not_found, without saying which id, for one the user cannot see, also
-        one deleted already. Gives how many were deleted."""
-        if not user.may_delete_media:
-            raise Problem(
-                403,
-                "delete_not_allowed",
-                "Not allowed to delete",
-                "An admin can allow your account to delete photos and videos.",
-            )
-
-        unique_ids = list(dict.fromkeys(media_ids))
-        with self._database.session() as session:
-            _delete(session, unique_ids, user, restrictions)
-            session.commit()
-
-        return len(unique_ids)
 
     def differing_values(self, media_id: int, other_ids: list[int]) -> dict[str, list[TagName]]:
         """What merge_duplicates() needs a choice for: by namespace with one value per item, the values these have, if
@@ -374,7 +320,7 @@ class MediaService:
         value_implied if another of the tags implies another value, and what a change of tags raises."""
         everything = Restrictions([])
         with self._database.session() as session:
-            _delete(session, other_ids, user, everything)  # first, for the write lock
+            delete_together(session, other_ids, user, everything)  # first, for the write lock
             media = session.scalar(select(Media).where(Media.id == media_id, NOT_DELETED))
             if media is None:
                 raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
@@ -391,158 +337,20 @@ class MediaService:
                 {namespace: chosen[namespace] for namespace in differing},
                 blocks_of(session, [media_id]).get(media_id, set()),
             )
-            changed_ids = self._change_tags(
+            changed_ids = self.change_tags_in(
                 session, [media], [media_id], list(brought), set(), no_check, brought=brought
             )
             _check_kept(tags_of(session, [media_id])[media_id], [chosen[namespace] for namespace in differing])
             take_album_places(session, media_id, other_ids, [tag for tag in brought if tag not in kept])
             session.commit()
 
-        self._move_files_to_layout(changed_ids)
+        self.move_files_to_layout(changed_ids)
 
     def _differing_values(
         self, tags: dict[int, list[tuple[TagName, str]]], media_id: int, other_ids: list[int]
     ) -> dict[str, list[TagName]]:
         kept, *others = (dict(tags.get(one, [])) for one in (media_id, *other_ids))
         return differing_values(kept, others, self._tags.single_value_namespace_names(), self._tags.ratings())
-
-    def deletions_kept_days(self) -> int:
-        """How long a deletion can be undone"""
-        stored_days = self._settings.get(DELETIONS_KEPT_DAYS_SETTING)
-        return DEFAULT_DELETIONS_KEPT_DAYS if stored_days is None else stored_days
-
-    def set_deletions_kept_days(self, days: int) -> None:
-        """Counts for what is deleted already too. Raises 422 validation_error."""
-        _check_deletions_kept_days(days)
-        self._settings.set(DELETIONS_KEPT_DAYS_SETTING, days)
-
-    def media_ended_by(self, days: int) -> int:
-        """How many deleted media could no longer be brought back if deletions were kept for `days`, but can be now.
-        Raises 422 validation_error."""
-        _check_deletions_kept_days(days)
-        now = utc_now()
-        query = (
-            select(func.count(Media.id))
-            .join(Deletion, Media.deletion_id == Deletion.id)
-            .where(Deletion.created_at <= now - timedelta(days=days), ~_is_over(self._kept_for(), now))
-        )
-        with self._database.session() as session:
-            return session.scalar(query) or 0
-
-    def _kept_for(self) -> timedelta:
-        return timedelta(days=self.deletions_kept_days())
-
-    def list_deletions(self) -> list[DeletionInfo]:
-        """Those that can still be undone; the first to be deleted for good first, i.e. the oldest"""
-        kept_for = self._kept_for()
-        with self._database.session() as session:
-            rows = session.execute(
-                select(Deletion, User.username)
-                .outerjoin(User, User.id == Deletion.user_id)
-                .where(~_is_over(kept_for, utc_now()))
-                .order_by(Deletion.created_at, Deletion.id)
-            ).all()
-            items: dict[int, list[DeletedItem]] = {}
-            for media_id, filename, deletion_id in session.execute(
-                select(Media.id, Media.original_filename, Media.deletion_id)
-                .where(Media.deletion_id.is_not(None))
-                .order_by(Media.id)
-            ):
-                items.setdefault(deletion_id, []).append(DeletedItem(media_id, filename))
-
-            return [
-                DeletionInfo(
-                    deletion.id, username, deletion.created_at, _expiry(deletion, kept_for),
-                    items.get(deletion.id, []),
-                )
-                for deletion, username in rows
-            ]
-
-    def undo_deletion(self, deletion_id: int) -> int:
-        """Its media come back as they were, with their tags and album places; tags an admin deleted meanwhile
-        stay gone. Raises 404 not_found, also once it has expired. Gives how many came back."""
-        kept_for = self._kept_for()
-        with self._database.session() as session:
-            deletion = session.get(Deletion, deletion_id)
-            if deletion is None or _expiry(deletion, kept_for) <= utc_now():
-                raise Problem(404, "not_found", "Not found", "This deletion was undone or is deleted for good.")
-
-            restored_ids = list(session.scalars(select(Media.id).where(Media.deletion_id == deletion_id)))
-            session.execute(update(Media).where(Media.deletion_id == deletion_id).values(deletion_id=None))
-            session.delete(deletion)
-            session.commit()
-
-        self._tell("new", restored_ids)
-        return len(restored_ids)
-
-    def undo_media_deletion(
-        self, media_id: int, add_tags: Sequence[TagName] = (), check: TagChangeCheck | None = None
-    ) -> None:
-        """Brings back one media item of a deletion; the rest stay deleted, and the deletion goes with its last one.
-        add_tags are added in the same transaction: if `check` or an implication refuses them, nothing comes back.
-        Raises 404 not_found for one that is not deleted, then what change_tags() raises."""
-        kept_for = self._kept_for()
-        with self._database.session() as session:
-            media = session.get(Media, media_id)
-            if media is None or media.deletion_id is None:
-                raise Problem(404, "not_found", "Not found", "This photo or video is not deleted.")
-
-            deletion = session.get_one(Deletion, media.deletion_id)
-            if _expiry(deletion, kept_for) <= utc_now():
-                raise Problem(404, "not_found", "Not found", "This photo or video is deleted for good.")
-
-            media.deletion_id = None
-            session.flush()  # holds the write lock, so the count below cannot change before the commit
-            if not session.scalar(select(func.count()).where(Media.deletion_id == deletion.id)):
-                session.delete(deletion)
-
-            changed_ids = self._change_tags(
-                session, [media], [media_id], list(add_tags), set(), check or no_check, by="user"
-            )
-            session.commit()
-
-        self._tell("new", [media_id])
-        self._move_files_to_layout(changed_ids)
-
-    def end_deletion(self, deletion_id: int, created_at: datetime) -> None:
-        """Its media can no longer be brought back and wait for the cleanup, without the days they had left.
-        created_at: of the deletion the admin saw, as a later one may get the id of one that is gone. Raises
-        404 not_found, also once it has expired."""
-        kept_for = self._kept_for()
-        with self._database.session() as session:
-            deletion = session.get(Deletion, deletion_id)
-            if (
-                deletion is None
-                or deletion.created_at != created_at
-                or _expiry(deletion, kept_for) <= utc_now()
-            ):
-                raise Problem(404, "not_found", "Not found", "This deletion was undone or is deleted for good.")
-
-            deletion.delete_now = True
-            session.commit()
-
-    def end_media_deletion(self, media_id: int, created_at: datetime) -> None:
-        """end_deletion() for one media item; the rest of its deletion can still be brought back. Raises 404 not_found
-        for one that is not deleted, or whose deletion has expired."""
-        kept_for = self._kept_for()
-        with self._database.session() as session:
-            media = session.get(Media, media_id)
-            if media is None or media.deletion_id is None:
-                raise Problem(404, "not_found", "Not found", "This photo or video is not deleted.")
-
-            deletion = session.get_one(Deletion, media.deletion_id)
-            if deletion.created_at != created_at or _expiry(deletion, kept_for) <= utc_now():
-                raise Problem(404, "not_found", "Not found", "This photo or video is deleted for good.")
-
-            own_deletion = Deletion(user_id=deletion.user_id, created_at=deletion.created_at, delete_now=True)
-            session.add(own_deletion)
-            session.flush()
-            media.deletion_id = own_deletion.id
-            session.flush()
-            if not session.scalar(select(func.count()).where(Media.deletion_id == deletion.id)):
-                session.delete(deletion)
-
-            session.commit()
 
     def move_in_album(
         self, album: str, media_ids: list[int], before_media_id: int | None, restrictions: Restrictions
@@ -564,54 +372,11 @@ class MediaService:
             move_in_album(session, album, media_ids, before_media_id, restrictions)
             session.commit()
 
-    def deletion_expiry(self, media_id: int) -> datetime | None:
-        """When the media item's deletion can no longer be undone; None if it is not deleted (or unknown)."""
-        kept_for = self._kept_for()
-        with self._database.session() as session:
-            deletion = session.scalar(
-                select(Deletion).join(Media, Media.deletion_id == Deletion.id).where(Media.id == media_id)
-            )
-            return None if deletion is None else _expiry(deletion, kept_for)
-
-    def is_deletion_over(self, media_id: int) -> bool:
-        """Deleted, and too long ago to be undone"""
-        expiry = self.deletion_expiry(media_id)
-        return expiry is not None and expiry <= utc_now()
-
-    def expired_deletion_ids(self) -> list[int]:
-        """Oldest first"""
-        expired = _is_over(self._kept_for(), utc_now())
-        with self._database.session() as session:
-            return list(session.scalars(select(Deletion.id).where(expired).order_by(Deletion.created_at, Deletion.id)))
-
-    def media_ids_of_deletion(self, deletion_id: int) -> list[int]:
-        with self._database.session() as session:
-            return list(session.scalars(select(Media.id).where(Media.deletion_id == deletion_id).order_by(Media.id)))
-
     def remove_media_record(self, media_id: int) -> None:
         """For good, with its tag links and file moves; its file and previews are the caller's."""
         with self._database.session() as session:
             session.execute(delete(Media).where(Media.id == media_id))
             session.commit()
-
-    def remove_deletion(self, deletion_id: int) -> None:
-        """Once its media are gone; the database refuses while any still point to it."""
-        with self._database.session() as session:
-            session.execute(delete(Deletion).where(Deletion.id == deletion_id))
-            session.commit()
-
-    def get_deleted_media(self, media_id: int) -> MediaRecord:
-        """Only the admin's history shows deleted media. Raises 404 not_found for one that is not deleted, or whose
-        deletion has expired."""
-        is_listed = ~_is_over(self._kept_for(), utc_now())
-        with self._database.session() as session:
-            media = session.scalar(
-                select(Media).join(Deletion, Media.deletion_id == Deletion.id).where(Media.id == media_id, is_listed)
-            )
-            if media is None:
-                raise Problem(404, "not_found", "Not found")
-
-            return record_of(session, media)
 
     def library_size(self) -> dict[str, KindSize]:
         """By media kind, "image" and "video"; without deleted media"""
@@ -668,7 +433,7 @@ class MediaService:
             )
             session.commit()
 
-        self._tell("file", [media_id])
+        self.tell("file", [media_id])
         return self.get_media(media_id)
 
     def find_id_by_sha256(self, sha256: str) -> int | None:
@@ -701,10 +466,10 @@ class MediaService:
             session.commit()
             record = record_of(session, media)
 
-        self._tell("new", [record.id])
+        self.tell("new", [record.id])
         return record
 
-    def _change_tags(
+    def change_tags_in(
         self,
         session: Session,
         media_rows: Sequence[Media],
@@ -727,7 +492,7 @@ class MediaService:
         ]
         save_tag_changes(session, changes)
         changed_ids = [change.media_id for change in changes]
-        self._tell("tags", changed_ids)  # a user's or an admin's: the tagger's own go another way
+        self.tell("tags", changed_ids)  # a user's or an admin's: the tagger's own go another way
         return changed_ids
 
     def tagging_items(self, category: TagName, media_ids: Collection[int] | None = None) -> list[TaggingItem]:
@@ -900,7 +665,7 @@ class MediaService:
             tag_id = tag_id_query(is_tag(tag)).scalar_subquery()
             tagged_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id == tag_id)
             media_rows = session.scalars(select(Media).where(Media.id.in_(tagged_ids))).all()
-            changed_ids = self._change_tags(session, media_rows, tagged_ids, [], set(), no_check)
+            changed_ids = self.change_tags_in(session, media_rows, tagged_ids, [], set(), no_check)
             session.commit()
 
         return changed_ids
@@ -939,7 +704,7 @@ class MediaService:
             stored_implications(session), old_tag, new_tag, self._tags.single_value_namespace_names(), items
         )
 
-    def _move_files_to_layout(self, media_ids: list[int]) -> None:
+    def move_files_to_layout(self, media_ids: list[int]) -> None:
         """A failed move is logged; the file stays where the database says, and the tag change stays."""
         for media_id in media_ids:
             try:
@@ -948,7 +713,7 @@ class MediaService:
                 _logger.error("Could not move the file of media %s after a tag change: %s", media_id, error)
 
 
-def _delete(session: Session, media_ids: list[int], user: UserInfo, restrictions: Restrictions) -> None:
+def delete_together(session: Session, media_ids: list[int], user: UserInfo, restrictions: Restrictions) -> None:
     """As one deletion; does not commit. Raises 404 not_found for one the user cannot see."""
     deletion = Deletion(user_id=user.id, created_at=utc_now())
     session.add(deletion)
@@ -1005,18 +770,3 @@ def _check_kept(tags: list[TagName], chosen: list[TagName]) -> None:
     if lost is not None:
         detail = f"{lost} cannot be kept: another of their tags implies another {lost.namespace}."
         raise Problem(409, "value_implied", "Their tags do not fit together", detail)
-
-
-def _expiry(deletion: Deletion, kept_for: timedelta) -> datetime:
-    return deletion.created_at if deletion.delete_now else deletion.created_at + kept_for
-
-
-def _is_over(kept_for: timedelta, now: datetime) -> ColumnElement[bool]:
-    """In SQL: the deletion can no longer be undone"""
-    return or_(Deletion.delete_now, Deletion.created_at <= now - kept_for)
-
-
-def _check_deletions_kept_days(days: int) -> None:
-    fewest, most = DELETIONS_KEPT_DAYS_RANGE
-    if not fewest <= days <= most:
-        raise validation_error("days_in_recovery", f"From {fewest} to {most} days")

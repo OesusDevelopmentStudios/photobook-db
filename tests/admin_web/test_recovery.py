@@ -96,7 +96,7 @@ def test_the_first_to_go_is_on_top(admin_browser: TestClient, app_user: dict[str
     delete(admin_browser, app_user, [upload_to_trip(admin_browser, app_user, "red")])
     later = [upload_to_trip(admin_browser, app_user, colour) for colour in ("green", "blue")]
     delete(admin_browser, app_user, later)
-    oldest, newest = admin_browser.app.state.media.list_deletions()
+    oldest, newest = admin_browser.app.state.deletions.list_deletions()
 
     assert deletion_ids(admin_browser.get("/admin/recovery").text) == [oldest.id, newest.id]
 
@@ -133,7 +133,7 @@ def test_a_thumbnail_is_for_the_admin_and_deleted_media_only(
 def test_a_missing_thumbnail_is_made_again(admin_browser: TestClient, app_user: dict[str, str]) -> None:
     deleted = upload_to_trip(admin_browser, app_user, "green")
     delete(admin_browser, app_user, [deleted])
-    sha256 = admin_browser.app.state.media.get_deleted_media(deleted).sha256
+    sha256 = admin_browser.app.state.deletions.get_deleted_media(deleted).sha256
     admin_browser.app.state.previews.delete_thumbnails(sha256)
 
     thumbnail = admin_browser.get(f"/admin/recovery/media/{deleted}/thumbnail")
@@ -366,7 +366,7 @@ def test_deleting_for_good_needs_the_form_of_a_logged_in_admin(
         assert admin_browser.post(address, data=form, headers=app_user, follow_redirects=False).status_code == 303
         assert admin_browser.get(address, headers=app_user, follow_redirects=False).status_code == 303
 
-    assert admin_browser.app.state.media.expired_deletion_ids() == []
+    assert admin_browser.app.state.deletions.expired_deletion_ids() == []
 
 
 def test_undoing_twice_says_it_is_gone(admin_browser: TestClient, app_user: dict[str, str]) -> None:
@@ -406,11 +406,11 @@ def test_what_is_over_is_gone_before_the_cleanup(
     first, second = upload_to_trip(admin_browser, app_user, "red"), upload_to_trip(admin_browser, app_user, "green")
     file = stored_file(admin_browser, first)
     delete(admin_browser, app_user, [first, second])
-    media = admin_browser.app.state.media
-    (deletion,) = media.list_deletions()
+    deletions = admin_browser.app.state.deletions
+    (deletion,) = deletions.list_deletions()
     created_at = deletion.created_at
     if ended_by_admin:
-        media.end_deletion(deletion.id, created_at)  # without the page, which starts the cleanup
+        deletions.end_deletion(deletion.id, created_at)  # without the page, which starts the cleanup
     else:
         created_at -= timedelta(days=7)
         with admin_browser.app.state.database.session() as session:

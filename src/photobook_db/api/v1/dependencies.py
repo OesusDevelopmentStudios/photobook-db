@@ -10,7 +10,7 @@ from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.album_library import AlbumLibrary
 from photobook_db.services.albums import AlbumsService
 from photobook_db.services.auth import AuthService, Authentication, Role, StreamService, not_authenticated
-from photobook_db.services.media import MediaService, RotationService
+from photobook_db.services.media import DeletionsService, MediaService, RotationService
 from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.video_probe import VideoProbe
@@ -49,6 +49,10 @@ def albums_service(request: Request) -> AlbumsService:
 
 def media_service(request: Request) -> MediaService:
     return request.app.state.media
+
+
+def deletions_service(request: Request) -> DeletionsService:
+    return request.app.state.deletions
 
 
 def importer_service(request: Request) -> ImporterService:
@@ -153,6 +157,7 @@ AccessServiceDependency = Annotated[AccessService, Depends(access_service)]
 AuthServiceDependency = Annotated[AuthService, Depends(auth_service)]
 TagsServiceDependency = Annotated[TagsService, Depends(tags_service)]
 MediaServiceDependency = Annotated[MediaService, Depends(media_service)]
+DeletionsServiceDependency = Annotated[DeletionsService, Depends(deletions_service)]
 ImporterServiceDependency = Annotated[ImporterService, Depends(importer_service)]
 ImportFailuresDependency = Annotated[ImportFailures, Depends(import_failures)]
 UploadsInProgressDependency = Annotated[UploadsInProgress, Depends(uploads_in_progress)]

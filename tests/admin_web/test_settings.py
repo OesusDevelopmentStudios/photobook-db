@@ -161,7 +161,7 @@ def delete_photos(browser: TestClient, days_ago: int, *colours: str) -> None:
 
 
 def kept_days(browser: TestClient) -> int:
-    return browser.app.state.media.deletions_kept_days()
+    return browser.app.state.deletions.deletions_kept_days()
 
 
 def test_saves_the_days_in_recovery(admin_browser: TestClient) -> None:

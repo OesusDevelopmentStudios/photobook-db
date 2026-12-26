@@ -40,7 +40,7 @@ def setup(client: TestClient) -> Setup:
     deleted_id = upload(client, admin, deleted_bytes, tags=deleted_tags).json()["id"]
     kept_id = upload(client, admin, jpeg_bytes("green", (8, 8)), tags=["album:trip", "summer"]).json()["id"]
     deleter = client.app.state.auth.update_user(admin_id, may_delete_media=True)
-    client.app.state.media.delete_media([deleted_id], deleter, Restrictions([]))
+    client.app.state.deletions.delete_media([deleted_id], deleter, Restrictions([]))
     return Setup(admin, user, user_id, kept_id, deleted_id, deleted_bytes)
 
 
@@ -100,7 +100,7 @@ def check_variants_leave_it_out(client: TestClient, setup: Setup) -> None:
     """Linked before it was deleted"""
     expect_not_found("GET", "/api/v1/media/{media_id}/variants")(client, setup)
     third_id = upload(client, setup.admin, jpeg_bytes("yellow", (8, 8)), tags=[]).json()["id"]
-    client.app.state.media.undo_media_deletion(setup.deleted_id)
+    client.app.state.deletions.undo_media_deletion(setup.deleted_id)
     body = {"media_ids": [setup.deleted_id, setup.kept_id, third_id]}
     assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 200
     deletion = {"media_ids": [setup.deleted_id]}
@@ -242,6 +242,6 @@ def test_a_stream_url_from_before_stops_working(client: TestClient) -> None:
     assert client.get(url).status_code == 200
 
     deleter = client.app.state.auth.update_user(admin_id, may_delete_media=True)
-    client.app.state.media.delete_media([video_id], deleter, Restrictions([]))
+    client.app.state.deletions.delete_media([video_id], deleter, Restrictions([]))
 
     assert client.get(url).status_code == 404

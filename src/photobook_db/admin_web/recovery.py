@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from photobook_db.admin_web._media_files import browser_shows, file_response, thumbnail_response
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
-from photobook_db.services.media import DeletedItem, DeletionInfo, MediaRecord, MediaService
+from photobook_db.services.media import DeletedItem, DeletionInfo, DeletionsService, MediaRecord
 from photobook_db.services.previews import THUMBNAIL_SIZES
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
@@ -29,7 +29,7 @@ DELETION_GONE = "This deletion was undone already, or is deleted for good."
 @router.get("", response_class=HTMLResponse)
 def recovery_page(request: Request, session: AdminPage, undone: int | None = None) -> HTMLResponse:
     now = utc_now()
-    rows = [(deletion, time_left(deletion, now)) for deletion in _media(request).list_deletions()]
+    rows = [(deletion, time_left(deletion, now)) for deletion in _deletions(request).list_deletions()]
     context = {"session": session, "rows": rows, "undone": undone}
     return templates.TemplateResponse(request, "recovery.html", context)
 
@@ -43,7 +43,7 @@ def confirm_undo(request: Request, session: AdminPage, deletion_id: Int64) -> HT
 @router.post("/{deletion_id}/undo")
 def undo(request: Request, _session: AdminForm, deletion_id: Int64) -> RedirectResponse:
     try:
-        restored = _media(request).undo_deletion(deletion_id)
+        restored = _deletions(request).undo_deletion(deletion_id)
     except Problem as problem:
         raise PageError(problem.status, DELETION_GONE) from None
 
@@ -62,7 +62,7 @@ def delete_permanently(
     request: Request, _session: AdminForm, deletion_id: Int64, created_at: Annotated[datetime, Form()]
 ) -> RedirectResponse:
     try:
-        _media(request).end_deletion(deletion_id, created_at)
+        _deletions(request).end_deletion(deletion_id, created_at)
     except Problem as problem:
         raise PageError(problem.status, DELETION_GONE) from None
 
@@ -82,7 +82,7 @@ def delete_one_permanently(
     request: Request, _session: AdminForm, media_id: Int64, created_at: Annotated[datetime, Form()]
 ) -> RedirectResponse:
     try:
-        _media(request).end_media_deletion(media_id, created_at)
+        _deletions(request).end_media_deletion(media_id, created_at)
     except Problem as problem:
         raise PageError(problem.status, MEDIA_GONE) from None
 
@@ -93,7 +93,7 @@ def delete_one_permanently(
 @router.post("/media/{media_id}/undo")
 def undo_one(request: Request, _session: AdminForm, media_id: Int64) -> RedirectResponse:
     try:
-        _media(request).undo_media_deletion(media_id)
+        _deletions(request).undo_media_deletion(media_id)
     except Problem as problem:
         raise PageError(problem.status, MEDIA_GONE) from None
 
@@ -147,15 +147,14 @@ def time_left(deletion: DeletionInfo, now: datetime) -> str:
 
 def _deleted_media(request: Request, media_id: int) -> MediaRecord:
     try:
-        return _media(request).get_deleted_media(media_id)
+        return _deletions(request).get_deleted_media(media_id)
     except Problem as problem:
         raise PageError(problem.status, NOT_IN_RECOVERY) from None
 
 
 def _deletion_of(request: Request, media_id: int) -> DeletionInfo:
-    deletion = next(
-        (found for found in _media(request).list_deletions() if any(item.id == media_id for item in found.items)), None
-    )
+    listed = _deletions(request).list_deletions()
+    deletion = next((found for found in listed if any(item.id == media_id for item in found.items)), None)
     if deletion is None:
         raise PageError(404, NOT_IN_RECOVERY)
 
@@ -171,12 +170,12 @@ def _delete_question(
 
 
 def _existing_deletion(request: Request, deletion_id: int) -> DeletionInfo:
-    deletion = next((found for found in _media(request).list_deletions() if found.id == deletion_id), None)
+    deletion = next((found for found in _deletions(request).list_deletions() if found.id == deletion_id), None)
     if deletion is None:
         raise PageError(404, DELETION_GONE)
 
     return deletion
 
 
-def _media(request: Request) -> MediaService:
-    return request.app.state.media
+def _deletions(request: Request) -> DeletionsService:
+    return request.app.state.deletions

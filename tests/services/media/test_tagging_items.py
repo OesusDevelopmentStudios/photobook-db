@@ -64,7 +64,7 @@ def test_tells_of_items_that_come_back(library: Library, events: list[tuple[str,
     delete(library, first, second)
     events.clear()
 
-    library.media.undo_deletion(7)
+    library.deletions.undo_deletion(7)
 
     assert events == [("new", [first, second])]
 
@@ -76,7 +76,7 @@ def test_tells_of_an_item_that_comes_back_with_an_upload(
     delete(library, item)
     events.clear()
 
-    library.media.undo_media_deletion(item, [TagName("general", "kid")])
+    library.deletions.undo_media_deletion(item, [TagName("general", "kid")])
 
     assert ("new", [item]) in events
 

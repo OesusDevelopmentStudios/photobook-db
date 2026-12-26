@@ -37,7 +37,7 @@ from photobook_db.services.auto_tagging import (
     ModelNumbers,
 )
 from photobook_db.services.importer import IMAGE_UPLOAD_LIMIT_RANGE, VIDEO_UPLOAD_LIMIT_RANGE
-from photobook_db.services.media import DELETIONS_KEPT_DAYS_RANGE, MediaService
+from photobook_db.services.media import DELETIONS_KEPT_DAYS_RANGE, DeletionsService
 from photobook_db.services.server_management import ManagementState, RequestKind, ServerManagement
 from photobook_db.services.server_settings import ServerSettings, ServerSettingsInfo, SettingsChanges
 from photobook_db.utils.problems import Problem
@@ -168,14 +168,14 @@ def save_days_in_recovery(
     confirmed: Annotated[bool, Form()] = False,
 ) -> Response:
     """Asks first if fewer days would delete something for good right away."""
-    media: MediaService = request.app.state.media
+    deletions: DeletionsService = request.app.state.deletions
     try:
-        ended = 0 if confirmed else media.media_ended_by(days_in_recovery)
+        ended = 0 if confirmed else deletions.media_ended_by(days_in_recovery)
         if ended:
             context = {"session": session, "days": days_in_recovery, "count": ended}
             return templates.TemplateResponse(request, "recovery_days.html", context)
 
-        media.set_deletions_kept_days(days_in_recovery)
+        deletions.set_deletions_kept_days(days_in_recovery)
     except Problem as problem:
         return _page(
             request, session, "library", error=problem_message(problem), days_in_recovery=days_in_recovery,
@@ -460,7 +460,7 @@ def _page(
         "saved": saved,
         "relayout_job": relayout_job,
         "days_in_recovery": (
-            request.app.state.media.deletions_kept_days() if days_in_recovery is None else days_in_recovery
+            request.app.state.deletions.deletions_kept_days() if days_in_recovery is None else days_in_recovery
         ),
         "days_in_recovery_range": DELETIONS_KEPT_DAYS_RANGE,
         "library_folder": _server_management(request).host_folders().library,
