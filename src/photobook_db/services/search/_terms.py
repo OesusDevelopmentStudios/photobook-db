@@ -3,11 +3,12 @@
 
 from collections.abc import Mapping
 
+from photobook_db.db.models import NAMESPACE_NAME_MAX_LENGTH, TAG_NAME_MAX_LENGTH
 from photobook_db.services.search._parser import TagMatch
 from photobook_db.services.tags import TagName
 
 MAX_TERMS = 50
-TERM_MAX_LENGTH = 200
+TERM_MAX_LENGTH = NAMESPACE_NAME_MAX_LENGTH + 2 * TAG_NAME_MAX_LENGTH + 2  # any tag: namespace:name@owner
 
 
 def tag_matches(match: TagMatch, tag: TagName, copyright_owners: Mapping[str, str] | None = None) -> bool:

@@ -279,6 +279,19 @@ def test_a_restriction_without_owner_stays_when_an_owned_namesake_is_deleted(lib
     assert not library.media.is_visible(namesake.id, library.access.restrictions_for(library.restricted_user))
 
 
+def test_a_restriction_holds_with_the_longest_names(library: Library) -> None:
+    name, owner = "h" * 100, "s" * 100
+    restrict(library, library.restricted_user.id, [f"character:{name}@studio_a"])
+    image = library.add_media("red", (f"character:{name}@studio_a",))
+
+    library.rename("copyright:studio_a", f"copyright:{owner}")
+
+    renamed = [f"character:{name}@{owner}"]
+    assert library.restricted_tags() == renamed
+    assert library.access.checked_terms(renamed, "body.restricted_tags") == renamed  # as when an admin saves the user
+    assert not library.media.is_visible(image.id, library.access.restrictions_for(library.restricted_user))
+
+
 def test_an_owner_given_to_a_restricted_tag_leaves_the_restriction(library: Library) -> None:
     restrict(library, library.restricted_user.id, ["character:hero"])
     library.add_media("red", ("character:hero",))

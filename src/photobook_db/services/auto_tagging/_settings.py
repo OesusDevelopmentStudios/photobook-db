@@ -16,6 +16,7 @@ from photobook_db.db.models import AUTO_TAG_MODES, PICTURE_MODELS, AutoTagCatego
 from photobook_db.services.access import AccessService
 from photobook_db.services.auto_tagging._availability import HardwareCheck, Suitability
 from photobook_db.services.media import CategoryRules
+from photobook_db.services.search import TermRewrite
 from photobook_db.services.tags import CATEGORY_NAMESPACE, TagName, TagsService
 from photobook_db.utils.problems import Problem, validation_error
 
@@ -204,7 +205,7 @@ class AutoTaggingSettings:
 
         self._changed()
 
-    def rewrite_terms(self, rewrite: Callable[[str], str | None]) -> None:
+    def rewrite_terms(self, rewrite: TermRewrite) -> None:
         """After a tag rename or delete, as restricted tags are rewritten, so that a term never names less."""
         with self._database.session() as session:
             terms: dict[tuple[int, str], list[str]] = {}

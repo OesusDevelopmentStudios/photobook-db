@@ -5,7 +5,6 @@
 An owner (a copyright tag) is renamed, merged or deleted through the tags it owns, so that their items, terms and
 copyright tags follow as for any rename."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from photobook_db.services.access import AccessService
@@ -13,6 +12,7 @@ from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.jobs import JobInfo, Relayout
 from photobook_db.services.media import MediaService
 from photobook_db.services.search import (
+    TermRewrite,
     owner_left_in_term,
     owner_renamed_in_term,
     renamed_in_term,
@@ -87,9 +87,8 @@ class TagAdmin:
                 self._tags.create_tag(new_tag)
 
             # The owner's own terms first: renaming its tags takes the old owner tag off the items
-            namespace_names = self._tags.namespace_names()
-            self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names))
-            self._rewrite_terms(lambda term: owner_renamed_in_term(term, old_tag.name, new_tag.name, namespace_names))
+            self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag))
+            self._rewrite_terms(lambda term: owner_renamed_in_term(term, old_tag.name, new_tag.name))
             for owned in self._tags.owned_tags(old_tag.name):
                 if owned.namespace == COPYRIGHT_NAMESPACE:  # a game goes along as it is, being one tag of its name
                     self._tags.set_copyright_owner(owned.name, new_tag.name)
@@ -144,8 +143,7 @@ class TagAdmin:
             return tag, None
 
         if tag.owner is not None:
-            namespace_names = self._tags.namespace_names()
-            self._rewrite_terms(lambda term: owner_left_in_term(term, tag, tag.owner, namespace_names))
+            self._rewrite_terms(lambda term: owner_left_in_term(term, tag, tag.owner))
 
         self._tags.set_copyright_owner(tag.name, new_tag.owner)
         self._media.complete_again(new_tag)
@@ -187,7 +185,6 @@ class TagAdmin:
         namespace_read_only."""
         self._check_admin_may_change(tag.namespace)
         self._check_exists(tag)
-        namespace_names = self._tags.namespace_names()
         if tag.namespace == COPYRIGHT_NAMESPACE:
             return self._delete_owner(tag, user_id)
 
@@ -198,7 +195,7 @@ class TagAdmin:
                 return self.rename_tag(tag, str(next_rating), user_id)[1]
 
         namesakes = self._tags.has_namesakes(tag)
-        self._rewrite_terms(lambda term: without_tag_in_term(term, tag, namespace_names, namesakes))
+        self._rewrite_terms(lambda term: without_tag_in_term(term, tag, namesakes))
         changed_ids = self._media.replace_tag(tag, next_rating)
         if tag.namespace == CATEGORY_NAMESPACE:
             self._auto_tagging.category_gone(tag)
@@ -276,8 +273,7 @@ class TagAdmin:
         """Raises 404 not_found, or 409 namespace_in_use for a built-in namespace or one the path template uses (so no
         file moves)."""
         self._tags.check_namespace_removable(name)
-        namespace_names = self._tags.namespace_names()
-        self._rewrite_terms(lambda term: without_namespace_in_term(term, name, namespace_names))
+        self._rewrite_terms(lambda term: without_namespace_in_term(term, name))
         self._media.delete_namespace_tags(name)
         self._tags.delete_namespace(name)
 
@@ -285,10 +281,9 @@ class TagAdmin:
         owned = self._tags.owned_tags(owner.name)
         without_owner = [TagName(tag.namespace, tag.name) for tag in owned]
         # The owner's terms first, while its tags are still known: renaming them takes the owner tag off the items
-        namespace_names = self._tags.namespace_names()
         for game in (tag for tag in owned if tag.namespace == COPYRIGHT_NAMESPACE):
-            self._rewrite_terms(lambda term, game=game: owner_left_in_term(term, game, owner.name, namespace_names))
-        self._rewrite_terms(lambda term: replaced_in_term(term, owner, without_owner, namespace_names))
+            self._rewrite_terms(lambda term, game=game: owner_left_in_term(term, game, owner.name))
+        self._rewrite_terms(lambda term: replaced_in_term(term, owner, without_owner))
         changed_ids: list[int] = []
         namespaces: set[str] = set()
         for tag, plain in zip(owned, without_owner):
@@ -303,12 +298,11 @@ class TagAdmin:
 
     def _rename(self, old_tag: TagName, new_tag: TagName, namespaces: set[str]) -> list[int]:
         """The changed items' ids; adds the namespaces in which they may have changed."""
-        namespace_names = self._tags.namespace_names()
         namesakes = self._tags.has_namesakes(old_tag)
         if old_tag.namespace == RATING_NAMESPACE and self._tags.tag_exists(new_tag):
             self._access.follow_rating_merge(old_tag, new_tag)
 
-        self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namespace_names, namesakes))
+        self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namesakes))
         if old_tag.namespace == CATEGORY_NAMESPACE:
             if not self._tags.tag_exists(new_tag):
                 self._tags.create_tag(new_tag)
@@ -382,7 +376,7 @@ class TagAdmin:
         if not self._tags.tag_exists(tag):
             raise Problem(404, "not_found", "Tag not found")
 
-    def _rewrite_terms(self, rewrite: Callable[[str], str | None]) -> None:
+    def _rewrite_terms(self, rewrite: TermRewrite) -> None:
         """Before the media change: after a crash in between, the tag still exists and the change can be repeated."""
         self._access.rewrite_restricted_tags(rewrite)
         self._auto_tagging.rewrite_terms(rewrite)

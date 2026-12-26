@@ -12,9 +12,9 @@ from photobook_db.services.albums import stricter_albums
 from photobook_db.services.auth import Role, UserInfo, UserLimits
 from photobook_db.services.search import (
     MAX_TERMS,
-    AnyOf,
     TERM_MAX_LENGTH,
     TagMatch,
+    TermRewrite,
     matching_condition,
     parse_query,
     term_text,
@@ -148,16 +148,14 @@ class AccessService:
         blocked = [_parsed(term, namespace_names) for term in terms]
         return Restrictions(blocked, find_copyright_owners=self._copyright_owners)
 
-    def rewritten_terms(self, terms: list[str], rewrite: Callable[[str], str | None]) -> list[str]:
-        """After a tag rename or delete, as restricted tags are rewritten: None removes a term, and either of two
-        (hero|villain, when namesakes of a renamed tag remain) becomes both. Sorted, without repeats."""
+    def rewritten_terms(self, terms: list[str], rewrite: TermRewrite) -> list[str]:
+        """After a tag rename or delete, as restricted tags are rewritten. Call it while a removed namespace still
+        exists: afterwards a term would read its tags as general ones. Sorted, without repeats."""
         namespace_names = self._namespace_names()
-        rewritten = (new_term for new_term in map(rewrite, terms) if new_term is not None)
-        return sorted({tag for term in rewritten for tag in _each_tag(term, namespace_names)})
+        return sorted({term_text(new) for term in terms for new in rewrite(_parsed(term, namespace_names))})
 
-    def rewrite_restricted_tags(self, rewrite: Callable[[str], str | None]) -> None:
-        """After a tag rename or delete: every user's tags go through `rewrite`; None removes a tag, and either of two
-        (hero|villain, when namesakes of a renamed tag remain) becomes both."""
+    def rewrite_restricted_tags(self, rewrite: TermRewrite) -> None:
+        """After a tag rename or delete: every user's tags."""
         tags_by_user: dict[int, list[str]] = {}
         with self._database.session() as session:
             for restriction in session.scalars(select(UserRestriction)):
@@ -258,11 +256,6 @@ def _checked_tag(text: str, field: str, namespace_names: Collection[str]) -> str
     except (Problem, ValueError):
         message = "One tag, e.g. general:draft, or '*' at the end for many, e.g. character:*"
         raise validation_error(field, message) from None
-
-
-def _each_tag(term: str, namespace_names: Collection[str]) -> list[str]:
-    [tree] = parse_query(term, namespace_names).operands
-    return [term_text(operand) for operand in tree.operands] if isinstance(tree, AnyOf) else [term]
 
 
 def _parsed(tag: str, namespace_names: Collection[str]) -> TagMatch:

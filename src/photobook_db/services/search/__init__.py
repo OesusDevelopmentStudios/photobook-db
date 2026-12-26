@@ -12,6 +12,7 @@ from photobook_db.services.search._parser import (
 )
 from photobook_db.services.search._conditions import matching_condition
 from photobook_db.services.search._rewrite import (
+    TermRewrite,
     owner_left_in_term,
     owner_renamed_in_term,
     renamed_in_term,
@@ -49,6 +50,7 @@ __all__ = [
     "Sort",
     "TERM_MAX_LENGTH",
     "TagMatch",
+    "TermRewrite",
     "matching_condition",
     "parse_query",
     "owner_left_in_term",
