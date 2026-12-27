@@ -3,12 +3,9 @@
 
 """Duplicates merged into one of them: it gets their tags and album places, they go to Recovery."""
 
-from pathlib import Path
-
 import pytest
 from sqlalchemy import text
 
-from photobook_db.db import Database
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
 from photobook_db.services.tags import TagName
@@ -16,11 +13,6 @@ from photobook_db.services.tags import TagName
 from ...helpers import PASSWORD, raised_problem
 from ..library_services import LibraryServices
 from .origins_library import Library
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 @pytest.fixture

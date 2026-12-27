@@ -3,7 +3,7 @@
 
 """Renaming, merging and deleting tags, with real files and the real worker."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -19,6 +19,8 @@ from photobook_db.services.tags import TagName
 
 from ...helpers import PASSWORD, raised_problem, restrict, user_tags, wait_for_job
 from ..library_services import LibraryServices
+
+pytestmark = pytest.mark.usefixtures("running_jobs")
 
 
 class Library(LibraryServices):
@@ -54,14 +56,6 @@ class Library(LibraryServices):
     def wait_for(self, job: JobInfo | None) -> JobInfo:
         assert job is not None
         return wait_for_job(self.jobs, job.id)
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Iterator[Library]:
-    started = Library(database, tmp_path)
-    started.jobs.start()
-    yield started
-    started.jobs.stop()
 
 
 def test_renames_a_tag_on_every_item(library: Library) -> None:

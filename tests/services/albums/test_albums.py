@@ -3,21 +3,13 @@
 
 """Albums' names and own tags, and what becomes of them when the album: tag changes."""
 
-from pathlib import Path
-
 import pytest
 
-from photobook_db.db import Database
 from photobook_db.services.albums import ALBUM_NAME_MAX_LENGTH, AUTOMATIC_RATING, AlbumsService
 from photobook_db.services.tags import TagName
 
 from ...helpers import raised_problem
 from ..media.origins_library import Library
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 @pytest.fixture

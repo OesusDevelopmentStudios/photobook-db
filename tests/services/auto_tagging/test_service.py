@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
-from photobook_db.db import Database
 from photobook_db.services.auto_tagging import AutoTagging, CategoryState, Fingerprints, HardwareCheck, Suitability
 from photobook_db.services.auto_tagging import _service
 from photobook_db.services.auto_tagging._availability import GIB, Machine
@@ -153,11 +152,6 @@ class Setup:
             assert steps < 100
 
         return steps
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 @pytest.fixture

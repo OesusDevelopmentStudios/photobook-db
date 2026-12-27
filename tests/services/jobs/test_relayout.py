@@ -3,7 +3,6 @@
 
 """Moving the library's files after a path template change, with real files and the real worker."""
 
-from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -16,6 +15,8 @@ from photobook_db.services.jobs import JobInfo, JobKind, JobStatus, Relayout
 
 from ...helpers import PASSWORD, wait_for_job
 from ..library_services import LibraryServices
+
+pytestmark = pytest.mark.usefixtures("running_jobs")
 
 
 class Library(LibraryServices):
@@ -33,14 +34,6 @@ class Library(LibraryServices):
 
     def all_media(self) -> list[MediaRecord]:
         return self.media.get_media_list(self.media.all_media_ids())
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Iterator[Library]:
-    started = Library(database, tmp_path)
-    started.jobs.start()
-    yield started
-    started.jobs.stop()
 
 
 # Undo must find its file where the layout says, so a deleted one moves like the rest.

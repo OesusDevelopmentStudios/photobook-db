@@ -5,22 +5,15 @@
 its category changes."""
 
 import sqlite3
-from pathlib import Path
 
 import pytest
 from sqlalchemy import event, text
 
-from photobook_db.db import Database
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import AutomaticChange, _service
 from photobook_db.services.tags import TagName
 
 from .origins_library import TAGGED, Library
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 @pytest.fixture

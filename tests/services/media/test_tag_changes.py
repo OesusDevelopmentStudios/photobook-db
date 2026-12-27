@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select, update
 
-from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.search import TagMatch
@@ -64,11 +63,6 @@ class Library(LibraryServices):
                 .values(added_at=when)
             )
             session.commit()
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 def tag_texts(record: MediaRecord) -> list[str]:

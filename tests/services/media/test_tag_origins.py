@@ -4,8 +4,6 @@
 """What a user's tag change does to the tags the tagger gave: adding one keeps it, taking one off blocks it, so that
 the tagger never adds it to that item again. Here the tests give the tagger's tags, through the database."""
 
-from pathlib import Path
-
 import pytest
 from sqlalchemy import text
 
@@ -14,11 +12,6 @@ from photobook_db.services.access import Restrictions
 from photobook_db.services.tags import TagName
 
 from .origins_library import Library
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 # A user's change, row by row

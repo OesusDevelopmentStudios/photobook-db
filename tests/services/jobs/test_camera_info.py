@@ -4,7 +4,6 @@
 """The camera and software of images stored before the server read them on import."""
 
 import time
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -20,6 +19,8 @@ from photobook_db.services.media import MediaRecord
 
 from ...helpers import wait_for_job
 from ..library_services import LibraryServices
+
+pytestmark = pytest.mark.usefixtures("running_jobs")
 
 
 class Library(LibraryServices):
@@ -41,14 +42,6 @@ class Library(LibraryServices):
 
     def run_job(self) -> dict[str, object] | None:
         return wait_for_job(self.jobs, self.jobs.submit(JobKind.CAMERA_INFO, {}, None).id).result
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Iterator[Library]:
-    services = Library(database, tmp_path)
-    services.jobs.start()
-    yield services
-    services.jobs.stop()
 
 
 def test_reads_the_images_stored_before(library: Library) -> None:

@@ -5,7 +5,6 @@
 
 from pathlib import Path
 
-import pytest
 from sqlalchemy import update
 
 from photobook_db.db import Database
@@ -49,11 +48,6 @@ class Library:
         with self.database.session() as session:
             session.execute(update(Media).where(Media.id == self.records[colour].id).values(**values))
             session.commit()
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 def test_lists_the_most_alike_first(library: Library) -> None:

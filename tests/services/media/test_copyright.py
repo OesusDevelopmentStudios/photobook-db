@@ -4,22 +4,13 @@
 """A copyright tag set by hand stays until someone takes it off; one that only an owned tag brings goes with the last of
 them. Both can be true of the same tag."""
 
-from pathlib import Path
-
 import pytest
-
-from photobook_db.db import Database
 
 from .origins_library import Library
 
 HERO = "character:hero@studio_a"
 KID = "general:kid@studio_a"
 STUDIO_A = "copyright:studio_a"
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 def test_a_photo_can_have_a_copyright_without_owned_tags(library: Library) -> None:

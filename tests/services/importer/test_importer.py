@@ -62,11 +62,6 @@ class Library(LibraryServices):
             assert session.scalar(select(func.count()).select_from(MediaRow)) == 0
 
 
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
-
-
 def sha256_of(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 

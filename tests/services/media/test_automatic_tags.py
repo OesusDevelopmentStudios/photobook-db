@@ -5,12 +5,10 @@
 value or a restriction; and removing all its tags when auto tagging is turned off."""
 
 import random
-from pathlib import Path
 
 import pytest
 from sqlalchemy import text
 
-from photobook_db.db import Database
 from photobook_db.services.auth import Role
 from photobook_db.services.media import AutomaticChange, AutomaticChanges
 from photobook_db.services.media import _service as media_service
@@ -18,11 +16,6 @@ from photobook_db.services.tags import TagName
 
 from ...helpers import PASSWORD, raised_problem, restrict
 from .origins_library import TAGGED, Library
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 def restricted_user(library: Library, *tags: str) -> int:

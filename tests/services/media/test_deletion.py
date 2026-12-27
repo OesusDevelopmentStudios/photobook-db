@@ -5,8 +5,7 @@
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime, timedelta
-from pathlib import Path
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import event, func, select
@@ -16,43 +15,17 @@ from photobook_db.db import Database, SettingsStore
 from photobook_db.db.models import Deletion, Media, User, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, UserInfo
-from photobook_db.services.media import DeletionsService, KindSize, MediaService, NewMedia
+from photobook_db.services.media import DeletionsService, KindSize, MediaService
 from photobook_db.services.search import parse_query
-from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.utils.time import utc_now
 
 from ...helpers import PASSWORD, raised_problem
+from .conftest import add
 
 NO_RESTRICTIONS = Restrictions([])
 SUMMER = TagName("general", "summer")
 PRIVATE = TagName("rating", "private")
-
-BEACH = NewMedia(
-    sha256="3fa2b1c9".ljust(64, "0"),
-    storage_path="photo/beach.jpg",
-    original_filename="beach.jpg",
-    mime_type="image/jpeg",
-    width=40,
-    height=30,
-    file_size=1234,
-    taken_at=datetime(2024, 7, 14, 16, 2, 11),
-    taken_at_source="exif",
-    taken_at_utc_offset_minutes=None,
-    imported_by_user_id=None,
-)
-
-
-@pytest.fixture
-def tags(database: Database, tmp_path: Path) -> TagsService:
-    return TagsService(database, lambda: [])
-
-
-@pytest.fixture
-def media(database: Database, tags: TagsService, tmp_path: Path) -> MediaService:
-    settings = SettingsStore(database)
-    storage = StorageService(database, settings, tmp_path / "library", tags.folder_namespace_names)
-    return MediaService(database, tags, storage)
 
 
 @pytest.fixture
@@ -63,11 +36,6 @@ def deletions(database: Database, media: MediaService) -> DeletionsService:
 @pytest.fixture
 def user(database: Database) -> UserInfo:
     return AuthService(database).create_user("restricted_user", PASSWORD, may_delete_media=True)
-
-
-def add(media: MediaService, number: int, tags: list[TagName]) -> int:
-    new_media = replace(BEACH, sha256=f"{number:064x}", storage_path=f"photo/{number}.jpg")
-    return media.create_media(new_media, tags).id
 
 
 def stored_deletions(database: Database) -> list[tuple[int | None, int]]:

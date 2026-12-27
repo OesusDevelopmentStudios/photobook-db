@@ -75,11 +75,6 @@ class Library(LibraryServices):
 
 
 @pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
-
-
-@pytest.fixture
 def worker(library: Library) -> Iterator[None]:
     library.jobs.start()
     yield
