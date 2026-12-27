@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import http.client
 import json
 import urllib.request
 from dataclasses import dataclass
@@ -34,7 +35,7 @@ def fetch_latest_release() -> Release:
             data = json.loads(answer.read(ANSWER_MAX_BYTES))  # a longer one is cut short: not readable
     except OSError as error:  # also HTTP errors and timeouts
         raise FetchFailed(f"GitHub could not be reached: {error}") from None
-    except ValueError:
+    except (http.client.HTTPException, ValueError):  # broken HTTP, or no JSON
         raise FetchFailed("GitHub's answer was not readable.") from None
 
     tag = data.get("tag_name") if isinstance(data, dict) else None

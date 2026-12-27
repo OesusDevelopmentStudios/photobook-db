@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import http.client
 import io
 import json
 import threading
@@ -253,11 +254,13 @@ def test_fetches_the_latest_release(monkeypatch: pytest.MonkeyPatch) -> None:
         (urllib.error.HTTPError("https://api.github.com", 404, "Not Found", {}, None),  # type: ignore[arg-type]
          "GitHub could not be reached: HTTP Error 404: Not Found"),
         (b"<html>", "GitHub's answer was not readable."),
+        (http.client.BadStatusLine("nonsense"), "GitHub's answer was not readable."),
+        (http.client.IncompleteRead(b"{"), "GitHub's answer was not readable."),
         (b'{"message": "rate limited"}', "GitHub's answer named no release."),
         (json.dumps({"tag_name": "v0.3.1", "html_url": "https://elsewhere.example/v0.3.1"}).encode(),
          "GitHub's answer named no release."),
     ],
-    ids=["unreachable", "no release", "not JSON", "no tag", "a link elsewhere"],
+    ids=["unreachable", "no release", "not JSON", "not HTTP", "cut off", "no tag", "a link elsewhere"],
 )
 def test_a_failed_fetch_says_why(monkeypatch: pytest.MonkeyPatch, answer: bytes | Exception, message: str) -> None:
     answer_with(monkeypatch, answer)
