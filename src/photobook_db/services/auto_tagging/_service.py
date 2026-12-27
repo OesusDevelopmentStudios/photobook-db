@@ -134,6 +134,7 @@ class AutoTagging:
         self._lock = threading.Lock()  # for what the listeners and the web admin's requests touch
         self._changing_tags = threading.Lock()  # the tagger's changes and their removal: one at a time
         self._states: dict[TagName, CategoryState] = {}
+        self._settings_changes = 0  # since the start: tells whether one came while the thread worked
         self._gone: set[TagName] = set()  # categories renamed, merged or deleted since the last step
         self._new: set[int] = set()  # media to tag at once: new, back, or with a new file
         self._changed: set[int] = set()  # media whose human tags changed
@@ -178,6 +179,7 @@ class AutoTagging:
             return False
 
         self._forget_gone()
+        settings_changes = self._settings_changes  # before reading them: one that comes later is noticed
         categories = [one for one in self._settings.categories() if one.mode != "off"]
         self._note_changes()
         try:
@@ -186,7 +188,7 @@ class AutoTagging:
 
             due = next((one for one in categories if self._is_due(one.category)), None)
             if due is not None:
-                self._learn(due)
+                self._learn(due, settings_changes)
                 return True
 
             if categories and self._is_time(self._compared_at, self._read_at):
@@ -242,6 +244,7 @@ class AutoTagging:
 
     def _settings_changed(self) -> None:
         with self._lock:
+            self._settings_changes += 1
             for state in self._states.values():
                 state.learned_at = None
             self._to_read.clear()  # the model may be another now
@@ -336,8 +339,10 @@ class AutoTagging:
     def _has_ready_tags(self, category: TagName) -> bool:
         return any(result.ready for result in self._state(category).tags.values())
 
-    def _learn(self, settings: CategorySettings) -> None:
-        """Or read a part of what it lacks for that, and learn in a later step."""
+    def _learn(self, settings: CategorySettings, settings_changes: int) -> None:
+        """Or read a part of what it lacks for that, and learn in a later step. settings_changes: how many there were
+        when `settings` was read. If there are more at the end, the answer is outdated: nothing is read for it or added,
+        and the category stays due."""
         category = settings.category
         state = self._state(category)
         rules = self._settings.tagger_rules(category)
@@ -350,10 +355,12 @@ class AutoTagging:
         state.pictures, state.model = len(items), result.model
         if result.missing:
             media_ids = {_picture(item): item.id for item in items}
+            to_read = {
+                model: [media_ids[picture] for picture in pictures] for model, pictures in result.missing.items()
+            }
             with self._lock:
-                self._to_read[category] = {
-                    model: [media_ids[picture] for picture in pictures] for model, pictures in result.missing.items()
-                }
+                if self._settings_changes == settings_changes:
+                    self._to_read[category] = to_read
             self._read_on(category, rules)
             return
 
@@ -363,8 +370,11 @@ class AutoTagging:
             state.too_few = _too_few(human_examples, self._settings.lowest_min_examples())
         else:
             state.too_few = _too_few(human_examples, self._settings.numbers(result.model).min_examples)
-        state.learned_at, state.changed_at = self._clock(), None
-        if settings.mode != "tagging":
+        with self._lock:
+            outdated = self._settings_changes != settings_changes
+            if not outdated:
+                state.learned_at, state.changed_at = self._clock(), None
+        if outdated or settings.mode != "tagging":
             return
 
         changes = self._changes(items, _by_item(result.add, len(items)), _by_item(result.take_back, len(items)))

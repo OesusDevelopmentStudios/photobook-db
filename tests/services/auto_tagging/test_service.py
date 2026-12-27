@@ -568,6 +568,58 @@ def test_a_settings_change_is_learned_at_once(setup: Setup) -> None:
     assert setup.tagger.learn_requests[0].numbers["drawings"] == (80, 90)
 
 
+def changing_once(
+    answer: Callable[[LearnRequest], LearnResult], change: Callable[[], None]
+) -> Callable[[LearnRequest], LearnResult]:
+    """Answers so, but someone changes a setting while it works on the first request."""
+    changes = [change]
+
+    def answering(request: LearnRequest) -> LearnResult:
+        if changes:
+            changes.pop()()
+        return answer(request)
+
+    return answering
+
+
+def test_a_category_turned_on_while_it_learns_gets_its_tags(setup: Setup) -> None:
+    lacks = setup.library.add_media("red", ("general:summer",)).id
+    setup.library.add_media("blue", ("general:house",))
+    setup.turn_on("learning")
+    setup.tagger.learned = changing_once(adding("general:house", 0), setup.turn_on)
+
+    setup.run()
+
+    assert setup.library.origins(lacks) == {"general:house": "auto", "general:summer": "user"}
+    assert setup.auto_tagging.state(TAGGED).learned_at == setup.clock.now
+    assert len(setup.tagger.learn_requests) == 3  # one of them asked for the pictures
+
+
+def test_what_it_learned_with_settings_changed_meanwhile_is_not_added(setup: Setup) -> None:
+    lacks = setup.library.add_media("red", ("general:summer",)).id
+    setup.library.add_media("blue", ("general:house",))
+    setup.turn_on()
+    answers = [adding("general:house", 0), adding("general:house")]  # the changed settings leave the item alone
+    setup.tagger.learned = changing_once(
+        lambda request: answers.pop(0)(request), lambda: setup.turn_on(skip=("general:sketch",))
+    )
+
+    setup.run()
+
+    assert answers == []
+    assert setup.library.origins(lacks) == {"general:summer": "user"}
+
+
+def test_a_model_changed_while_it_asks_for_pictures_reads_none_for_the_one_before(setup: Setup) -> None:
+    setup.library.add_media("red", ("general:house",))
+    setup.turn_on(model="drawings")
+    setup.tagger.learn = changing_once(setup.tagger.learn, lambda: setup.turn_on(model="photos"))
+
+    setup.run()
+
+    assert setup.tagger.read_requests == [("photos", 1)]
+
+
 def test_a_categorys_changed_terms_are_learned_at_once(setup: Setup) -> None:
     learned_once(setup)
 
@@ -879,7 +931,7 @@ def test_under_automatic_before_a_model_is_chosen_they_lack_what_the_first_compa
     assert setup.auto_tagging.state(TAGGED).too_few == {"general:house": TooFewExamples(7, 14)}
 
 
-@pytest.mark.parametrize(
+turned_off_meanwhile = pytest.mark.parametrize(
     "turning_off",
     [
         lambda setup: setup.library.auto_tagging.turn(False),
@@ -889,6 +941,9 @@ def test_under_automatic_before_a_model_is_chosen_they_lack_what_the_first_compa
     ],
     ids=["switch", "category off", "category in preview", "category deleted"],
 )
+
+
+@turned_off_meanwhile
 def test_nothing_is_added_if_the_admin_turns_it_off_while_it_learns(
     setup: Setup, turning_off: Callable[[Setup], None]
 ) -> None:
@@ -896,18 +951,30 @@ def test_nothing_is_added_if_the_admin_turns_it_off_while_it_learns(
     library = setup.library
     library.add_media("red", ("general:house",))
     item = library.add_media("green", ("general:barn",))
-    learned = adding("general:house", 1)
-
-    def learning_while_turned_off(request: LearnRequest) -> LearnResult:
-        turning_off(setup)
-        return learned(request)
-
-    setup.tagger.learned = learning_while_turned_off
+    setup.tagger.learned = changing_once(adding("general:house", 1), lambda: turning_off(setup))
     setup.turn_on()
 
     setup.run()
 
     assert library.auto_tags(item.id) == []
+
+
+@turned_off_meanwhile
+def test_a_new_item_gets_nothing_if_the_admin_turns_it_off_while_it_works(
+    setup: Setup, turning_off: Callable[[Setup], None]
+) -> None:
+    learned_once(setup)
+    applied = applying("general:house")
+
+    def applying_while_turned_off(request: ApplyRequest) -> ApplyResult:
+        turning_off(setup)
+        return applied(request)
+
+    setup.tagger.applied = applying_while_turned_off
+    item = setup.library.add_media("green", ("general:barn",))
+    setup.auto_tagging.step()
+
+    assert setup.library.auto_tags(item.id) == []
 
 
 def test_removing_the_automatic_tags_moves_the_files_whose_path_named_one(setup: Setup) -> None:
