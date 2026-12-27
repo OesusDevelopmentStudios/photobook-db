@@ -1,11 +1,14 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# The tags of a namespace: the media's, or with `of_albums` the albums', which have no owners, implications or folders.
+   So an album tag has no page of its own, and its row has Delete. #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button, help, icon_submit %}
+{% from "_buttons.html" import back_button, help, icon_link, icon_submit %}
 {% from "_icons.html" import icon %}
-{% block title %}Namespace {{ namespace.name }}{% endblock %}
-{% block heading %}Namespace <code>{{ namespace.name }}:</code>{% endblock %}
-{% block back %}{{ back_button("/admin/namespaces", "Back to all namespaces") }}{% endblock %}
+{% set namespace_word = "Album namespace" if of_albums else "Namespace" %}
+{% block title %}{{ namespace_word }} {{ namespace.name }}{% endblock %}
+{% block heading %}{{ namespace_word }} <code>{{ namespace.name }}:</code>{% endblock %}
+{% block back %}{{ back_button(namespaces_path, "Back to all " ~ namespace_word | lower ~ "s") }}{% endblock %}
 {% macro sort_header(name, next_sort, direction) %}
 <th{% if direction %} aria-sort="{{ direction }}"{% endif %}>
     <a class="sort" href="{{ tags_path }}?search={{ search | urlencode }}&amp;sort={{ next_sort }}">{{ name }}</a>
@@ -13,20 +16,26 @@
 {% endmacro %}
 {% block content %}
 {% set fixed = kind == "value" %}
+{% set tagged = "albums" if of_albums else "photos and videos" %}
 <dl>
-    <dt>Tags per photo or video</dt><dd>{% if namespace.single_value %}one{% else %}any number{% endif %}</dd>
+    <dt>Tags per {{ "album" if of_albums else "photo or video" }}</dt>
+    <dd>{% if namespace.single_value %}one{% else %}any number{% endif %}</dd>
     <dt>Kind</dt><dd>{% if namespace.is_builtin %}built-in{% else %}custom{% endif %}</dd>
+    {% if not of_albums %}
     <dt>Folders</dt><dd>{% if namespace.in_path_template %}in the path template{% else %}no{% endif %}</dd>
-    {% if fixed %}<dt>Values</dt><dd>fixed: photos and videos may have only the values listed here</dd>{% endif %}
+    {% endif %}
+    {% if fixed %}<dt>Values</dt><dd>fixed: {{ tagged }} may have only the values listed here</dd>{% endif %}
 </dl>
 
 {% if notes.error %}
 <p class="error" role="alert">{{ notes.error }}</p>
 {% elif notes.added %}
 <p class="success" role="status">The {{ kind }} <code>{{ namespace.name }}:{{ notes.added }}</code> has been added.
-{% if fixed %}Photos and videos may have it now.{% else %}Users get it as a suggestion.{% endif %}</p>
+{% if fixed and not of_albums %}Photos and videos may have it now.
+{% elif not of_albums %}Users get it as a suggestion.{% endif %}</p>
 {% elif notes.renamed %}
-<p class="success" role="status">The photos and videos now have <code>{{ notes.renamed }}</code> instead of the old tag.
+<p class="success" role="status">
+The {{ tagged }} now have <code>{{ notes.renamed }}</code> instead of the old {{ kind }}.
 {% if notes.relayout_job is not none %}
 <a href="/admin/jobs/{{ notes.relayout_job }}">Job {{ notes.relayout_job }}</a> moves the affected files to their
 new folders.{% endif %}</p>
@@ -44,18 +53,18 @@ new folders.{% endif %}</p>
     {% set placeholder = "A new value that photos and videos may have" if fixed
                          else "A tag nothing has yet, so that users get it as a suggestion" %}
     <input name="tag_name" required autocomplete="off" spellcheck="false" value="{{ new_tag_name }}"
-           aria-label="New {{ kind }}" placeholder="{{ placeholder }}">
+           aria-label="New {{ kind }}"{% if not of_albums %} placeholder="{{ placeholder }}"{% endif %}>
     {{ icon_submit("add", "Add " ~ kind | capitalize) }}
 </form>
 {% else %}
-<p class="hint">The server sets these tags from the files.</p>
+<p class="hint">The server sets these tags{% if not of_albums %} from the files{% endif %}.</p>
 {% endif %}
 
 <div class="toolbar">
     <h2>{{ kind | capitalize }}s</h2>
-    {% if fixed %}
+    {% if fixed and not of_albums %}
     {{ help("A click opens a value's page, with Delete. Every photo and video with the value follows a change.") }}
-    {% elif admin_may_change %}
+    {% elif admin_may_change and not of_albums %}
     {{ help("A click opens a tag's page, with Owner, Implies and Delete. The name of an existing tag merges the two.") }}
     {% endif %}
 </div>
@@ -72,38 +81,46 @@ new folders.{% endif %}</p>
 <table>
     <tr>
         {{ sort_header(kind | capitalize, "name", "ascending" if sort == "name" else none) }}
-        {{ sort_header("Photos and videos", "least_used" if sort == "most_used" else "most_used",
+        {{ sort_header(tagged | capitalize, "least_used" if sort == "most_used" else "most_used",
                        {"most_used": "descending", "least_used": "ascending"}.get(sort)) }}
         {% if admin_may_change %}<th></th>{% endif %}
     </tr>
-    {% for match, tag_path in tags %}
-    {% set refused = renaming is not none and renaming.tag_name == match.tag.name_with_owner() %}
+    {% for tag, count, tag_path in tags %}
+    {% set name = tag.name_with_owner() %}
+    {% set refused = renaming is not none and renaming.tag_name == name %}
     <tr>
-        <td><a href="{{ tag_path }}"><code>{{ match.tag.name_with_owner() }}</code></a></td>
-        <td>{{ match.media_count }}</td>
+        {% if of_albums %}
+        <td><code>{{ name }}</code></td>
+        {% else %}
+        <td><a href="{{ tag_path }}"><code>{{ name }}</code></a></td>
+        {% endif %}
+        <td>{{ count }}</td>
         {% if admin_may_change %}
         <td class="row-actions">
             <details class="rename"{% if refused %} open{% endif %}>
-                <summary class="icon-button" title="Rename {{ match.tag }}" aria-label="Rename {{ match.tag }}">
+                <summary class="icon-button" title="Rename {{ tag }}" aria-label="Rename {{ tag }}">
                     {{ icon("edit") }}
                 </summary>
                 <form method="post" action="{{ tag_path }}/rename" class="field-with-button">
                     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
                     <input type="hidden" name="search" value="{{ search }}">
-                    <input type="hidden" name="cursor" value="{{ cursor or '' }}">
+                    {% if cursor %}<input type="hidden" name="cursor" value="{{ cursor }}">{% endif %}
                     <input type="hidden" name="sort" value="{{ sort }}">
                     <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New tag"
-                           value="{{ renaming.new_tag if refused else match.tag.name_with_owner() }}">
+                           value="{{ renaming.new_tag if refused else name }}">
                     {{ icon_submit("apply", "Rename") }}
                 </form>
             </details>
+            {% if of_albums %}
+            {{ icon_link(tag_path ~ "/delete", "delete", "Delete…", "Delete " ~ tag ~ "…", danger=true) }}
+            {% endif %}
         </td>
         {% endif %}
     </tr>
     {% endfor %}
 </table>
 {% else %}
-<p class="hint">No tags{% if search %} start with that{% endif %}.</p>
+<p class="hint">No {{ kind }}s{% if search %} start with that{% endif %}.</p>
 {% endif %}
 
 {% if next_cursor or cursor %}

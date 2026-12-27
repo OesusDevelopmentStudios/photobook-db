@@ -26,6 +26,7 @@ router = APIRouter(prefix="/namespaces")
 
 PAGE_SIZE = 100
 SUGGESTIONS = 20
+NAMESPACES_PATH = "/admin/namespaces"
 RATINGS_PATH = "/admin/ratings"  # a page of their own, see ratings.py
 
 
@@ -53,7 +54,7 @@ def create_namespace(
     except Problem as problem:
         return _new_namespace_page(request, session, name, single_value, problem_message(problem), problem.status)
 
-    return RedirectResponse("/admin/namespaces?created=true", status_code=303)
+    return RedirectResponse(f"{NAMESPACES_PATH}?created=true", status_code=303)
 
 
 @router.get("/{name}/delete", response_class=HTMLResponse)
@@ -75,7 +76,7 @@ def delete_namespace(request: Request, session: AdminForm, name: str) -> Respons
     except Problem as problem:
         return _list_page(request, session, error=problem_message(problem), status_code=problem.status)
 
-    return RedirectResponse("/admin/namespaces?deleted=true", status_code=303)
+    return RedirectResponse(f"{NAMESPACES_PATH}?deleted=true", status_code=303)
 
 
 @dataclass(frozen=True)
@@ -145,7 +146,7 @@ def tag_path(tag: TagName) -> str:
 
 
 def _tags_path(namespace_name: str) -> str:
-    return f"/admin/namespaces/{quote(namespace_name, safe='')}/tags"
+    return f"{NAMESPACES_PATH}/{quote(namespace_name, safe='')}/tags"
 
 
 def tags_page(
@@ -167,9 +168,11 @@ def tags_page(
 
     context = {
         "session": session,
+        "of_albums": False,
+        "namespaces_path": NAMESPACES_PATH,
         "namespace": namespace,
         "kind": tag_kind(namespace),
-        "tags": [(match, tag_path(match.tag)) for match in page.items],
+        "tags": [(match.tag, match.media_count, tag_path(match.tag)) for match in page.items],
         "tags_path": tags_path(namespace.name),
         "next_cursor": page.next_cursor,
         "cursor": cursor,
@@ -219,6 +222,8 @@ def _list_page(
 ) -> HTMLResponse:
     context = {
         "session": session,
+        "of_albums": False,
+        "namespaces_path": NAMESPACES_PATH,
         "namespaces": [info for info in _tags(request).list_namespaces() if info.name != RATING_NAMESPACE],
         "error": error,
         "created": created,
@@ -237,7 +242,7 @@ def _new_namespace_page(
 ) -> HTMLResponse:
     context = {
         "session": session,
-        "namespaces_path": "/admin/namespaces",
+        "namespaces_path": NAMESPACES_PATH,
         "tagged": "photo or video",
         "name": name,
         "single_value": single_value,

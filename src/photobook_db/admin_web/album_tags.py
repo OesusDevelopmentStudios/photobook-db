@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from photobook_db.admin_web._messages import problem_message
 from photobook_db.admin_web._session import AdminForm, AdminPage, AdminSession, PageError
 from photobook_db.admin_web._templates import templates
+from photobook_db.admin_web.namespaces import PageNotes, Renaming
 from photobook_db.services.albums import AlbumNamespaceInfo, AlbumTagAdmin
 from photobook_db.services.tags import TagName, TagSort
 from photobook_db.utils.problems import Problem
@@ -81,7 +82,8 @@ def tags_page(
     renamed: str | None = None,
     deleted: bool = False,
 ) -> HTMLResponse:
-    return _tags_page(request, session, namespace, search, sort, added=added, renamed=renamed, deleted=deleted)
+    notes = PageNotes(added=added, renamed=renamed, deleted=deleted)
+    return _tags_page(request, session, namespace, search, sort, notes)
 
 
 @router.post("/{namespace}/tags", response_class=HTMLResponse)
@@ -89,7 +91,7 @@ def add_tag(request: Request, session: AdminForm, namespace: str, tag_name: Anno
     try:
         tag = _admin(request).create_tag(namespace, tag_name)
     except Problem as problem:
-        return _tags_page(request, session, namespace, problem=problem, new_tag_name=tag_name)
+        return _tags_page(request, session, namespace, notes=_refusal(problem), new_tag_name=tag_name)
 
     return RedirectResponse(f"{_tags_path(namespace)}?{urlencode({'added': tag.name})}", status_code=303)
 
@@ -126,7 +128,8 @@ def rename_tag(
 
         renamed = _admin(request).rename_tag(old_tag, new_tag)
     except Problem as problem:
-        return _tags_page(request, session, namespace, search, sort, problem, renaming=(name, new_tag))
+        renaming = Renaming(name, new_tag)
+        return _tags_page(request, session, namespace, search, sort, _refusal(problem), renaming=renaming)
 
     if renamed != old_tag:
         list_query["renamed"] = str(renamed)
@@ -188,6 +191,10 @@ def _no_such_tag() -> PageError:
     return PageError(404, "This tag does not exist (any more).")
 
 
+def _refusal(problem: Problem) -> PageNotes:
+    return PageNotes(error=problem_message(problem), status_code=problem.status)
+
+
 def _kind(namespace: AlbumNamespaceInfo) -> str:
     """What the pages call its tags. Fixed values, as the categories, are the only ones an album may have."""
     return "tag" if namespace.allowed_values is None else "value"
@@ -202,13 +209,15 @@ def _list_page(
 ) -> HTMLResponse:
     context = {
         "session": session,
-        "namespaces": [(one, _tags_path(one.name)) for one in request.app.state.albums.namespaces()],
+        "of_albums": True,
+        "namespaces_path": ALBUM_TAGS_PATH,
+        "namespaces": request.app.state.albums.namespaces(),
         "error": None if problem is None else problem_message(problem),
         "created": created,
         "deleted": deleted,
     }
     status_code = 200 if problem is None else problem.status
-    return templates.TemplateResponse(request, "album_namespaces.html", context, status_code=status_code)
+    return templates.TemplateResponse(request, "namespaces.html", context, status_code=status_code)
 
 
 def _new_namespace_page(
@@ -236,24 +245,26 @@ def _tags_page(
     name: str,
     search: str = "",
     sort: TagSort = TagSort.MOST_USED,
-    problem: Problem | None = None,
+    notes: PageNotes = PageNotes(),
     new_tag_name: str = "",
-    renaming: tuple[str, str] | None = None,  # a refused one: the tag's name, and what was typed
-    **notes: object,
+    renaming: Renaming | None = None,
 ) -> HTMLResponse:
     namespace = _namespace(request, name)
     context = {
         "session": session,
+        "of_albums": True,
+        "namespaces_path": ALBUM_TAGS_PATH,
         "namespace": namespace,
         "kind": _kind(namespace),
-        "tags": [(use, _tag_path(use.tag)) for use in _admin(request).tags(name, search, sort)],
+        "tags": [(use.tag, use.album_count, _tag_path(use.tag)) for use in _admin(request).tags(name, search, sort)],
         "tags_path": _tags_path(name),
-        "search": search,
+        "next_cursor": None,  # all on one page
+        "cursor": None,
         "sort": sort,
-        "error": None if problem is None else problem_message(problem),
-        "notes": {"added": None, "renamed": None, "deleted": False} | notes,
+        "search": search,
+        "notes": notes,
         "new_tag_name": new_tag_name,
         "renaming": renaming,
+        "admin_may_change": namespace.user_editable,
     }
-    status_code = 200 if problem is None else problem.status
-    return templates.TemplateResponse(request, "album_namespace.html", context, status_code=status_code)
+    return templates.TemplateResponse(request, "namespace.html", context, status_code=notes.status_code)

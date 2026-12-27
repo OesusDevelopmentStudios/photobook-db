@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import html
 import re
 
 import pytest
@@ -120,6 +121,14 @@ def listed_tags(page: str) -> list[str]:
     return re.findall(r'<tr>\s*<td><a href="[^"]+"><code>([^<]+)</code></a></td>', page)
 
 
+def test_the_list_is_the_medias(admin_browser: TestClient) -> None:
+    page = admin_browser.get("/admin/namespaces").text
+
+    assert "<h1>Media Tags</h1>" in page
+    assert "<code>author:sample_artist</code>" in page and "The albums' own tags." not in page
+    assert re.findall(r"<th>([^<]*)</th>", page) == ["Namespace", "Tags per item", "Kind", "Folders", ""]
+
+
 def test_each_namespace_has_an_edit_button(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/namespaces").text
 
@@ -134,7 +143,9 @@ def test_shows_the_namespace_and_its_tags(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/namespaces/author/tags").text
 
     assert "Namespace <code>author:</code>" in page
+    assert "<dt>Tags per photo or video</dt>" in page
     assert "<dt>Folders</dt><dd>in the path template</dd>" in page
+    assert 'placeholder="A tag nothing has yet' in page and "A click opens a tag's page" in html.unescape(page)
     assert listed_tags(page) == ["anon_one", "sample_artist"]  # the same count: by name
 
 
@@ -157,6 +168,7 @@ def test_pages_through_many_tags(admin_browser: TestClient) -> None:
     second = admin_browser.get(next_path.group(1).replace("&amp;", "&")).text
     assert listed_tags(second) == ["tag_100"]
     assert "Next page" not in second and "First page" in second
+    assert 'name="cursor"' in second and 'name="cursor"' not in first  # a rename comes back to its page
 
 
 def test_adds_a_tag_that_users_then_get_as_a_suggestion(admin_browser: TestClient) -> None:
@@ -247,6 +259,13 @@ def test_the_category_page_lists_its_values(admin_browser: TestClient) -> None:
     assert "<h2>Add a value</h2>" in page and "<h2>Values</h2>" in page
     assert listed_tags(page) == ["artwork", "photo"]  # nothing has either: by name
     assert "Every photo and video with the value follows a change." in page
+
+
+def test_messages_call_a_value_a_value(admin_browser: TestClient) -> None:
+    path = "/admin/namespaces/category/tags"
+
+    assert "instead of the old value." in admin_browser.get(f"{path}?renamed=category:scan").text
+    assert "No values start with that." in admin_browser.get(f"{path}?search=zzz").text
 
 
 def test_adds_a_category_value(admin_browser: TestClient, tags: TagsService) -> None:

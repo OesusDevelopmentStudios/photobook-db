@@ -58,6 +58,9 @@ def test_lists_the_namespaces_and_which_can_be_removed(admin_browser: TestClient
     assert re.findall(r"<td><code>(\w+):</code></td>", page) == ["category", "general", "meta", "copyright", "series"]
     assert re.findall(r'href="/admin/album-tags/(\w+)/delete"', page) == ["series"]
     assert current_section(page) == "Album Tags"
+    assert "<h1>Album Tags</h1>" in page
+    assert "The albums' own tags." in page and "author:sample_artist" not in page
+    assert re.findall(r"<th>([^<]*)</th>", page) == ["Namespace", "Tags per album", "Kind", ""]
 
 
 @pytest.mark.parametrize("ticked, single_value", [({"single_value": "true"}, True), ({}, False)])
@@ -136,6 +139,14 @@ def test_lists_the_tags(
     post(admin_browser, f"{PATH}/general/tags", tag_name="autumn")
 
     assert listed(admin_browser, query) == tags
+
+
+def test_says_nothing_of_what_only_media_tags_have(admin_browser: TestClient, albums: AlbumsService) -> None:
+    page = admin_browser.get(f"{PATH}/general/tags").text
+
+    assert "<dt>Tags per album</dt>" in page
+    for text in ("Folders", "placeholder=\"A tag", "A click opens"):
+        assert text not in page
 
 
 def test_adds_a_category_albums_may_have(admin_browser: TestClient, albums: AlbumsService) -> None:
