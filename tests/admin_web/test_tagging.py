@@ -244,7 +244,8 @@ def test_progress_follows_the_mode_the_switch_and_the_tagger(edition: Edition) -
     assert progress_of(page_of(edition, SCRAPS)) == "2 of 3 tags ready · would add 1,240"
 
     settings.change_category(SCRAPS, "tagging", None, [], [])
-    assert progress_of(page_of(edition, SCRAPS)).endswith("· added 1,240")
+    edition.tagger.tag_counts[SCRAPS] = {"general:house": 1_900, "a": 450}  # not what the last learning would add
+    assert progress_of(page_of(edition, SCRAPS)) == "2 of 3 tags ready · added 2,350"
 
     settings.turn(False)
     assert progress_of(page_of(edition, SCRAPS)) == "Auto tagging is off"
@@ -385,6 +386,28 @@ def test_the_tag_list_says_added_when_the_category_is_on_and_shows_nothing_when_
 
     edition.settings.change_category(SCRAPS, "off", None, [], [])
     assert "<table" not in live_parts(page_of(edition, SCRAPS))["live-tags"]
+
+
+def test_the_tag_list_of_a_category_that_is_on_counts_the_items_with_the_automatic_tag(edition: Edition) -> None:
+    """Not what the last learning added: that is nothing, once every item has its tags."""
+    edition.settings.change_category(SCRAPS, "tagging", None, [], [])
+    unclear = TagResult(300, 0.712, 0.5, ready=False)
+    edition.tagger.states[SCRAPS] = CategoryState(
+        learned_at=1.0,
+        tags={"general:house": ready(127), "general:barn": ready(90), "general:tree": unclear, "general:hill": unclear},
+        additions={"general:house": 0, "general:barn": 2},
+        too_few={"general:boat": TooFewExamples(59, 1)},
+    )
+    # Tags that were ready once keep what they were added to
+    edition.tagger.tag_counts[SCRAPS] = {"general:house": 840, "general:tree": 12, "general:boat": 3}
+
+    assert [(row[0], row[3]) for row in tag_rows(page_of(edition, SCRAPS))[1:]] == [
+        ("general:house", "840"),
+        ("general:barn", "0"),
+        ("general:hill", "–"),
+        ("general:tree", "12"),
+        ("general:boat", "3"),
+    ]
 
 
 def test_without_tags_near_enough_examples_there_is_no_list(edition: Edition) -> None:

@@ -51,7 +51,7 @@ class TagRow:
     tag: str
     examples: int  # by humans
     accuracy: float | None  # in its own test; None: not learned yet
-    additions: int | None  # items it would add the tag to, or added it to; None: not ready
+    additions: int | None  # as CategoryBlock.additions; None: not ready, and none
     state: str
 
 
@@ -63,14 +63,15 @@ class CategoryBlock:
     settings: CategorySettings
     form: CategoryForm
     state: CategoryState
+    additions: dict[str, int]  # by tag: items the tagger would add it to; when on, those that have it from the tagger
 
     @property
     def ready_tags(self) -> int:
         return sum(result.ready for result in self.state.tags.values())
 
     @property
-    def additions(self) -> int:
-        return sum(self.state.additions.values())
+    def all_additions(self) -> int:
+        return sum(self.additions.values())
 
     @property
     def tag_rows(self) -> list[TagRow]:
@@ -81,14 +82,20 @@ class CategoryBlock:
                 tag,
                 result.examples,
                 result.accuracy,
-                self.state.additions.get(tag, 0) if result.ready else None,
+                self.additions.get(tag, 0 if result.ready else None),
                 "Ready" if result.ready else "Not accurate enough",
             )
             for tag, result in learned
         ]
         too_few = sorted(self.state.too_few.items(), key=lambda item: (item[1].missing, item[0]))
         rows += [
-            TagRow(tag, few.examples, None, None, f"{few.missing} more example{'' if few.missing == 1 else 's'}")
+            TagRow(
+                tag,
+                few.examples,
+                None,
+                self.additions.get(tag),
+                f"{few.missing} more example{'' if few.missing == 1 else 's'}",
+            )
             for tag, few in too_few
         ]
         return rows
@@ -212,7 +219,10 @@ def _category(request: Request, name: str) -> TagName:
 def _block(request: Request, category: TagName, typed: CategoryForm | None = None) -> CategoryBlock:
     settings = tagging_settings(request).category(category)
     stored = CategoryForm(settings.mode, settings.model or "", "\n".join(settings.skip), "\n".join(settings.never))
-    return CategoryBlock(settings, typed or stored, tagger(request).state(category))
+    state = tagger(request).state(category)
+    # A learning leaves out the items that have the tag already: it does not tell how many the tagger added it to
+    additions = tagger(request).automatic_tag_counts(category) if settings.mode == "tagging" else state.additions
+    return CategoryBlock(settings, typed or stored, state, additions)
 
 
 def _page(

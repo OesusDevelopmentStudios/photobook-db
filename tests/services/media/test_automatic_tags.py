@@ -357,6 +357,26 @@ def test_a_categorys_automatic_tags_are_counted_and_removed_without_the_others(l
     assert library.media.count_items_with_automatic_tags() == 1
 
 
+def test_each_automatic_tag_of_a_category_is_counted_without_deleted_items(library: Library) -> None:
+    items = [
+        library.add_media(colour, ("category:artwork", "general:house", "character:hero@sample_studio")).id
+        for colour in ("red", "blue", "green", "white")
+    ]
+    other = library.add_media("black", ("category:photo", "general:house")).id
+    for item in (*items[:3], other):
+        library.give(item, "auto", "general:house")
+    library.give(items[0], "auto", "character:hero@sample_studio")
+    library.give(items[1], "kept", "character:hero@sample_studio")
+    delete(library, items[2])
+
+    counts = library.media.automatic_tag_counts(TagName("category", "artwork"))
+
+    assert counts == {
+        TagName("general", "house"): 2, TagName("character", "hero", "sample_studio"): 1
+    }
+    assert library.media.automatic_tag_counts(TagName("category", "scraps")) == {}
+
+
 # Random sequences of everyone's changes
 
 TAGS = [

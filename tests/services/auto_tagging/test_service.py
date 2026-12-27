@@ -322,6 +322,23 @@ def test_tagging_adds_what_it_learned_and_takes_back_its_own(setup: Setup) -> No
     assert setup.auto_tagging.state(TAGGED).additions == {"general:house": 1}
 
 
+def test_what_it_added_is_counted_also_after_it_learned_again(setup: Setup) -> None:
+    items = [setup.library.add_media(colour, ("general:summer",)).id for colour in ("red", "blue")]
+    setup.library.add_media("green", ("general:house",))
+    setup.turn_on()
+    setup.tagger.learned = adding("general:house", 0, 1)
+    setup.run()
+    assert setup.auto_tagging.automatic_tag_counts(TAGGED) == {"general:house": 2}
+    setup.library.give(items[0], "kept", "general:house")
+
+    setup.tagger.learned = adding("general:house")  # every item has it now
+    setup.turn_on(skip=("general:sketch",))
+    setup.run()
+
+    assert setup.auto_tagging.state(TAGGED).additions == {"general:house": 0}
+    assert setup.auto_tagging.automatic_tag_counts(TAGGED) == {"general:house": 1}
+
+
 def test_learning_only_shows_what_it_would_add(setup: Setup) -> None:
     item = setup.library.add_media("red", ("general:summer",)).id
     setup.turn_on("learning")

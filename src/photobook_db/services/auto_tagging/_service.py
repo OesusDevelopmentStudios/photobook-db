@@ -96,7 +96,7 @@ class CategoryState:
     pictures: int = 0  # its items the tagger looks at
     unread: int = 0  # of them, without a fingerprint of the model needed
     tags: dict[str, TagResult] = field(default_factory=dict)  # each learned tag's own test
-    additions: dict[str, int] = field(default_factory=dict)  # by tag: items it would add the tag to, or added it to
+    additions: dict[str, int] = field(default_factory=dict)  # by tag: items its last learning would add it to
     too_few: dict[str, TooFewExamples] = field(default_factory=dict)  # tags not learned yet, with a third up
 
 
@@ -432,6 +432,10 @@ class AutoTagging:
 
     def items_with_automatic_tags(self, category: TagName | None = None) -> int:
         return self._media.count_items_with_automatic_tags(category)
+
+    def automatic_tag_counts(self, category: TagName) -> dict[str, int]:
+        """By tag: the category's items that have it from the tagger now."""
+        return {str(tag): count for tag, count in self._media.automatic_tag_counts(category).items()}
 
     def _moved(self, changed: AutomaticChanges) -> None:
         """The tagger learns no namespace of the path template, but a tag it adds may imply a tag of one."""

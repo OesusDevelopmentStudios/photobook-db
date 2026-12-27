@@ -645,6 +645,18 @@ class MediaService:
         with self._database.session() as session:
             return session.scalar(select(func.count()).select_from(_with_automatic_tags(category).subquery())) or 0
 
+    def automatic_tag_counts(self, category: TagName) -> dict[TagName, int]:
+        """By tag: the category's items that have it from the tagger, without deleted ones."""
+        shown = select(Media.id).where(Media.id.in_(_media_of_category(category)), NOT_DELETED)
+        query = with_owner(
+            select(Namespace.name, Tag.name, Owner.name, func.count())
+            .join(Tag, Tag.namespace_id == Namespace.id)
+            .join(media_tag, media_tag.c.tag_id == Tag.id)
+        )
+        query = query.where(media_tag.c.origin == "auto", media_tag.c.media_id.in_(shown)).group_by(Tag.id)
+        with self._database.session() as session:
+            return {TagName(namespace, name, owner): count for namespace, name, owner, count in session.execute(query)}
+
     def completed_tags(self, tags: list[TagName], check: TagChangeCheck | None = None) -> list[TagName]:
         """The tags an item given these ends up with: also what they imply, their owners and a rating, the most open
         one if they bring none. Raises what `check` raises (a user's restrictions), then 422 implication_conflict for

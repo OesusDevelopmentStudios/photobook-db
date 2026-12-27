@@ -65,9 +65,9 @@ It then learns each tag of the category from the items people gave it:
 - A tag needs enough **human examples**: by default 60 for the drawings model and 100 for the photos model.
 - The tagger tests what it learned on examples it did not learn from. A tag is **ready** when the tagger is right at
   least as often as **Right at least** asks (by default 90% of the items it would add the tag to).
-- The page lists each tag with its examples, how often it was right and how many items it added the tag to (in
-  Preview: would add), and **Ready** or **Not accurate enough**. A tag with at least a third of the examples it needs
-  shows how many more it lacks: tag a few more items by hand, and it may become ready.
+- The page lists each tag with its examples, how often it was right and how many items have it from the tagger (in
+  Preview: how many it would add it to), and **Ready** or **Not accurate enough**. A tag with at least a third of the
+  examples it needs shows how many more it lacks: tag a few more items by hand, and it may become ready.
 
 Both numbers are in **Settings → Tagging**, per picture model, as are the **CPU cores** the tagger may use (1 by
 default, at most half of the computer's). The tagger works at the lowest priority: with one core, searches took 2%
