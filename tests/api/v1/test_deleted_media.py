@@ -203,6 +203,7 @@ DELETED_RULES = {
         "/api/v1/media/{media_id}/storyboard/sprite"
     ),
     ("POST", "/api/v1/media/{media_id}/stream"): expect_video_not_found("/api/v1/media/{media_id}/stream", "POST"),
+    ("GET", "/api/v1/media/{media_id}/rotation"): expect_not_found("GET", "/api/v1/media/{media_id}/rotation"),
     ("POST", "/api/v1/media/{media_id}/rotation"): expect_not_found("POST", "/api/v1/media/{media_id}/rotation"),
     ("GET", "/api/v1/tags"): check_suggestions_do_not_count_it,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,

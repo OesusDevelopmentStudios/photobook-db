@@ -802,12 +802,79 @@
       }
     },
     "/api/v1/media/{media_id}/rotation": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Whether an image can be turned",
+        "description": "Reads the file, so ask when it matters, not for every image of a list. Videos: never.",
+        "operationId": "get_rotation_support_api_v1_media__media_id__rotation_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationSupport"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      },
       "post": {
         "tags": [
           "media"
         ],
-        "summary": "Turn an image, saved into its file without losing quality",
-        "description": "JPEG and TIFF get a new EXIF orientation; PNG and BMP have their pixels turned. Other types: 422 rotation_not_supported. The response has the new size and the next `revision`; `sha256` stays the uploaded file's.",
+        "summary": "Turn an image, saved into its file without losing anything",
+        "description": "JPEG and TIFF get a new EXIF orientation; PNG and BMP have their pixels turned. Other types, and files that would lose something (an animated PNG, one with 16-bit colours, transparency in some files): 422 rotation_not_supported; GET tells it beforehand. The response has the new size and the next `revision`; `sha256` stays the uploaded file's.",
         "operationId": "rotate_media_api_v1_media__media_id__rotation_post",
         "security": [
           {
@@ -3725,6 +3792,20 @@
           "degrees"
         ],
         "title": "Rotation"
+      },
+      "RotationSupport": {
+        "properties": {
+          "supported": {
+            "type": "boolean",
+            "title": "Supported",
+            "description": "Whether the image can be turned without losing anything"
+          }
+        },
+        "type": "object",
+        "required": [
+          "supported"
+        ],
+        "title": "RotationSupport"
       },
       "ServerInfo": {
         "properties": {

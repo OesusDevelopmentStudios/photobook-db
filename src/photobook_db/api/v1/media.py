@@ -176,6 +176,10 @@ class Rotation(BaseModel):
     degrees: Literal[90, 180, 270] = Field(description="Clockwise, from how the image is shown now")
 
 
+class RotationSupport(BaseModel):
+    supported: bool = Field(description="Whether the image can be turned without losing anything")
+
+
 class UploadMetadataModel(BaseModel):
     original_filename: str = Field(min_length=1, max_length=255, examples=["IMG_2041.jpg"])
     file_mtime: datetime | None = Field(default=None, description="The original file's modification time")
@@ -343,13 +347,26 @@ def link_variants(
     return _variant_list(variants.link(link.media_ids, restrictions), restrictions, media_service, variants)
 
 
+@router.get(
+    "/{media_id}/rotation",
+    summary="Whether an image can be turned",
+    description="Reads the file, so ask when it matters, not for every image of a list. Videos: never.",
+    responses=problem_responses(401, 404, 422),
+)
+def get_rotation_support(
+    media_id: Int64, restrictions: CurrentRestrictions, rotations: RotationServiceDependency
+) -> RotationSupport:
+    return RotationSupport(supported=rotations.can_rotate(media_id, restrictions))
+
+
 @router.post(
     "/{media_id}/rotation",
-    summary="Turn an image, saved into its file without losing quality",
+    summary="Turn an image, saved into its file without losing anything",
     description=(
-        "JPEG and TIFF get a new EXIF orientation; PNG and BMP have their pixels turned. Other types: "
-        "422 rotation_not_supported. The response has the new size and the next `revision`; `sha256` stays "
-        "the uploaded file's."
+        "JPEG and TIFF get a new EXIF orientation; PNG and BMP have their pixels turned. Other types, "
+        "and files that would lose something (an animated PNG, one with 16-bit colours, transparency in some "
+        "files): 422 rotation_not_supported; GET tells it beforehand. The response has the new size and the next "
+        "`revision`; `sha256` stays the uploaded file's."
     ),
     responses=problem_responses(401, 404, 422),
 )
