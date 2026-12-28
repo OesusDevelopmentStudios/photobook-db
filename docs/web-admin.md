@@ -32,8 +32,14 @@ The number and size of the photos and videos, the server's version, its folders 
 The server has one admin account, made at the first start. It sees everything, and it cannot be deleted. Everyone else
 gets a standard account with **Add New User**: a username and a password of at least 8 characters.
 
-**Keep the admin's password safe.** It can be changed on the admin's page here, but the server has no way to reset a
-forgotten one.
+The admin's password is changed on the admin's page here. If it is forgotten, set a new one in a terminal on the
+computer the server runs on, while the server runs:
+
+```sh
+podman exec -it photobook-db photobook-db reset-admin-password
+```
+
+It also shows the admin's username, and logs the admin out on every device.
 
 What a standard user may do:
 
