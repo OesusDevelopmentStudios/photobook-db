@@ -37,9 +37,9 @@ Each user can have a **highest rating** (under **Users**): they see photos and v
 not exist for them. When that rating is deleted, the user's limit becomes the next more open one, so nobody sees more.
 
 Albums have tags of their own too, on the **Album Tags** page: `category` (one; the admin sets its values), `general`,
-`copyright`, `meta` (set by the server: the year of its oldest photo or video) and namespaces you add. They are apart from the photos' and videos' tags, even
-where a namespace has the same name, and have no owners or implications. The `album` tags of photos and videos stay
-under **Media Tags**.
+`copyright`, `meta` (set by the server: the year of its oldest photo or video) and namespaces you add. They are apart
+from the photos' and videos' tags, even where a namespace has the same name, and have no owners or implications. The
+`album` tags of photos and videos stay under **Media Tags**.
 
 An album is as strict as its strictest photo or video. For a user below that, the album does not exist: not in the
 list, not as a tag and not in a search. Its photos and videos they may see are still there, outside of it. An album
@@ -70,9 +70,9 @@ custom namespaces without fixed values.
   `copyright:studio_a` finds everything of that owner's.
 - An owner can have an owner of its own, one level up: a game of a studio is `copyright:game_a@studio_a`, typed so when
   the game's tag is new. Then `hero@game_a` brings both `copyright:game_a` and `copyright:studio_a`, and a search for
-  `hero@studio_a` finds `hero@game_a` too, as do restrictions and the tagger's terms; typing `hero@stu` suggests it. A copyright name is one tag: typed without its owner, it is still the
-  game of that studio, and typing another owner is refused. An owner that has an owner owns no other owner, so there
-  are two levels at most.
+  `hero@studio_a` finds `hero@game_a` too, as do restrictions and the tagger's terms; typing `hero@stu` suggests it. A
+  copyright name is one tag: typed without its owner, it is still the game of that studio, and typing another owner is
+  refused. An owner that has an owner owns no other owner, so there are two levels at most.
 - On an owner's page, **Owner** sets, changes or removes the owner of the owner itself (the game's studio); its photos
   and videos and those of its tags follow, and restricted tags keep hiding what they hid. A studio renamed, merged
   into another or deleted takes its games along, or leaves them without an owner.

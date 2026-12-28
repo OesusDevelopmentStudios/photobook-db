@@ -1,6 +1,6 @@
 # Auto tagging
 
-From 0.3.3, photobook-db can tag photos and videos by itself. It learns from the tags people give: once enough
+photobook-db can tag photos and videos by itself. It learns from the tags people give: once enough
 photos of a category have a tag, it adds that tag to the others that look the same, and keeps learning as people
 correct it. You turn it on per category, in the web admin's **Tagging** page.
 
@@ -10,8 +10,8 @@ any network access, and nothing about your photos leaves it.
 
 ## The two editions
 
-The auto-tagging edition is the standard server with the picture models added: a larger image (about 500 MB instead
-of 230 MB) whose tags end in `-autotag`, e.g. `0.3.3-autotag` or `latest-autotag`. The install script asks which one
+The auto-tagging edition is the standard server with the picture models added: a larger image (about 620 MB instead
+of 230 MB) whose tags end in `-autotag`, e.g. `0.4.0-autotag` or `latest-autotag`. The install script asks which one
 you want, or takes it as an option:
 
 ```sh
@@ -35,9 +35,9 @@ The [install guide](install-guide.md#what-you-need) lists what each edition need
 the first reading days. Use the standard edition there.
 
 When the server starts, it checks the computer: the processor, cores, memory and free disk space, and how long three
-pictures take with each model. **Settings → Tagging → This computer** shows the result, which is one of three:
+pictures take with each model. **Settings → Tagging → This computer** shows the seconds per picture. If the computer
+falls short of something, the page also says:
 
-- **Suitable.**
 - **Not recommended**, with what the computer lacks. You can turn auto tagging on and see how it goes.
 - **Not possible**, e.g. below 2 GB of memory or when the models do not load. Auto tagging cannot be turned on; the
   page says why.

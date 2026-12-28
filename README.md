@@ -19,15 +19,19 @@ Pi.
 
 - On the computer where you use the app: the [install guide](docs/install-guide.md).
 - On another computer: [A server on another computer](docs/remote-server.md).
+- From an older version: [Updating from 0.3 to 0.4](docs/updating-to-0.4.md).
+
+The app and the server go together by their 0.x line: Photobook 0.4 needs photobook-db 0.4.
 
 ## Tags
 
-How namespaces, owners and implications work, and how the admin manages them: [Tags](docs/tags.md).
+How namespaces, ratings, albums' tags, owners and implications work, and how the admin manages them: [Tags](docs/tags.md).
 
 ## Auto tagging
 
 The auto-tagging edition learns from the tags people give and tags the other photos and videos of a category by
-itself, on the server's computer, without any network access. It needs a faster computer than the standard edition,
+itself, on the server's computer, without any network access. It also finds photos and videos that are nearly the
+same. It needs a faster computer than the standard edition,
 and is not recommended on a Raspberry Pi: [Auto tagging](docs/auto-tagging.md).
 
 ## Development
