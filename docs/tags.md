@@ -26,6 +26,10 @@ Every photo and video has a rating: without one it gets the most open. Another r
 taken off. When the admin deletes a rating, its photos and videos get the next stricter one, or the next more open one
 if it was the strictest.
 
+The update to 0.4.0 gives photos and videos that had no rating a new one, `unrated`. It is the most open, so everybody
+still sees them. Search for `rating:unrated` to give them other ratings; it can be moved, renamed and deleted like any
+other.
+
 The admin orders, adds, renames and deletes them on the **Ratings** page. If a new order would let a user see more, it
 asks first and names them.
 

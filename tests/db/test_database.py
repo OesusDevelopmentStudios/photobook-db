@@ -722,6 +722,7 @@ def test_undoing_0_3_2_joins_owners_to_the_names_again(database_path: Path, tmp_
 
 
 RELEASE_0_3_3 = "0005_release_0_3_3"
+RELEASE_0_4_0 = "0006_release_0_4_0"
 
 
 def test_upgrade_from_0_3_2_keeps_every_link_as_given_by_a_human(database_path: Path) -> None:
@@ -772,36 +773,35 @@ def test_undoing_0_3_3_forgets_the_taggers_settings_and_keeps_its_tags_as_ordina
     assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_2))
 
 
-def test_a_database_of_the_pre_release_is_taken_as_of_0_3_3(database_path: Path) -> None:
-    """0.3.3rc1 made the same schema in two steps, the last one 0006_auto_tag_categories."""
-    migrate(database_path, RELEASE_0_3_3)
+@pytest.mark.parametrize(
+    ("former", "release"), [("0006_auto_tag_categories", RELEASE_0_3_3), ("0016_not_duplicate", RELEASE_0_4_0)]
+)
+def test_a_database_from_before_a_release_is_taken_as_of_it(database_path: Path, former: str, release: str) -> None:
+    """0.3.3rc1 and the last development version of 0.4.0 made the same schema in more steps."""
+    migrate(database_path, release)
     add_category_settings(database_path)
-    execute(database_path, "UPDATE alembic_version SET version_num = '0006_auto_tag_categories'")
+    execute(database_path, f"UPDATE alembic_version SET version_num = '{former}'")
 
-    migrate(database_path, RELEASE_0_3_3)
+    migrate(database_path, release)
 
-    assert rows(database_path, "SELECT version_num FROM alembic_version") == [(RELEASE_0_3_3,)]
+    assert rows(database_path, "SELECT version_num FROM alembic_version") == [(release,)]
     assert rows(database_path, "SELECT mode, model FROM auto_tag_category") == [("tagging", "photos")]
 
 
-def test_the_hidden_filters_go_and_restrictions_stay(database_path: Path, tmp_path: Path) -> None:
+def test_the_hidden_filters_go_and_restrictions_stay(database_path: Path) -> None:
     migrate(database_path, RELEASE_0_3_0)
     add_0_2_0_rows(database_path)
     add_tags_with_at_signs(database_path)
     migrate(database_path, RELEASE_0_3_3)
-    restrictions = rows(database_path, "SELECT * FROM user_restriction ORDER BY user_id, term")
+    # A restricted rating becomes a highest one: see test_the_update_turns_restricted_ratings_into_a_highest_one.
+    others = "SELECT * FROM user_restriction WHERE term NOT LIKE 'rating:%' ORDER BY user_id, term"
+    restrictions = rows(database_path, others)
     assert restrictions and rows(database_path, "SELECT * FROM user_pref")
 
-    migrate(database_path, "0006_no_hidden_filters")
+    migrate(database_path, RELEASE_0_4_0)
 
     assert "user_pref" not in [name for _type, name, _sql in schema(database_path)]
-    assert rows(database_path, "SELECT * FROM user_restriction ORDER BY user_id, term") == restrictions
-
-    migrate(database_path, RELEASE_0_3_3, downgrade=True)
-
-    fresh_0_3_3 = tmp_path / "fresh.sqlite3"
-    migrate(fresh_0_3_3, RELEASE_0_3_3)
-    assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_3))
+    assert rows(database_path, others) == restrictions
 
 
 RATINGS_OF_ITEMS = (
@@ -813,7 +813,7 @@ RATINGS_OF_ITEMS = (
 def add_ratings(database_path: Path) -> None:
     """Four items, and an admin's rating added before private: 1 unrated, 2 private from the tagger, 3 the admin's, 4
     unrated and deleted."""
-    migrate(database_path, "0006_no_hidden_filters")
+    migrate(database_path, RELEASE_0_3_3)
     rating = "(SELECT id FROM namespace WHERE name = 'rating')"
     execute(
         database_path,
@@ -835,15 +835,53 @@ def add_ratings(database_path: Path) -> None:
 def test_the_update_orders_the_ratings_and_rates_every_item(database_path: Path) -> None:
     add_ratings(database_path)
 
-    migrate(database_path, "0007_ratings_in_order")
+    migrate(database_path, RELEASE_0_4_0)
+
+    levels = rows(database_path, "SELECT name, level FROM tag WHERE level IS NOT NULL ORDER BY level")
+    assert levels == [("unrated", 0), ("public", 1), ("private", 2), ("family", 3)]
+    assert rows(database_path, RATINGS_OF_ITEMS) == [
+        (1, "unrated", "user"), (2, "private", "user"), (3, "family", "user"), (4, "unrated", "user")
+    ]
+    assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_block") == [(0,)]
+    # The path template does not name the rating: no file moves.
+    assert rows(database_path, "SELECT COUNT(*) FROM job WHERE kind = 'relayout'") == [(0,)]
+
+
+def rate_the_unrated(database_path: Path) -> None:
+    """Private (51), before the update"""
+    execute(
+        database_path,
+        "INSERT INTO media_tag (media_id, tag_id, added_at) VALUES (1, 51, '2026-01-01'), (4, 51, '2026-01-01')",
+    )
+
+
+def test_the_update_adds_no_rating_where_every_item_has_one(database_path: Path) -> None:
+    add_ratings(database_path)
+    rate_the_unrated(database_path)
+    execute(database_path, "INSERT INTO setting (key, value) VALUES ('path_template', '\"{rating}\"')")
+
+    migrate(database_path, RELEASE_0_4_0)
 
     levels = rows(database_path, "SELECT name, level FROM tag WHERE level IS NOT NULL ORDER BY level")
     assert levels == [("public", 0), ("private", 1), ("family", 2)]
+    assert rows(database_path, "SELECT COUNT(*) FROM job WHERE kind = 'relayout'") == [(0,)]
+
+
+def test_the_update_leaves_an_admins_own_unrated_alone(database_path: Path) -> None:
+    add_ratings(database_path)
+    execute(
+        database_path,
+        "UPDATE tag SET name = 'unrated' WHERE id = 50",
+        "INSERT INTO tag (namespace_id, name) SELECT id, 'unrated_2' FROM namespace WHERE name = 'rating'",
+    )
+
+    migrate(database_path, RELEASE_0_4_0)
+
+    levels = rows(database_path, "SELECT name FROM tag WHERE level IS NOT NULL ORDER BY level")
+    assert levels == [("unrated_3",), ("public",), ("private",), ("unrated",), ("unrated_2",)]
     assert rows(database_path, RATINGS_OF_ITEMS) == [
-        (1, "public", "user"), (2, "private", "user"), (3, "family", "user"), (4, "public", "user")
+        (1, "unrated_3", "user"), (2, "private", "user"), (3, "unrated", "user"), (4, "unrated_3", "user")
     ]
-    assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_block") == [(0,)]
-    assert rows(database_path, "SELECT COUNT(*) FROM job") == [(0,)]  # the path template does not name the rating
 
 
 @pytest.mark.parametrize(("template", "jobs"), [("{rating}/{year}", 1), ("{category}/{year}", 0)])
@@ -851,33 +889,28 @@ def test_the_update_moves_files_only_if_folders_go_by_rating(database_path: Path
     add_ratings(database_path)
     execute(database_path, f"INSERT INTO setting (key, value) VALUES ('path_template', '\"{template}\"')")
 
-    migrate(database_path, "0007_ratings_in_order")
+    migrate(database_path, RELEASE_0_4_0)
 
-    waiting = rows(database_path, "SELECT kind, status, params FROM job")
+    waiting = rows(database_path, "SELECT kind, status, params FROM job WHERE kind = 'relayout'")
     assert waiting == [("relayout", "queued", "{}")] * jobs
 
 
-def test_the_update_adds_a_rating_where_an_admin_had_deleted_all(database_path: Path) -> None:
+@pytest.mark.parametrize(("items", "added"), [(True, "unrated"), (False, "public")])
+def test_the_update_adds_a_rating_where_an_admin_had_deleted_all(
+    database_path: Path, items: bool, added: str
+) -> None:
     add_ratings(database_path)
     ratings = "SELECT id FROM tag WHERE namespace_id = (SELECT id FROM namespace WHERE name = 'rating')"
     for table in ("media_tag", "auto_tag_block"):
         execute(database_path, f"DELETE FROM {table} WHERE tag_id IN ({ratings})")
     execute(database_path, "DELETE FROM tag WHERE namespace_id = (SELECT id FROM namespace WHERE name = 'rating')")
+    if not items:
+        execute(database_path, "DELETE FROM media")
 
-    migrate(database_path, "0007_ratings_in_order")
+    migrate(database_path, RELEASE_0_4_0)
 
-    assert rows(database_path, RATINGS_OF_ITEMS) == [(number, "public", "user") for number in range(1, 5)]
-
-
-def test_undoing_the_order_keeps_the_ratings(database_path: Path) -> None:
-    add_ratings(database_path)
-    before = schema(database_path)
-    migrate(database_path, "0007_ratings_in_order")
-    rated = rows(database_path, RATINGS_OF_ITEMS)
-
-    migrate(database_path, "0006_no_hidden_filters", downgrade=True)
-
-    assert comparable(schema(database_path)) == comparable(before)
+    assert rows(database_path, "SELECT name, level FROM tag WHERE level IS NOT NULL") == [(added, 0)]
+    rated = [(number, added, "user") for number in range(1, 5)] if items else []
     assert rows(database_path, RATINGS_OF_ITEMS) == rated
 
 
@@ -886,9 +919,9 @@ RESTRICTIONS = "SELECT username, term FROM user_restriction JOIN user ON user.id
 
 
 def test_the_update_turns_restricted_ratings_into_a_highest_one(database_path: Path) -> None:
-    """The order is public, private, family: each user sees at most what they saw before."""
+    """The order is unrated, public, private, family: each user sees at most what they saw before, and the unrated items
+    still."""
     add_ratings(database_path)
-    migrate(database_path, "0007_ratings_in_order")
     restricted = {
         "a_nothing": [],
         "b_tag_only": ["general:draft"],
@@ -896,7 +929,9 @@ def test_the_update_turns_restricted_ratings_into_a_highest_one(database_path: P
         "d_strictest": ["rating:family"],
         "e_pattern": ["rating:pri*"],
         "f_unknown": ["rating:secret"],  # no rating yet: one added later is not for this user
-        "g_most_open": ["rating:public"],  # no rating is below it
+        "g_public": ["rating:public"],
+        "h_all": ["rating:*"],
+        "i_unrated": ["rating:unr*", "rating:private"],  # no such rating yet: the unrated items were not hidden
     }
     for user_id, (username, terms) in enumerate(restricted.items(), start=1):
         execute(
@@ -906,29 +941,44 @@ def test_the_update_turns_restricted_ratings_into_a_highest_one(database_path: P
             *(f"INSERT INTO user_restriction (user_id, term) VALUES ({user_id}, '{term}')" for term in terms),
         )
 
-    migrate(database_path, "0008_highest_rating")
+    migrate(database_path, RELEASE_0_4_0)
 
     assert dict(rows(database_path, HIGHEST_RATINGS)) == {
         "a_nothing": None, "b_tag_only": None, "c_private": "public", "d_strictest": "private", "e_pattern": "public",
-        "f_unknown": "family", "g_most_open": None,
+        "f_unknown": "family", "g_public": "unrated", "h_all": "unrated", "i_unrated": "public",
     }
-    assert rows(database_path, RESTRICTIONS) == [
-        ("b_tag_only", "general:draft"), ("c_private", "general:draft"), ("g_most_open", "rating:public")
-    ]
+    assert rows(database_path, RESTRICTIONS) == [("b_tag_only", "general:draft"), ("c_private", "general:draft")]
 
-    migrate(database_path, "0007_ratings_in_order", downgrade=True)
+    migrate(database_path, RELEASE_0_3_3, downgrade=True)
 
     assert rows(database_path, RESTRICTIONS) == [
         ("b_tag_only", "general:draft"), ("c_private", "general:draft"), ("c_private", "rating:family"),
         ("c_private", "rating:private"), ("d_strictest", "rating:family"), ("e_pattern", "rating:family"),
-        ("e_pattern", "rating:private"), ("g_most_open", "rating:public"),
+        ("e_pattern", "rating:private"),
+        *((user, f"rating:{name}") for user in ("g_public", "h_all") for name in ("family", "private", "public")),
+        ("i_unrated", "rating:family"), ("i_unrated", "rating:private"),
     ]
+
+
+def test_restrictions_from_the_most_open_rating_stay_without_unrated_items(database_path: Path) -> None:
+    """No rating is below public."""
+    add_ratings(database_path)
+    rate_the_unrated(database_path)
+    execute(
+        database_path,
+        "INSERT INTO user (id, username, password_hash, role, created_at) "
+        "VALUES (1, 'sample_user', 'x', 'user', '2026-01-01')",
+        "INSERT INTO user_restriction (user_id, term) VALUES (1, 'rating:public')",
+    )
+
+    migrate(database_path, RELEASE_0_4_0)
+
+    assert rows(database_path, HIGHEST_RATINGS) == [("sample_user", None)]
+    assert rows(database_path, RESTRICTIONS) == [("sample_user", "rating:public")]
 
 
 def test_the_update_gives_every_album_tag_an_album(database_path: Path) -> None:
     add_ratings(database_path)
-    migrate(database_path, "0008_highest_rating")
-    before = schema(database_path)
     album = "(SELECT id FROM namespace WHERE name = 'album')"
     execute(
         database_path,
@@ -937,148 +987,111 @@ def test_the_update_gives_every_album_tag_an_album(database_path: Path) -> None:
         "(2, 60, '2026-01-01 10:00:00')",
     )
 
-    migrate(database_path, "0009_albums")
+    migrate(database_path, RELEASE_0_4_0)
 
-    albums = rows(database_path, "SELECT tag_id, name, created_at < '2026-01-02' FROM album ORDER BY tag_id")
-    assert albums == [(60, "vacation 2015", 1), (61, "empty", 0)]  # since its first photo; else since now
-
-    migrate(database_path, "0008_highest_rating", downgrade=True)
-
-    assert schema(database_path) == before
+    albums = rows(database_path, "SELECT tag_id, name, rating_id, created_at < '2026-01-02' FROM album ORDER BY tag_id")
+    assert albums == [(60, "vacation 2015", None, 1), (61, "empty", None, 0)]  # since its first photo; else since now
 
 
-def test_the_update_leaves_the_albums_rating_to_their_photos(database_path: Path) -> None:
-    add_ratings(database_path)
-    migrate(database_path, "0009_albums")
-    album = "(SELECT id FROM namespace WHERE name = 'album')"
+LINKS = "SELECT media_id, tag_id, added_at, position, origin FROM media_tag WHERE tag_id IN (70, 71)"
+
+
+def add_copyright_tags(database_path: Path) -> None:
+    """studio_a (70) on the first item, as its owner's tag gave it; studio_b (71) on none"""
+    copyright_id = "(SELECT id FROM namespace WHERE name = 'copyright')"
     execute(
         database_path,
-        f"INSERT INTO tag (id, namespace_id, name) VALUES (60, {album}, 'trip')",
-        "INSERT INTO album (tag_id, name, created_at) VALUES (60, 'Trip', '2026-01-01 10:00:00')",
+        "INSERT INTO tag (id, namespace_id, name) "
+        f"VALUES (70, {copyright_id}, 'studio_a'), (71, {copyright_id}, 'studio_b')",
+        "INSERT INTO media_tag (media_id, tag_id, added_at, origin) VALUES (1, 70, '2026-02-02 10:00:00', 'user')",
     )
-    before = schema(database_path)
-
-    migrate(database_path, "0010_album_ratings")
-
-    assert rows(database_path, "SELECT name, rating_id FROM album") == [("Trip", None)]
-
-    migrate(database_path, "0009_albums", downgrade=True)
-
-    assert schema(database_path) == before
-    assert rows(database_path, "SELECT name FROM album") == [("Trip",)]
 
 
 def test_the_update_marks_copyright_tags_as_following_from_owners(database_path: Path) -> None:
     add_ratings(database_path)
-    migrate(database_path, "0010_album_ratings")
-    before = schema(database_path)
-    copyright_id = "(SELECT id FROM namespace WHERE name = 'copyright')"
+    add_copyright_tags(database_path)
     execute(
         database_path,
-        f"INSERT INTO tag (id, namespace_id, name) VALUES (70, {copyright_id}, 'studio_a'), (71, {copyright_id}, 'b')",
-        "INSERT INTO media_tag (media_id, tag_id, added_at, position, origin) VALUES "
-        "(1, 70, '2026-02-02 10:00:00', NULL, 'user')",
+        "INSERT INTO tag (id, namespace_id, name) SELECT 72, id, 'summer' FROM namespace WHERE name = 'general'",
+        "INSERT INTO media_tag (media_id, tag_id, added_at, origin) VALUES (1, 72, '2026-01-01', 'auto'), "
+        "(2, 72, '2026-01-01', 'kept'), (3, 72, '2026-01-01', 'user')",
     )
-    links = "SELECT media_id, tag_id, added_at, position, origin FROM media_tag ORDER BY media_id, tag_id"
-    kept = rows(database_path, links)
 
-    migrate(database_path, "0011_copyright_by_hand")
+    migrate(database_path, RELEASE_0_4_0)
 
-    assert rows(database_path, links) == [(*row[:4], "owner" if row[1] == 70 else row[4]) for row in kept]
+    assert rows(database_path, LINKS) == [(1, 70, "2026-02-02 10:00:00", None, "owner")]
+    origins = rows(database_path, "SELECT media_id, origin FROM media_tag WHERE tag_id = 72 ORDER BY media_id")
+    assert origins == [(1, "auto"), (2, "kept"), (3, "user")]
     assert rows(database_path, "SELECT user_editable FROM namespace WHERE name = 'copyright'") == [(1,)]
-    execute(database_path, "INSERT INTO media_tag (media_id, tag_id, added_at) VALUES (2, 71, '2026-02-02 10:00:00')")
 
-    migrate(database_path, "0010_album_ratings", downgrade=True)
 
-    assert rows(database_path, links) == kept  # without the one a human set, which the version before cannot keep
-    assert schema(database_path) == before
+YEARS_OF_ITEMS = (
+    "SELECT media_id, tag.name, origin FROM media_tag JOIN tag ON tag.id = media_tag.tag_id "
+    "JOIN namespace ON namespace.id = tag.namespace_id "
+    "WHERE namespace.name = 'meta' AND tag.name GLOB '[0-9][0-9][0-9][0-9]' ORDER BY media_id"
+)
 
 
 def test_the_update_gives_every_item_the_tag_of_its_year(database_path: Path) -> None:
     add_ratings(database_path)
-    migrate(database_path, "0011_copyright_by_hand")
     execute(database_path, "UPDATE media SET taken_at = '1999-12-31 23:59:59.000000' WHERE id = 1")
-    before = rows(database_path, "SELECT media_id, tag_id, added_at, origin FROM media_tag ORDER BY 1, 2")
-    tags = rows(database_path, "SELECT id, namespace_id, name FROM tag ORDER BY id")
-    years = rows(database_path, "SELECT id, substr(taken_at, 1, 4), 'user' FROM media ORDER BY id")
 
-    migrate(database_path, "0012_year_tags")
+    migrate(database_path, RELEASE_0_4_0)
 
-    assert ("1999" in {year for _id, year, _origin in years}) and len({year for _id, year, _origin in years}) > 1
-    assert rows(
-        database_path,
-        "SELECT media_id, tag.name, origin FROM media_tag JOIN tag ON tag.id = media_tag.tag_id "
-        "JOIN namespace ON namespace.id = tag.namespace_id "
-        "WHERE namespace.name = 'meta' AND tag.name GLOB '[0-9][0-9][0-9][0-9]' ORDER BY media_id",
-    ) == years
-
-    migrate(database_path, "0011_copyright_by_hand", downgrade=True)
-
-    assert rows(database_path, "SELECT media_id, tag_id, added_at, origin FROM media_tag ORDER BY 1, 2") == before
-    assert rows(database_path, "SELECT id, namespace_id, name FROM tag ORDER BY id") == tags
+    assert rows(database_path, YEARS_OF_ITEMS) == [
+        (1, "1999", "user"), (2, "2026", "user"), (3, "2026", "user"), (4, "2026", "user")
+    ]
 
 
 @pytest.mark.parametrize(("kind", "jobs"), [("image", 1), ("video", 0)])
 def test_the_update_reads_the_cameras_of_older_images_once(database_path: Path, kind: str, jobs: int) -> None:
     add_ratings(database_path)
-    migrate(database_path, "0012_year_tags")
-    execute(database_path, f"UPDATE media SET media_kind = '{kind}'", "DELETE FROM job")
-    before = schema(database_path)
+    execute(database_path, f"UPDATE media SET media_kind = '{kind}'")
 
-    migrate(database_path, "0013_camera_info")
+    migrate(database_path, RELEASE_0_4_0)
 
     waiting = rows(database_path, "SELECT kind, status, params, progress_done FROM job")
     assert waiting == [("camera_info", "queued", "{}", 0)] * jobs
-    assert set(rows(database_path, "SELECT camera_make, camera_model, software FROM media")) == {(None, None, None)}
-
-    migrate(database_path, "0012_year_tags", downgrade=True)
-
-    assert rows(database_path, "SELECT kind FROM job") == []
-    assert schema(database_path) == before
 
 
-def test_the_update_lets_older_deletions_wait(database_path: Path) -> None:
+def test_the_update_leaves_the_rest_as_it_was(database_path: Path) -> None:
+    """Older deletions wait for their days to pass; no variants, and no pair is said to be no duplicates."""
     add_ratings(database_path)
-    migrate(database_path, "0013_camera_info")
-    execute(database_path, "INSERT INTO deletion (id, created_at) VALUES (99, '2026-12-20 10:00:00')")
-    before = schema(database_path)
+    media = "SELECT id, sha256, storage_path, taken_at, imported_at, updated_at, deletion_id FROM media ORDER BY id"
+    before = rows(database_path, media)
 
-    migrate(database_path, "0014_delete_now")
+    migrate(database_path, RELEASE_0_4_0)
 
-    assert rows(database_path, "SELECT delete_now FROM deletion WHERE id = 99") == [(0,)]
-
-    migrate(database_path, "0013_camera_info", downgrade=True)
-
-    assert schema(database_path) == before
-    assert rows(database_path, "SELECT created_at FROM deletion WHERE id = 99") == [("2026-12-20 10:00:00",)]
-
-
-def test_the_update_links_no_variants(database_path: Path) -> None:
-    add_ratings(database_path)
-    migrate(database_path, "0014_delete_now")
-    before = schema(database_path)
-
-    migrate(database_path, "0015_variants")
-
-    assert set(rows(database_path, "SELECT variant_group, variant_rank FROM media")) == {(None, None)}
-
-    migrate(database_path, "0014_delete_now", downgrade=True)
-
-    assert schema(database_path) == before
-
-
-def test_the_update_keeps_every_pair_of_duplicates(database_path: Path) -> None:
-    add_ratings(database_path)
-    migrate(database_path, "0015_variants")
-    before = schema(database_path)
-
-    migrate(database_path, "0016_not_duplicate")
-
+    assert rows(database_path, media) == before
+    assert rows(database_path, "SELECT id, created_at, delete_now FROM deletion") == [(1, "2026-12-20 10:00:00", 0)]
+    new_columns = "camera_make, camera_model, software, variant_group, variant_rank"
+    assert rows(database_path, f"SELECT DISTINCT {new_columns} FROM media") == [(None,) * 5]
     assert rows(database_path, "SELECT * FROM not_duplicate") == []
 
-    migrate(database_path, "0015_variants", downgrade=True)
 
-    assert schema(database_path) == before
+def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_path: Path) -> None:
+    add_ratings(database_path)
+    add_copyright_tags(database_path)
+    tags = "SELECT id, namespace_id, name FROM tag ORDER BY id"
+    tags_before = rows(database_path, tags)
+    copyright_before = rows(database_path, LINKS)
+    migrate(database_path, RELEASE_0_4_0)
+    ratings = rows(database_path, RATINGS_OF_ITEMS)
+    execute(database_path, "INSERT INTO media_tag (media_id, tag_id, added_at) VALUES (2, 71, '2026-02-02 10:00:00')")
+
+    migrate(database_path, RELEASE_0_3_3, downgrade=True)
+
+    fresh_0_3_3 = tmp_path / "fresh.sqlite3"
+    migrate(fresh_0_3_3, RELEASE_0_3_3)
+    assert comparable(schema(database_path)) == comparable(schema(fresh_0_3_3))
+    unrated = rows(database_path, "SELECT id, namespace_id, name FROM tag WHERE name = 'unrated'")
+    assert len(unrated) == 1
+    assert rows(database_path, tags) == tags_before + unrated  # no tags of years
+    assert rows(database_path, YEARS_OF_ITEMS) == []
+    assert rows(database_path, RATINGS_OF_ITEMS) == ratings
+    assert rows(database_path, LINKS) == copyright_before  # without the one a human set, which 0.3.3 cannot keep
+    assert rows(database_path, "SELECT user_editable FROM namespace WHERE name = 'copyright'") == [(0,)]
+    assert rows(database_path, "SELECT kind FROM job") == []
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:
