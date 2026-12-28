@@ -123,7 +123,7 @@ def test_the_overview_shows_the_folders_the_environment_names(config: Config) ->
 def test_a_folder_only_known_inside_the_container_says_so(admin_browser: TestClient, shared: Path) -> None:
     folders = folders_on(admin_browser.get("/admin").text)  # no helper, nothing in the environment
 
-    assert folders["Database folder"].endswith("/data · in the container")
+    assert folders["Database folder"].endswith("/data · only in the container, lost with it")
 
 
 def test_a_server_outside_the_container_has_no_server_management(admin_browser: TestClient) -> None:
@@ -315,10 +315,19 @@ def test_every_setting_can_be_searched_for_with_a_helper(admin_browser: TestClie
     assert on_the_page == [setting_id for key, setting_id, _keywords, _label in search_index(page) if key == "server"]
 
 
-def test_the_library_section_leads_to_server_management(admin_browser: TestClient) -> None:
+def test_the_library_section_leads_to_server_management(admin_browser: TestClient, shared: Path) -> None:
+    helper_says(shared)
+
     page = admin_browser.get("/admin/settings?section=library").text
 
-    assert '<a href="/admin/settings?section=server">Server</a> moves it.' in page
+    assert 'Can be moved under <a href="/admin/settings?section=server">Server</a>.' in page
+    assert "PHOTOBOOK_LIBRARY_DIR</code> when" not in page
+
+
+def test_without_server_management_the_library_section_says_how_to_set_the_folder(admin_browser: TestClient) -> None:
+    page = admin_browser.get("/admin/settings?section=library").text
+
+    assert "Set with <code>PHOTOBOOK_LIBRARY_DIR</code> when the server starts." in page
 
 
 # Settings → Updates: the Update button
@@ -410,7 +419,7 @@ def test_without_server_management_says_how_to_update(admin_browser: TestClient)
     page = admin_browser.get(UPDATES).text
 
     assert 'action="/admin/settings/updates/update"' not in page
-    assert "update the server the way it was installed" in text_of(page)
+    assert "Update it the way it was installed" in text_of(page)
     assert update(admin_browser, password=PASSWORD).status_code == 409  # server_management_unavailable
 
 

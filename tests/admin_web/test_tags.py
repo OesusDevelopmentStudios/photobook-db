@@ -40,7 +40,7 @@ def rows(page: str) -> dict[str, str]:
 def test_each_tag_shows_how_many_have_it(admin_browser: TestClient, library: None) -> None:
     page = admin_browser.get("/admin/namespaces/author/tags").text
 
-    assert "<th>Photos and videos</th>" in page
+    assert ">Photos and videos</a>" in page
     assert "<td>2</td>" in rows(page)["sample_artist"]
     assert "<td>1</td>" in rows(page)["sam_other"]
 
@@ -215,7 +215,7 @@ def test_restricted_tags_follow_a_rename(admin_browser: TestClient, library: Non
 
     post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="holiday")
 
-    assert admin_browser.app.state.access.restricted_tags(restricted_user.id) == ["general:holiday"]
+    assert list(admin_browser.app.state.access.limits(restricted_user.id).restricted_tags) == ["general:holiday"]
 
 
 def test_a_refused_rename_keeps_its_row_open_with_what_was_typed(
@@ -289,7 +289,7 @@ def test_fixed_values_and_the_servers_tags_have_pages_too(admin_browser: TestCli
     assert "<h1>Value <code>rating:public</code></h1>" in value and "/rename" in value
     assert "<h1>Tag <code>meta:jpeg</code></h1>" in server_tag
     assert "/rename" not in server_tag and "/delete" not in server_tag
-    assert "The server sets the meta tags from the files, so they cannot be renamed or deleted." in server_tag
+    assert "The server sets the meta tags from the files." in server_tag
 
 
 def test_an_unknown_tag_has_no_page(admin_browser: TestClient) -> None:
@@ -338,13 +338,13 @@ def test_a_tag_page_has_an_owner_section(admin_browser: TestClient, tags: TagsSe
 
     page = admin_browser.get("/admin/namespaces/general/tags/summer").text
 
-    assert "<h2>Owner</h2>\n\n<p>No owner.</p>" in page
+    assert "<p>No owner.</p>" in page
     assert '<form method="post" action="/admin/namespaces/general/tags/summer/owner"' in page
     assert '<datalist id="owners"><option value="studio_a"></datalist>' in page
-    assert "Set Owner</button>" in page and "Remove Owner" not in page
+    assert 'aria-label="Set Owner"' in page and "Remove Owner" not in page
 
 
-@pytest.mark.parametrize("path", ["rating/tags/public", "copyright/tags/studio_a", "meta/tags/jpeg"])
+@pytest.mark.parametrize("path", ["rating/tags/public", "meta/tags/jpeg"])
 def test_some_tags_have_no_owner_section(
     admin_browser: TestClient, tags: TagsService, library: None, path: str
 ) -> None:
@@ -375,8 +375,62 @@ def test_setting_an_owner_asks_then_changes_every_item(
     assert location == "/admin/namespaces/general/tags/summer%40studio_a?renamed_from=general%3Asummer"
     assert tags.media_count(TagName("general", "summer", "studio_a")) == 3
     page = admin_browser.get(location).text
-    assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>.' in page
-    assert "Change Owner</button>" in page and "Remove Owner</button>" in page
+    assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>' in page
+    assert 'aria-label="Change Owner"' in page and 'aria-label="Remove Owner"' in page
+
+
+# A copyright tag is one tag of its name: it gets the owner itself, and its page keeps its address.
+def test_a_copyright_tag_gets_an_owner_after_asking(
+    admin_browser: TestClient, tags: TagsService, library: None
+) -> None:
+    admin_browser.app.state.tag_admin.set_owner(TagName("general", "summer"), "game_a", None)
+    path = "/admin/namespaces/copyright/tags/game_a"
+    assert "<p>No owner.</p>" in admin_browser.get(path).text
+
+    question = post(admin_browser, f"{path}/owner", owner="Studio A").text
+
+    assert "<h1>Set the owner of <code>copyright:game_a</code>?</h1>" in question
+    assert "<code>copyright:game_a</code> then belongs to\n<code>copyright:studio_a</code>, a new owner." in question
+    assert "and those of the tags it owns,\nget <code>copyright:studio_a</code>." in question
+    response = post(admin_browser, f"{path}/owner", owner="Studio A", confirmed="true")
+    assert response.headers["location"] == f"{path}?renamed_from=copyright%3Agame_a"
+    page = admin_browser.get(path).text
+    assert 'Owned by <a href="/admin/namespaces/copyright/tags/studio_a"><code>copyright:studio_a</code></a>' in page
+    assert tags.copyright_owners() == {"game_a": "studio_a"}
+    assert tags.media_count(TagName("copyright", "studio_a")) == 3  # the items of summer@game_a
+
+
+def test_a_copyright_owner_beyond_two_levels_is_refused(
+    admin_browser: TestClient, tags: TagsService, library: None
+) -> None:
+    tags.create_tag(tags.resolve_tags(["copyright:game_a@studio_a"])[0])
+
+    page = post(admin_browser, "/admin/namespaces/copyright/tags/studio_a/owner", owner="holding").text
+
+    assert "copyright:studio_a owns copyright:game_a: a copyright tag that owns another has no owner." in page
+    assert tags.copyright_owners() == {"game_a": "studio_a"}
+
+
+def test_a_studio_with_games_has_no_owner_section(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    tags.create_tag(tags.resolve_tags(["copyright:game_a@studio_a"])[0])
+
+    page = admin_browser.get("/admin/namespaces/copyright/tags/studio_a").text
+
+    assert "<h2>Owner</h2>" not in page
+
+
+# Not itself, nor one that has an owner; an ordinary tag may belong to any.
+def test_offers_only_owners_a_tag_may_have(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    tags.create_tag(tags.resolve_tags(["copyright:game_a@studio_a"])[0])
+    tags.create_tag(TagName("copyright", "game_b"))
+
+    copyright_page = admin_browser.get("/admin/namespaces/copyright/tags/game_b").text
+    general_page = admin_browser.get("/admin/namespaces/general/tags/summer").text
+
+    assert '<datalist id="owners"><option value="studio_a"></datalist>' in copyright_page
+    assert "It stays this tag. Its photos and videos, and those of the tags it owns" in copyright_page
+    options = '<option value="game_a"><option value="game_b"><option value="studio_a">'
+    assert f'<datalist id="owners">{options}</datalist>' in general_page
 
 
 def test_an_owner_change_that_merges_says_so(admin_browser: TestClient, tags: TagsService, library: None) -> None:
@@ -464,7 +518,7 @@ def test_deleting_an_owner_says_its_tags_stay(admin_browser: TestClient, tags: T
     page = admin_browser.get("/admin/namespaces/copyright/tags/studio_a").text
     question = admin_browser.get("/admin/namespaces/copyright/tags/studio_a/delete").text
 
-    assert "Deletes the owner, after asking. The tags it owns stay, without an owner" in page
+    assert "The tags it owns stay, without an owner" in page
     assert "<code>hero@studio_a</code> becomes <code>hero</code>, merged\ninto <code>hero</code>" in question
     assert "The tags it owns stay" not in admin_browser.get("/admin/namespaces/general/tags/hero%40studio_a").text
 
@@ -488,7 +542,7 @@ def test_a_tag_page_shows_what_it_implies_and_what_implies_it(admin_browser: Tes
     assert '<input type="hidden" name="implied" value="general:building">' in page
     assert f"Which imply in turn:\n{general_link('structure')}." in page
     assert f"<h2>Implied by</h2>\n\n<p>{general_link('cottage')}</p>" in page
-    assert "<h2>Implies</h2>\n\n<p>Nothing.</p>" in admin_browser.get("/admin/namespaces/general/tags/structure").text
+    assert "<p>Nothing.</p>" in admin_browser.get("/admin/namespaces/general/tags/structure").text
 
 
 @pytest.mark.parametrize("path", ["album/tags/trip", "copyright/tags/studio_a", "meta/tags/jpeg"])
@@ -502,7 +556,8 @@ def test_some_tags_have_no_implications(admin_browser: TestClient, tags: TagsSer
 
 
 def test_adds_an_implication_on_the_tag_page(admin_browser: TestClient, tags: TagsService, library: None) -> None:
-    response = post(admin_browser, "/admin/namespaces/general/tags/summer/implications", implied="Warm")
+    path = "/admin/namespaces/general/tags/summer/implications"
+    response = post(admin_browser, path, implied_namespace="general", implied="Warm")
 
     assert response.headers["location"] == "/admin/namespaces/general/tags/summer?implied=general%3Awarm"
     assert "It implies <code>general:warm</code> now: its photos and videos have that too." in (
@@ -512,7 +567,8 @@ def test_adds_an_implication_on_the_tag_page(admin_browser: TestClient, tags: Ta
 
 
 def test_an_implied_folder_tag_links_to_the_job_that_moves_the_files(admin_browser: TestClient, library: None) -> None:
-    response = post(admin_browser, "/admin/namespaces/general/tags/summer/implications", implied="author:sample_artist")
+    path = "/admin/namespaces/general/tags/summer/implications"
+    response = post(admin_browser, path, implied_namespace="author", implied="sample_artist")
 
     location = response.headers["location"]
     assert location.startswith("/admin/namespaces/general/tags/summer?implied=author%3Asample_artist&relayout_job=")
@@ -520,11 +576,35 @@ def test_an_implied_folder_tag_links_to_the_job_that_moves_the_files(admin_brows
 
 
 def test_a_refused_implication_shows_on_the_tag_page(admin_browser: TestClient, library: None) -> None:
-    response = post(admin_browser, "/admin/namespaces/general/tags/summer/implications", implied="summer")
+    path = "/admin/namespaces/general/tags/summer/implications"
+    response = post(admin_browser, path, implied_namespace="general", implied="summer")
 
     assert response.status_code == 422
     assert "Invalid implication. general:summer would imply general:summer again" in response.text
-    assert 'placeholder="A tag its photos and videos get too, e.g. category:artwork" value="summer"' in response.text
+    assert 'aria-label="Implied tag" placeholder="Tag" value="summer"' in response.text
+
+
+def test_picks_the_implied_tags_namespace(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    page = admin_browser.get("/admin/namespaces/general/tags/summer").text
+
+    options = re.findall(r'<option value="(\w+)"( selected)?>\w+:</option>', page)
+    assert [name for name, selected in options if selected] == ["general"]
+    assert {name for name, _selected in options}.isdisjoint({"album", "meta", "copyright"})  # these imply nothing
+    assert '<option value="summer">' in page  # suggested without the script too
+
+    path = "/admin/namespaces/general/tags/summer/implications"
+    refused = post(admin_browser, path, implied_namespace="category", implied="painting").text
+
+    assert "category is one of: " in refused
+    assert '<option value="category" selected>' in refused and '<option value="artwork">' in refused
+
+
+def test_a_namespace_typed_before_the_implied_tag_counts(admin_browser: TestClient, library: None) -> None:
+    path = "/admin/namespaces/general/tags/summer/implications"
+
+    response = post(admin_browser, path, implied_namespace="general", implied="category:artwork")
+
+    assert "implied=category%3Aartwork" in response.headers["location"]
 
 
 def test_removes_an_implication_on_the_tag_page(admin_browser: TestClient, tags: TagsService, library: None) -> None:
@@ -539,3 +619,14 @@ def test_removes_an_implication_on_the_tag_page(admin_browser: TestClient, tags:
     assert tags.implications() == {} and tags.media_count(TagName("general", "warm")) == 3
     again = post(admin_browser, path, implied="general:warm")
     assert again.status_code == 404 and "Implication not found" in again.text
+
+
+def test_deleting_a_rating_says_what_its_items_get(admin_browser: TestClient, tags: TagsService) -> None:
+    page = admin_browser.get("/admin/namespaces/rating/tags/public/delete").text
+
+    assert "They get <code>rating:private</code> instead: every photo and video has a rating." in page
+
+    assert post(admin_browser, "/admin/namespaces/rating/tags/public/delete").status_code == 303
+    assert [tag.name for tag in tags.ratings()] == ["private"]
+    last = admin_browser.get("/admin/namespaces/rating/tags/private/delete")
+    assert last.status_code == 409 and "Every photo and video needs a rating." in last.text

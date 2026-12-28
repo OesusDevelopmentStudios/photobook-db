@@ -5,12 +5,10 @@
 value or a restriction; and removing all its tags when auto tagging is turned off."""
 
 import random
-from pathlib import Path
 
 import pytest
 from sqlalchemy import text
 
-from photobook_db.db import Database
 from photobook_db.services.auth import Role
 from photobook_db.services.media import AutomaticChange, AutomaticChanges
 from photobook_db.services.media import _service as media_service
@@ -18,11 +16,6 @@ from photobook_db.services.tags import TagName
 
 from ...helpers import PASSWORD, raised_problem, restrict
 from .origins_library import TAGGED, Library
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 def restricted_user(library: Library, *tags: str) -> int:
@@ -37,11 +30,6 @@ def delete(library: Library, media_id: int) -> None:
         connection.execute(
             text("UPDATE media SET deletion_id = (SELECT max(id) FROM deletion) WHERE id = :item"), {"item": media_id}
         )
-
-
-def allow_ratings(library: Library) -> None:
-    """In place of the category's default, which never adds a rating."""
-    library.auto_tagging.change_category(TAGGED, "tagging", None, [], [])
 
 
 # Adding
@@ -97,50 +85,45 @@ def test_nothing_is_added_against_a_block_of_the_tag_what_it_implies_or_their_ow
 def test_only_the_taggers_value_of_a_single_value_namespace_is_replaced(
     library: Library, origin: str, replaced: bool
 ) -> None:
-    allow_ratings(library)
-    item = library.add_media("red", ("rating:public",)).id
-    library.give(item, origin, "rating:public")
+    item = library.add_media("red", ("season:spring",)).id
+    library.give(item, origin, "season:spring")
 
-    library.tagger(item, add=("rating:private",))
+    library.tagger(item, add=("season:winter",))
 
-    assert library.origins(item) == ({"rating:private": "auto"} if replaced else {"rating:public": origin})
+    assert library.origins(item) == ({"season:winter": "auto"} if replaced else {"season:spring": origin})
 
 
 def test_a_value_implied_by_an_addition_replaces_no_humans_value(library: Library) -> None:
-    allow_ratings(library)
-    library.imply("general:house", "rating:private")
-    item = library.add_media("red", ("rating:public",)).id
+    library.imply("general:house", "season:winter")
+    item = library.add_media("red", ("season:spring",)).id
 
     library.tagger(item, add=("general:house", "general:kid"))
 
-    assert library.origins(item) == {"general:kid": "auto", "rating:public": "user"}
+    assert library.origins(item) == {"general:kid": "auto", "season:spring": "user"}
 
 
 def test_an_addition_implying_the_value_the_item_has_is_added(library: Library) -> None:
-    allow_ratings(library)
-    library.imply("general:house", "rating:public")
-    item = library.add_media("red", ("rating:public",)).id
+    library.imply("general:house", "season:spring")
+    item = library.add_media("red", ("season:spring",)).id
 
     library.tagger(item, add=("general:house",))
 
-    assert library.origins(item) == {"general:house": "auto", "rating:public": "user"}
+    assert library.origins(item) == {"general:house": "auto", "season:spring": "user"}
 
 
 def test_the_taggers_value_a_restriction_names_is_not_replaced(library: Library) -> None:
-    allow_ratings(library)
-    restricted_user(library, "rating:public")
-    item = library.add_media("red", ("rating:public",)).id
-    library.give(item, "auto", "rating:public")
+    restricted_user(library, "season:spring")
+    item = library.add_media("red", ("season:spring",)).id
+    library.give(item, "auto", "season:spring")
 
-    library.tagger(item, add=("rating:private",))
+    library.tagger(item, add=("season:winter",))
 
-    assert library.origins(item) == {"rating:public": "auto"}
+    assert library.origins(item) == {"season:spring": "auto"}
 
 
 def test_additions_implying_two_values_are_left_out_but_the_rest_is_done(library: Library) -> None:
-    allow_ratings(library)
-    library.imply("general:house", "rating:public")
-    library.imply("general:barn", "rating:private")
+    library.imply("general:house", "season:spring")
+    library.imply("general:barn", "season:winter")
     item = library.add_media("red", ("general:summer",)).id
     library.give(item, "auto", "general:summer")
 
@@ -150,11 +133,10 @@ def test_additions_implying_two_values_are_left_out_but_the_rest_is_done(library
 
 
 def test_an_item_whose_own_tags_imply_two_values_is_left_alone(library: Library) -> None:
-    allow_ratings(library)
     item = library.add_media("red", ("general:house", "general:barn")).id
     library.give(item, "auto", "general:house")
-    library.imply("general:house", "rating:public")
-    library.imply("general:barn", "rating:private")  # the admin's change, before the items are settled
+    library.imply("general:house", "season:spring")
+    library.imply("general:barn", "season:winter")  # the admin's change, before the items are settled
 
     changed = library.tagger(item, add=("general:kid",))
 
@@ -196,12 +178,16 @@ def set_terms(library: Library, skip: list[str], never: list[str]) -> None:
     library.auto_tagging.change_category(TAGGED, "tagging", None, skip, never)
 
 
-def test_ratings_are_never_added_unless_the_admin_allows_them(library: Library) -> None:
-    item = library.add_media("red", ("general:summer",)).id
+def test_an_items_rating_is_never_replaced_also_by_what_a_tag_implies(library: Library) -> None:
+    library.auto_tagging.change_category(TAGGED, "tagging", None, [], [])  # nothing under "never"
+    library.imply("general:barn", "rating:public")
+    library.imply("general:house", "rating:private")
+    item = library.add_media("red", ("general:summer",)).id  # public
 
-    library.tagger(item, add=("rating:private", "general:kid"))
+    library.tagger(item, add=("rating:private", "general:house", "general:barn"))
 
-    assert library.origins(item) == {"general:kid": "auto", "general:summer": "user"}
+    assert library.origins(item) == {"general:barn": "auto", "general:summer": "user"}
+    assert "rating:public" in [str(tag) for tag in library.media.get_media(item).tags]
 
 
 @pytest.mark.parametrize("never", ["general:house", "general:hou*", "general:building", "copyright:sample_studio"])
@@ -215,7 +201,7 @@ def test_nothing_is_added_that_never_names_itself_by_what_it_implies_or_by_its_o
     library.tagger(item, add=("general:house@sample_studio", "general:kid@another_studio"))
 
     assert library.origins(item) == {
-        "copyright:another_studio": "user", "general:kid@another_studio": "auto", "general:summer": "user"
+        "copyright:another_studio": "owner", "general:kid@another_studio": "auto", "general:summer": "user"
     }
 
 
@@ -322,10 +308,10 @@ def test_every_users_restrictions_but_the_admins(library: Library) -> None:
 def test_removing_all_takes_every_taggers_tag_also_restricted_ones_but_keeps_kept_ones_and_blocks(
     library: Library,
 ) -> None:
-    restricted_user(library, "rating:private")
-    item = library.add_media("red", ("general:house", "general:barn", "rating:private")).id
+    restricted_user(library, "season:winter")
+    item = library.add_media("red", ("general:house", "general:barn", "season:winter")).id
     untouched = library.add_media("blue", ("general:house",)).id
-    library.give(item, "auto", "general:house", "rating:private")
+    library.give(item, "auto", "general:house", "season:winter")
     library.give(item, "kept", "general:barn")
     library.change(item, add=("general:summer",))
     library.give(item, "auto", "general:summer")
@@ -333,7 +319,7 @@ def test_removing_all_takes_every_taggers_tag_also_restricted_ones_but_keeps_kep
 
     changed = library.media.remove_automatic_tags()
 
-    assert changed == AutomaticChanges([item], frozenset({"general", "rating"}))
+    assert changed == AutomaticChanges([item], frozenset({"general", "season"}))
     assert library.origins(item) == {"general:barn": "kept"}
     assert library.blocks(item) == {"general:summer"}
     assert library.origins(untouched) == {"general:house": "user"}
@@ -364,11 +350,31 @@ def test_a_categorys_automatic_tags_are_counted_and_removed_without_the_others(l
     assert library.media.count_items_with_automatic_tags() == 1
 
 
+def test_each_automatic_tag_of_a_category_is_counted_without_deleted_items(library: Library) -> None:
+    items = [
+        library.add_media(colour, ("category:artwork", "general:house", "character:hero@sample_studio")).id
+        for colour in ("red", "blue", "green", "white")
+    ]
+    other = library.add_media("black", ("category:photo", "general:house")).id
+    for item in (*items[:3], other):
+        library.give(item, "auto", "general:house")
+    library.give(items[0], "auto", "character:hero@sample_studio")
+    library.give(items[1], "kept", "character:hero@sample_studio")
+    delete(library, items[2])
+
+    counts = library.media.automatic_tag_counts(TagName("category", "artwork"))
+
+    assert counts == {
+        TagName("general", "house"): 2, TagName("character", "hero", "sample_studio"): 1
+    }
+    assert library.media.automatic_tag_counts(TagName("category", "scraps")) == {}
+
+
 # Random sequences of everyone's changes
 
 TAGS = [
     "general:a", "general:b", "general:c", "general:d", "general:e", "general:f",
-    "general:hero@sample_studio", "rating:public", "rating:private",
+    "general:hero@sample_studio", "season:spring", "season:winter",
 ]
 
 
@@ -383,12 +389,11 @@ class State:
 @pytest.mark.parametrize("seed", range(12))
 def test_random_changes_keep_every_rule(library: Library, seed: int) -> None:
     rng = random.Random(seed)
-    allow_ratings(library)  # the tagger may meet restricted ratings
     library.imply("general:a", "general:b")
-    library.imply("general:c", "rating:private")
+    library.imply("general:c", "season:winter")
     library.imply("general:hero@sample_studio", "general:d")
-    user = restricted_user(library, "rating:private", "copyright:sample_studio")
-    items = [library.add_media(colour, ("rating:public",)).id for colour in ("red", "green", "blue", "white", "black")]
+    user = restricted_user(library, "season:winter", "copyright:sample_studio")
+    items = [library.add_media(colour, ("season:spring",)).id for colour in ("red", "green", "blue", "white", "black")]
     after = State(library, items, user)
     for _step in range(30):
         item = rng.choice(items)
@@ -434,3 +439,55 @@ def test_the_tagger_reports_the_namespaces_it_changed_also_of_tags_brought_along
     assert library.media.apply_automatic_tags([change], library.access.restrictions_of_everyone(), rules) == (
         AutomaticChanges()  # nothing changed
     )
+
+
+# The game belongs to the studio: the studio's terms and copyright tag name the game's tags too, as in a search.
+@pytest.mark.parametrize("never", ["copyright:sample_studio", "character:hero@sample_studio", "copyright:sample_game"])
+def test_never_names_a_games_tag_through_its_studio(library: Library, never: str) -> None:
+    library.add_media("grey", ("copyright:sample_game@sample_studio",))
+    set_terms(library, [], [never])
+    item = library.add_media("red", ("general:summer",)).id
+
+    library.tagger(item, add=("character:hero@sample_game", "character:villain@another_studio"))
+
+    assert "character:hero@sample_game" not in library.origins(item)
+    assert "character:villain@another_studio" in library.origins(item)
+
+
+@pytest.mark.parametrize("blocked", ["copyright:sample_game@sample_studio", "copyright:sample_studio"])
+def test_a_block_of_the_game_or_its_studio_keeps_the_games_tags_off(library: Library, blocked: str) -> None:
+    library.add_media("grey", ("copyright:sample_game@sample_studio", "copyright:sample_studio"))
+    item = library.add_media("red", ("general:summer",)).id
+    library.block(item, blocked)
+
+    library.tagger(item, add=("character:hero@sample_game",))
+
+    assert library.auto_tags(item) == []
+
+
+@pytest.mark.parametrize("restriction", ["copyright:sample_studio", "character:hero@sample_studio"])
+def test_a_games_tag_a_restriction_names_through_its_studio_is_never_taken_back(
+    library: Library, restriction: str
+) -> None:
+    library.add_media("grey", ("copyright:sample_game@sample_studio",))
+    restricted_user(library, restriction)
+    item = library.add_media("red", ("general:summer",)).id
+    library.tagger(item, add=("character:hero@sample_game",))
+
+    library.tagger(item, take_back=("character:hero@sample_game",))
+
+    assert "character:hero@sample_game" in library.origins(item)
+
+
+# A copyright tag is the tagger's unless a human gave a tag that brings it, also through a game of the studio.
+def test_the_studio_of_the_taggers_game_tag_is_automatic_until_a_human_keeps_it(library: Library) -> None:
+    library.add_media("grey", ("copyright:sample_game@sample_studio",))
+    item = library.add_media("red", ("general:summer",)).id
+    library.tagger(item, add=("character:hero@sample_game",))
+    assert library.auto_tags(item) == [
+        "character:hero@sample_game", "copyright:sample_game@sample_studio", "copyright:sample_studio"
+    ]
+
+    library.change(item, add=("character:hero@sample_game",))  # kept
+
+    assert library.auto_tags(item) == []

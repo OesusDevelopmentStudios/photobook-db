@@ -8,8 +8,8 @@
 {% block back %}{{ back_button(cancel_path, "Back to Tagging") }}{% endblock %}
 {% block content %}
 <p>{{ count | photos_and_videos }} {{ "has" if count == 1 else "have" }} automatic tags.</p>
-<p class="hint">Removing them takes every tag the tagger added, ratings and restricted tags too, so restricted users may
-    then see some of these items. Tags a human kept stay.</p>
+<p class="hint">Removing them takes every tag the tagger added, restricted tags too, so restricted users may then see
+    some of these items. Tags a human kept stay.</p>
 
 <form method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">

@@ -4,8 +4,6 @@
 """What a user's tag change does to the tags the tagger gave: adding one keeps it, taking one off blocks it, so that
 the tagger never adds it to that item again. Here the tests give the tagger's tags, through the database."""
 
-from pathlib import Path
-
 import pytest
 from sqlalchemy import text
 
@@ -14,11 +12,6 @@ from photobook_db.services.access import Restrictions
 from photobook_db.services.tags import TagName
 
 from .origins_library import Library
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 # A user's change, row by row
@@ -72,17 +65,17 @@ def test_taking_off_a_tag_the_tagger_gave_blocks_it(library: Library, origin: st
 
 
 @pytest.mark.parametrize(
-    ("origin", "blocked"), [("auto", {"rating:public"}), ("kept", {"rating:public"}), ("user", set())]
+    ("origin", "blocked"), [("auto", {"season:spring"}), ("kept", {"season:spring"}), ("user", set())]
 )
 def test_another_value_of_a_single_value_namespace_blocks_the_taggers_one(
     library: Library, origin: str, blocked: set[str]
 ) -> None:
-    item = library.add_media("red", ("rating:public",)).id
-    library.give(item, origin, "rating:public")
+    item = library.add_media("red", ("season:spring",)).id
+    library.give(item, origin, "season:spring")
 
-    library.change(item, add=("rating:private",))
+    library.change(item, add=("season:winter",))
 
-    assert library.origins(item) == {"rating:private": "user"}
+    assert library.origins(item) == {"season:winter": "user"}
     assert library.blocks(item) == blocked
 
 
@@ -96,8 +89,8 @@ def test_the_copyright_tag_that_goes_with_the_last_tag_of_its_owner_is_not_block
     assert library.blocks(item) == {"character:hero@sample_studio"}
 
 
-def test_the_copyright_tag_a_users_tag_brings_is_stored_as_a_humans(library: Library) -> None:
-    """Else taking off the owner's last tag would block the copyright tag, and so every tag of that owner."""
+def test_the_copyright_tag_a_users_tag_brings_is_not_blocked_with_it(library: Library) -> None:
+    """Else the tagger could add no tag of that owner any more."""
     item = library.add_media("red", ("general:summer",)).id
 
     library.change(item, add=("character:hero@sample_studio",))
@@ -124,7 +117,7 @@ def test_a_tag_given_with_a_restored_item_keeps_the_taggers_tag(library: Library
         connection.execute(text("INSERT INTO deletion (id, user_id, created_at) VALUES (1, NULL, datetime('now'))"))
         connection.execute(text("UPDATE media SET deletion_id = 1 WHERE id = :item"), {"item": item})
 
-    library.media.undo_media_deletion(item, [TagName("general", "house")])
+    library.deletions.undo_media_deletion(item, [TagName("general", "house")])
 
     assert library.origins(item) == {"general:house": "kept"}
 
@@ -157,8 +150,8 @@ def test_what_the_taggers_tags_come_to_imply_is_the_taggers(library: Library) ->
     library.imply("general:house", "general:roof")
     library.imply("general:summer", "general:sun")
 
-    library.media.reapply_implications(TagName("general", "house"))
-    library.media.reapply_implications(TagName("general", "summer"))
+    library.media.complete_again(TagName("general", "house"))
+    library.media.complete_again(TagName("general", "summer"))
 
     assert library.origins(item) == {
         "general:house": "auto", "general:roof": "auto", "general:summer": "user", "general:sun": "user"
@@ -222,7 +215,7 @@ def blocked_tag_implied_by_the_taggers_tag(library: Library) -> int:
     library.give(item, "auto", "general:house")
     library.imply("general:house", "general:building")
     library.block(item, "general:building")
-    library.media.reapply_implications(TagName("general", "house"))
+    library.media.complete_again(TagName("general", "house"))
     assert library.origins(item) == {"general:building": "auto", "general:house": "auto"}
     return item
 
@@ -249,13 +242,13 @@ def test_a_tag_blocked_already_can_be_blocked_again(library: Library) -> None:
 
 
 def test_a_value_an_admins_implication_replaces_is_not_blocked(library: Library) -> None:
-    item = library.add_media("red", ("general:house", "rating:public")).id
-    library.give(item, "auto", "rating:public")
-    library.imply("general:house", "rating:private")
+    item = library.add_media("red", ("general:house", "season:spring")).id
+    library.give(item, "auto", "season:spring")
+    library.imply("general:house", "season:winter")
 
-    library.media.reapply_implications(TagName("general", "house"))
+    library.media.complete_again(TagName("general", "house"))
 
-    assert library.origins(item) == {"general:house": "user", "rating:private": "user"}
+    assert library.origins(item) == {"general:house": "user", "season:winter": "user"}
     assert library.blocks(item) == set()
 
 
@@ -357,7 +350,7 @@ def test_the_taggers_tag_given_an_owner_brings_the_owner_as_automatic(library: L
 
     library.tag_admin.set_owner(TagName("character", "hero"), "sample_studio", None)
 
-    assert library.origins(item) == {"character:hero@sample_studio": "auto", "copyright:sample_studio": "user"}
+    assert library.origins(item) == {"character:hero@sample_studio": "auto", "copyright:sample_studio": "owner"}
     assert library.auto_tags(item) == ["character:hero@sample_studio", "copyright:sample_studio"]
 
 

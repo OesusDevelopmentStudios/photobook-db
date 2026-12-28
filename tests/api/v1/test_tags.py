@@ -117,7 +117,12 @@ def test_an_owner_where_tags_have_none_is_refused(client: TestClient, user_heade
     assert response.json()["code"] == "invalid_tag"
 
 
-def test_an_upload_cannot_name_an_owner_itself(client: TestClient, user_headers: dict[str, str]) -> None:
-    response = upload(client, user_headers, jpeg_bytes(), tags=["copyright:sample_studio"])
+def test_an_upload_can_come_with_a_copyright_tag(client: TestClient, user_headers: dict[str, str]) -> None:
+    """It stays when the tag that would bring it goes; the other owner's goes along."""
+    tags = ["copyright:Studio A", "character:hero@studio_a", "character:kid@studio_b"]
+    item = upload(client, user_headers, jpeg_bytes(), tags=tags).json()
+    assert [tag for tag in item["tags"] if tag.startswith("copyright:")] == ["copyright:studio_a", "copyright:studio_b"]
 
-    assert (response.status_code, response.json()["code"]) == (422, "tag_read_only")
+    changed = change_tags(client, user_headers, item["id"], remove_tags=tags[1:]).json()["items"][0]
+
+    assert user_tags(changed["tags"]) == ["copyright:studio_a"]

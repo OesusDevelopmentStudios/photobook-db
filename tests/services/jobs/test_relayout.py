@@ -3,7 +3,6 @@
 
 """Moving the library's files after a path template change, with real files and the real worker."""
 
-from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -16,6 +15,8 @@ from photobook_db.services.jobs import JobInfo, JobKind, JobStatus, Relayout
 
 from ...helpers import PASSWORD, wait_for_job
 from ..library_services import LibraryServices
+
+pytestmark = pytest.mark.usefixtures("running_jobs")
 
 
 class Library(LibraryServices):
@@ -35,25 +36,17 @@ class Library(LibraryServices):
         return self.media.get_media_list(self.media.all_media_ids())
 
 
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Iterator[Library]:
-    started = Library(database, tmp_path)
-    started.jobs.start()
-    yield started
-    started.jobs.stop()
-
-
 # Undo must find its file where the layout says, so a deleted one moves like the rest.
 def test_moves_the_files_of_deleted_media_too(library: Library) -> None:
     deleted = library.add_media("red", ("category:photo",))
     deleter = AuthService(library.database).create_user("restricted_user", PASSWORD, may_delete_media=True)
-    library.media.delete_media([deleted.id], deleter, Restrictions([]))
+    library.deletions.delete_media([deleted.id], deleter, Restrictions([]))
     library.storage.set_path_template("{year}/{category}")
 
     assert library.run_relayout().result == {"moved": 1, "unchanged": 0, "failed": []}
 
-    (deletion,) = library.media.list_deletions()
-    library.media.undo_deletion(deletion.id)
+    (deletion,) = library.deletions.list_deletions()
+    library.deletions.undo_deletion(deletion.id)
     restored = library.media.get_media(deleted.id)
     assert str(PurePosixPath(restored.storage_path).parent) == "2024/photo"
     assert (library.library_dir / restored.storage_path).is_file()

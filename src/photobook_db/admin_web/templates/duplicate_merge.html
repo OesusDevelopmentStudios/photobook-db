@@ -1,0 +1,39 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# Before duplicates are merged that differ where a photo or video has one tag only: which one to keep #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% set kept = items[0] %}
+{% set path = "/admin/duplicates/" ~ kept.id %}
+{% block title %}Merge duplicates{% endblock %}
+{% block heading %}Merge into {{ kept.original_filename }}{% endblock %}
+{% block back %}{{ back_button(path, "Back to the duplicates") }}{% endblock %}
+{% block content %}
+<p>Their tags differ. Choose which one to keep.</p>
+
+<form method="post" action="{{ path }}/merge" class="merge-choices">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    {% for one in items %}
+    <input type="hidden" name="shown" value="{{ one.id }}">
+    {% endfor %}
+    {% for namespace, values in choices.items() %}
+    <fieldset>
+        <legend>{{ namespace }}</legend>
+        {% for value, having in values %}
+        <label>
+            <input type="radio" name="{{ choice_field }}{{ namespace }}" value="{{ value }}"{% if loop.first %} checked{% endif %}>
+            <code>{{ value.name_with_owner() }}</code>
+            <span class="thumbnails">
+                {% for one in having %}
+                <img src="/admin/duplicates/media/{{ one.id }}/thumbnail" alt="{{ one.original_filename }}"
+                     title="{{ one.original_filename }}">
+                {% endfor %}
+            </span>
+        </label>
+        {% endfor %}
+    </fieldset>
+    {% endfor %}
+    <button type="submit">Merge</button>
+    <a class="button secondary" href="{{ path }}">Cancel</a>
+</form>
+{% endblock %}

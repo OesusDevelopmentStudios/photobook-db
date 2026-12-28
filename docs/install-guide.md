@@ -14,7 +14,7 @@ The install script does all of this for you. It asks where things go, each with 
 curl -fsSL https://github.com/OesusDevelopmentStudios/photobook-db/releases/latest/download/install.sh | sh
 ```
 
-Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.3.3` for a fixed release, or
+Add `-s -- --help` to see its options, e.g. `| sh -s -- --version 0.4.0` for a fixed release, or
 `| sh -s -- --auto-tagging` for the edition that tags photos and videos by itself ([Auto tagging](auto-tagging.md)).
 
 The script also adds a small helper next to the container. With it, the web admin changes the server's port and
@@ -27,7 +27,7 @@ running the script later with `--replace` adds it.
 
 - **Podman 4.6 or newer**, with systemd. Fedora, Ubuntu 24.04 and Debian 13 have it.
 - About 230 MB for the container image (with FFmpeg, for videos), and room for your photos and videos. The
-  auto-tagging edition, which tags photos and videos by itself, needs about 500 MB and a faster computer:
+  auto-tagging edition, which tags photos and videos by itself, needs about 620 MB and a faster computer:
 
 | | Standard | Auto tagging: minimum | Auto tagging: recommended |
 |---|---|---|---|
@@ -162,9 +162,10 @@ your password again.
   device, then needs the new address.
 - **Settings → Server → Library folder** and **Database folder:** the photos and videos, or the database with the
   thumbnails, move to an empty or new folder in your home folder or under `/mnt`, `/media`, `/run/media` or `/srv`.
-  A database inside the library folder moves with it. On the same disk the folder is only renamed, which takes seconds. To another disk everything is copied and checked
-  first, and the old copy is removed once the server runs with the new one. The server is stopped while the files
-  move, and the page says about how long that takes. Don't restart the computer meanwhile.
+  A database inside the library folder moves with it. On the same disk the folder is only renamed, which takes seconds.
+  To another disk everything is copied and checked first, and the old copy is removed once the server runs with the new
+  one. The server is stopped while the files move, and the page says about how long that takes. Don't restart the
+  computer meanwhile.
 - **Settings → Updates → Update**, when a newer release is out: it is downloaded while the server runs, the
   database is backed up to `.photobook/backups/` (the last 3 backups are kept), and the server restarts. If the new
   version does not start, the old one comes back with its database. A release of a new 0.x line needs the new
@@ -177,7 +178,9 @@ If anything goes wrong, the server stays as it was and the page says why. The he
 ## Later
 
 - **Updates:** with one click in the web admin (see [Server Management](#server-management)), or by themselves
-  once a day: `systemctl --user enable --now podman-auto-update.timer`.
+  once a day: `systemctl --user enable --now podman-auto-update.timer`. The timer makes no backup of the database, and
+  also installs a new 0.x line, which needs the new desktop app too. For the update to 0.4, see
+  [Updating from 0.3 to 0.4](updating-to-0.4.md).
 - **Stop or start it:** `systemctl --user stop photobook-db`, `systemctl --user start photobook-db`.
 - **Backups:** copy the library folder, with `.photobook` in it. Stop the server first, so that the copy of the
   database is complete. An update from the web admin also backs up the database to `.photobook/backups/` first.

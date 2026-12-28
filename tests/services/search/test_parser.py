@@ -96,6 +96,8 @@ def parsed(text: str) -> All:
         pytest.param(
             "-a,b", query(Not(All(general("a", "b")))), id="minus_at_the_start_of_a_term_negates_all_of_it"
         ),
+        ("character:Hero@Sample_Studio", query(TagMatch("character", "hero", owner="sample_studio"))),
+        ("hero@studio_a|hero", query(AnyOf((TagMatch("general", "hero", owner="studio_a"), tag("general", "hero"))))),
     ],
 )
 def test_examples(text: str, expected: All) -> None:
@@ -148,14 +150,3 @@ def test_errors_say_what_was_expected_and_where(text: str, position: int, detail
 
     assert (raised.value.status, raised.value.code) == (400, "invalid_query")
     assert (raised.value.extra["position"], raised.value.detail) == (position, detail)
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("character:Hero@Sample_Studio", query(TagMatch("character", "hero", owner="sample_studio"))),
-        ("hero@studio_a|hero", query(AnyOf((TagMatch("general", "hero", owner="studio_a"), tag("general", "hero"))))),
-    ],
-)
-def test_an_owner_follows_the_name(text: str, expected: All) -> None:
-    assert parsed(text) == expected

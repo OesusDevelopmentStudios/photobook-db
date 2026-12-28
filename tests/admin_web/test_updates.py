@@ -57,7 +57,7 @@ def test_the_check_is_on_at_first(admin_browser: TestClient) -> None:
     page = admin_browser.get(UPDATES).text
 
     assert re.search(r'name="update_check" value="true" checked>', page)
-    assert "Not yet: the first is a minute after the server starts." in page
+    assert "Not yet" in section_text(page)
 
 
 def test_turns_the_check_off_and_on(admin_browser: TestClient) -> None:
@@ -78,7 +78,7 @@ def test_shows_an_up_to_date_server(admin_browser: TestClient) -> None:
 
     page = admin_browser.get(UPDATES).text
 
-    up_to_date = r"This server 0\.3\.1 Last check \S+ \S+ UTC Latest release 0\.3\.1 · this server is up to date\."
+    up_to_date = r"This server 0\.3\.1 Last check \S+ \S+ UTC Latest release 0\.3\.1 · this server is up to date"
     assert re.fullmatch(up_to_date, section_text(page))
     assert notice(page) is None
 
@@ -87,13 +87,13 @@ def test_a_newer_release_is_noticed_on_every_page(admin_browser: TestClient) -> 
     github_says(admin_browser, "v0.3.2")
 
     for path in ("/admin", "/admin/users", "/admin/recovery", UPDATES):
-        assert notice(admin_browser.get(path).text) == "photobook-db 0.3.2 is available", path
+        assert notice(admin_browser.get(path).text) == "0.3.2 is available", path
 
     page = admin_browser.get(UPDATES).text
     assert 'href="/admin/settings?section=updates#last-update-check"' in page
     assert '<a href="https://github.com/example/releases/tag/v0.3.2">0.3.2</a>' in page
-    assert "· newer than this server." in section_text(page)
-    assert "new 0.x line" not in page
+    assert "· newer than this server" in section_text(page)
+    assert "apps must be updated" not in page
 
 
 def test_a_new_line_says_the_apps_need_updating_too(admin_browser: TestClient) -> None:
@@ -101,7 +101,7 @@ def test_a_new_line_says_the_apps_need_updating_too(admin_browser: TestClient) -
 
     page = admin_browser.get(UPDATES).text
 
-    assert "It starts a new 0.x line: the app's users need its new version too" in section_text(page)
+    assert "newer than this server; the apps must be updated too" in section_text(page)
 
 
 def test_a_failed_check_says_why(admin_browser: TestClient) -> None:
@@ -109,7 +109,7 @@ def test_a_failed_check_says_why(admin_browser: TestClient) -> None:
 
     text = section_text(admin_browser.get(UPDATES).text)
 
-    assert "failed: GitHub could not be reached: timed out It is tried again a day later." in text
+    assert "failed: GitHub could not be reached: timed out" in text
     assert "Latest release" not in text
 
 
@@ -120,7 +120,7 @@ def test_with_the_check_off_only_the_updates_page_shows_the_last_result(admin_br
 
     page = admin_browser.get(UPDATES).text
     assert notice(page) is None
-    assert "Latest release 0.3.2 · newer than this server." in section_text(page)
+    assert "Latest release 0.3.2 · newer than this server" in section_text(page)
     assert admin_browser.get("/api/v1/server/info").json()["update"] is None
 
 
@@ -133,8 +133,8 @@ def test_checks_at_once_when_asked(admin_browser: TestClient, daily_check: bool)
 
     assert (response.status_code, response.headers["location"]) == (303, f"{UPDATES}#last-update-check")
     page = admin_browser.get(UPDATES).text
-    assert "Latest release 0.3.2 · newer than this server." in section_text(page)
-    assert notice(page) == ("photobook-db 0.3.2 is available" if daily_check else None)
+    assert "Latest release 0.3.2 · newer than this server" in section_text(page)
+    assert notice(page) == ("0.3.2 is available" if daily_check else None)
     assert admin_browser.app.state.updates.enabled() is daily_check
 
 

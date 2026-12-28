@@ -39,6 +39,5 @@ def test_lists_the_uploads_and_reloads_meanwhile(admin_browser: TestClient) -> N
     assert re.fullmatch(f"waves.mp4 Receiving 3.0 MiB {when} sample_user", first)
     assert re.fullmatch(f"beach.jpg Storing 2.0 KiB {when} sample_user", second)
     assert re.fullmatch(f"no name yet Receiving 0 Bytes {when} sample_user", third)
-    assert "No running jobs." not in page
     assert REFRESH in page
     assert REFRESH not in admin_browser.get("/admin").text  # all done

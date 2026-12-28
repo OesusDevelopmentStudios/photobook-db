@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import ApiToken, User, UserRestriction
+from photobook_db.db.models import ApiToken, Tag, User, UserRestriction
 from photobook_db.services.auth._login_attempts import LoginAttempts
 from photobook_db.services.auth._passwords import hash_password, needs_rehash, verify_password
 from photobook_db.services.auth._setup_code import generate_setup_code, setup_codes_match
@@ -36,6 +36,14 @@ class UserInfo:
     role: Role
     created_at: datetime
     may_delete_media: bool = False
+
+
+@dataclass(frozen=True)
+class UserLimits:
+    """What a user may not see or give, as AccessService.checked_limits() gives it."""
+
+    restricted_tags: tuple[str, ...] = ()
+    max_rating: str | None = None  # a rating's name; None: every rating
 
 
 @dataclass(frozen=True)
@@ -99,9 +107,9 @@ class AuthService:
         password: str,
         role: Role = Role.USER,
         may_delete_media: bool = False,
-        restricted_tags: Collection[str] = (),
+        limits: UserLimits = UserLimits(),
     ) -> UserInfo:
-        """restricted_tags as AccessService.checked_restricted_tags() gives them; saved together with the account."""
+        """The limits are saved together with the account, so that it never sees more."""
         username = normalized_username(username)
         check_username(username)
         check_password(password)
@@ -123,7 +131,7 @@ class AuthService:
             except IntegrityError:
                 raise _username_taken(username) from None
 
-            _replace_restricted_tags(session, user.id, restricted_tags)
+            _replace_limits(session, user, limits)
             session.commit()
             return _user_info(user)
 
@@ -142,9 +150,9 @@ class AuthService:
         username: str | None = None,
         password: str | None = None,
         may_delete_media: bool | None = None,
-        restricted_tags: Collection[str] | None = None,
+        limits: UserLimits | None = None,
     ) -> UserInfo:
-        """None keeps a value. restricted_tags as AccessService.checked_restricted_tags() gives them."""
+        """None keeps a value."""
         if username is not None:
             username = normalized_username(username)
             check_username(username)
@@ -168,8 +176,8 @@ class AuthService:
             if may_delete_media is not None:
                 user.may_delete_media = may_delete_media
 
-            if restricted_tags is not None:
-                _replace_restricted_tags(session, user_id, restricted_tags)
+            if limits is not None:
+                _replace_limits(session, user, limits)
 
             session.commit()
             return _user_info(user)
@@ -324,9 +332,14 @@ def _existing_user(session: Session, user_id: int) -> User:
     return user
 
 
-def _replace_restricted_tags(session: Session, user_id: int, tags: Collection[str]) -> None:
-    session.execute(delete(UserRestriction).where(UserRestriction.user_id == user_id))
-    session.add_all(UserRestriction(user_id=user_id, term=tag) for tag in tags)
+def _replace_limits(session: Session, user: User, limits: UserLimits) -> None:
+    session.execute(delete(UserRestriction).where(UserRestriction.user_id == user.id))
+    session.add_all(UserRestriction(user_id=user.id, term=tag) for tag in limits.restricted_tags)
+    user.max_rating_id = None
+    if limits.max_rating is not None:
+        # Only ratings have a level. One deleted meanwhile fails here, rather than lifting the limit
+        rating = select(Tag.id).where(Tag.level.is_not(None), Tag.name == limits.max_rating)
+        user.max_rating_id = session.scalars(rating).one()
 
 
 def _user_info(user: User) -> UserInfo:

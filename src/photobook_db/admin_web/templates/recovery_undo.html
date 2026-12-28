@@ -11,8 +11,9 @@
     places, for everyone who could see {{ "it" if count == 1 else "them" }} before.</p>
 
 <p class="thumbnails">
-    {% for media_id in deletion.preview_ids %}
-    <img src="/admin/recovery/media/{{ media_id }}/thumbnail" alt="">
+    {% for item in deletion.previews %}
+    <a href="/admin/recovery/media/{{ item.id }}" title="{{ item.original_filename }}"><img
+        src="/admin/recovery/media/{{ item.id }}/thumbnail" alt="{{ item.original_filename }}"></a>
     {% endfor %}
 </p>
 

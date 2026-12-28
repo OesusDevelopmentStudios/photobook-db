@@ -8,8 +8,11 @@ from alembic.config import Config
 from sqlalchemy import Connection, Engine
 
 MIGRATIONS_FOLDER = Path(__file__).parent / "migrations"
-# Revisions of a pre-release, by the release's own one of the same schema: its migrations were made one at release
-_RENAMED_REVISIONS = {"0006_auto_tag_categories": "0005_release_0_3_3"}  # 0.3.3rc1
+# Revisions from before a release, by the release's own one of the same schema: its migrations were made one at release
+_RENAMED_REVISIONS = {
+    "0006_auto_tag_categories": "0005_release_0_3_3",  # 0.3.3rc1
+    "0016_not_duplicate": "0006_release_0_4_0",  # the last development version of 0.4.0
+}
 
 
 def upgrade_to_latest_schema(engine: Engine) -> None:
@@ -34,7 +37,7 @@ def migrate(engine: Engine, revision: str, downgrade: bool = False) -> None:
 
 
 def _rename_revisions(connection: Connection) -> None:
-    """Of a database that a pre-release made; nothing for a new one, which has no revision yet."""
+    """Of a database that a version from before the release made; nothing for a new one, which has no revision yet."""
     if connection.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE name = 'alembic_version'").first() is None:
         return
 

@@ -1,0 +1,30 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{# Before a whole deletion, or one file of it, is deleted for good without the wait #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% set count = items | length %}
+{% block title %}Delete permanently{% endblock %}
+{% block heading %}Delete {{ items[0].original_filename if count == 1 else count | photos_and_videos }} permanently?
+{%- endblock %}
+{% block back %}{{ back_button(back_path, "Back") }}{% endblock %}
+{% block content %}
+<p>{{ "The file is" if count == 1 else "The files are" }} removed from the server now and can no longer be brought
+    back.</p>
+
+<p class="thumbnails">
+    {% for item in items[:deletion.previews | length] %}
+    <img src="/admin/recovery/media/{{ item.id }}/thumbnail" alt="{{ item.original_filename }}">
+    {% endfor %}
+    {% if count > deletion.previews | length %}
+    <span class="hint">+{{ count - deletion.previews | length }} more</span>
+    {% endif %}
+</p>
+
+<form method="post">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="created_at" value="{{ deletion.created_at.isoformat() }}">
+    <button type="submit" class="danger">Delete Permanently</button>
+    <a class="button secondary" href="{{ back_path }}">Cancel</a>
+</form>
+{% endblock %}

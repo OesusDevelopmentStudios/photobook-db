@@ -4,13 +4,15 @@
 import hashlib
 import io
 import os
+import struct
 import threading
+import zlib
 from pathlib import PurePosixPath
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from PIL import Image
+from PIL import ExifTags, Image, PngImagePlugin
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 
@@ -18,6 +20,7 @@ from photobook_db.config import Config
 from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.access import Restrictions
 from photobook_db.utils.exif_orientation import read_orientation
+from photobook_db.utils.png_chunks import png_file
 
 from ...helpers import change_tags, jpeg_bytes, upload, user_tags
 
@@ -69,11 +72,29 @@ def test_upload_returns_the_media_object(client: TestClient, user_headers: dict[
     }
 
 
+def test_an_item_names_its_camera_and_software(client: TestClient, user_headers: dict[str, str]) -> None:
+    exif = Image.Exif()
+    exif[ExifTags.Base.Make], exif[ExifTags.Base.Model] = "Canon", "Canon EOS 6D"
+    exif[ExifTags.Base.Software] = "Sample Editor 6.7"
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 30)).save(buffer, format="JPEG", exif=exif)
+
+    photo = upload(client, user_headers, buffer.getvalue()).json()
+    drawing = upload(client, user_headers, jpeg_bytes()).json()
+
+    fields = ("camera_make", "camera_model", "software")
+    assert [photo[field] for field in fields] == ["Canon", "Canon EOS 6D", "Sample Editor 6.7"]
+    assert client.get(f"/api/v1/media/{photo['id']}", headers=user_headers).json() == photo
+    assert [drawing[field] for field in fields] == [None, None, None]
+
+
 def test_upload_gets_its_meta_tags_from_the_server(client: TestClient, user_headers: dict[str, str]) -> None:
-    response = upload(client, user_headers, jpeg_bytes(size=(1600, 1200)))
+    metadata = {"original_filename": "beach.jpg", "file_mtime": "2015-07-14T12:00:00Z"}
+
+    response = upload(client, user_headers, jpeg_bytes(size=(1600, 1200)), metadata)
 
     assert [tag for tag in response.json()["tags"] if tag.startswith("meta:")] == [
-        "meta:hi_res", "meta:jpeg", "meta:still_image"
+        "meta:2015", "meta:hi_res", "meta:jpeg", "meta:still_image"
     ]
 
 
@@ -191,13 +212,14 @@ def test_get_media_returns_the_same_object(client: TestClient, user_headers: dic
         ("GET", "/storyboard"),
         ("GET", "/storyboard/sprite"),
         ("POST", "/stream"),
+        ("GET", "/rotation"),
         ("POST", "/rotation"),
     ],
 )
 def test_an_unknown_item_is_not_found(
     client: TestClient, user_headers: dict[str, str], method: str, suffix: str
 ) -> None:
-    body = {"degrees": 90} if suffix == "/rotation" else None
+    body = {"degrees": 90} if (method, suffix) == ("POST", "/rotation") else None
     assert client.request(method, f"/api/v1/media/999{suffix}", json=body, headers=user_headers).status_code == 404
 
 
@@ -406,17 +428,124 @@ def test_turns_the_pixels_of_a_png(client: TestClient, user_headers: dict[str, s
     assert turned.tobytes() == original.transpose(Image.Transpose.ROTATE_90).tobytes()  # lossless
 
 
-def test_refuses_to_turn_a_webp(client: TestClient, user_headers: dict[str, str]) -> None:
-    buffer = io.BytesIO()
-    Image.new("RGB", (40, 30), "teal").save(buffer, format="WEBP")
-    uploaded = upload(client, user_headers, buffer.getvalue(), {"original_filename": "sea.webp"}).json()
+def test_a_turned_png_keeps_its_text_and_exif(client: TestClient, user_headers: dict[str, str]) -> None:
+    text = PngImagePlugin.PngInfo()
+    text.add_text("Title", "Beach")
+    exif = Image.Exif()
+    exif[ExifTags.Base.Make] = "Canon"
+    content = image_bytes(Image.new("RGB", (40, 30), "red"), "PNG", pnginfo=text, exif=exif, dpi=(100, 200))
+    uploaded = upload(client, user_headers, content, {"original_filename": "beach.png"}).json()
 
+    rotate(client, user_headers, uploaded["id"], 90)
+
+    turned = Image.open(io.BytesIO(image_file(client, user_headers, uploaded["id"])))
+    turned.load()
+    assert turned.text == {"Title": "Beach"}
+    assert turned.getexif()[ExifTags.Base.Make] == "Canon"
+    assert [round(dots) for dots in turned.info["dpi"]] == [200, 100]
+
+
+def image_bytes(image: Image.Image, image_format: str, **options: object) -> bytes:
+    buffer = io.BytesIO()
+    image.save(buffer, format=image_format, **options)
+    return buffer.getvalue()
+
+
+def png_bytes(colour_type: int, bit_depth: int, samples: int, transparent: bytes | None = None) -> bytes:
+    """2 × 2 black pixels, of kinds Pillow does not write."""
+    rows = (b"\x00" + bytes((2 * samples * bit_depth + 7) // 8)) * 2
+    chunks = [
+        (b"IHDR", struct.pack(">IIBBBBB", 2, 2, bit_depth, colour_type, 0, 0, 0)),
+        (b"IDAT", zlib.compress(rows)),
+        (b"IEND", b""),
+    ]
+    if transparent is not None:
+        chunks.insert(1, (b"tRNS", transparent))
+
+    return png_file(chunks)
+
+
+def bmp_with_transparency() -> bytes:
+    masks = struct.pack("<IIII", 0xFF0000, 0xFF00, 0xFF, 0xFF000000)
+    header = struct.pack("<IiiHHIIiiII", 108, 2, 2, 1, 32, 3, 16, 2835, 2835, 0, 0) + masks + b"BGRs" + bytes(48)
+    return struct.pack("<2sIHHI", b"BM", 14 + 108 + 16, 0, 0, 14 + 108) + header + bytes([1, 2, 3, 128]) * 4
+
+
+RED, BLUE = Image.new("RGB", (4, 2), "red"), Image.new("RGB", (4, 2), "blue")
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("sea.webp", image_bytes(RED, "WEBP")),
+        ("animation.png", image_bytes(RED, "PNG", save_all=True, append_images=[BLUE])),
+        ("deep-rgb.png", png_bytes(colour_type=2, bit_depth=16, samples=3)),
+        ("deep-grey-alpha.png", png_bytes(colour_type=4, bit_depth=16, samples=2)),
+        ("deep-rgba.png", png_bytes(colour_type=6, bit_depth=16, samples=4)),
+        ("few-greys.png", png_bytes(colour_type=0, bit_depth=4, samples=1, transparent=b"\x00\x01")),
+        ("transparent.bmp", bmp_with_transparency()),
+        ("damaged-exif.jpg", image_bytes(RED, "JPEG", exif=b"Exif\x00\x00damaged")),
+    ],
+)
+def test_refuses_a_turn_that_would_lose_something(
+    client: TestClient, user_headers: dict[str, str], name: str, content: bytes
+) -> None:
+    uploaded = upload(client, user_headers, content, {"original_filename": name}).json()
+
+    told = client.get(f"/api/v1/media/{uploaded['id']}/rotation", headers=user_headers)
     response = rotate(client, user_headers, uploaded["id"], 90)
 
+    assert told.json() == {"supported": False}
     assert response.status_code == 422
     assert response.json()["code"] == "rotation_not_supported"
-    assert image_file(client, user_headers, uploaded["id"]) == buffer.getvalue()
+    assert image_file(client, user_headers, uploaded["id"]) == content
     assert client.get(f"/api/v1/media/{uploaded['id']}", headers=user_headers).json()["revision"] == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("photo.jpg", image_bytes(RED, "JPEG")),
+        ("scan.tif", image_bytes(RED, "TIFF")),
+        ("flag.png", image_bytes(RED, "PNG")),
+        ("palette.png", image_bytes(RED.convert("P"), "PNG")),
+        ("deep-grey.png", png_bytes(colour_type=0, bit_depth=16, samples=1)),
+        ("few-greys.png", png_bytes(colour_type=0, bit_depth=4, samples=1)),
+        ("flag.bmp", image_bytes(RED, "BMP")),
+    ],
+)
+def test_tells_what_can_be_turned(
+    client: TestClient, user_headers: dict[str, str], name: str, content: bytes
+) -> None:
+    uploaded = upload(client, user_headers, content, {"original_filename": name}).json()
+
+    told = client.get(f"/api/v1/media/{uploaded['id']}/rotation", headers=user_headers)
+
+    assert told.json() == {"supported": True}
+    assert image_file(client, user_headers, uploaded["id"]) == content  # only asked
+    assert rotate(client, user_headers, uploaded["id"], 90).status_code == 200
+
+
+def test_a_turned_bmp_keeps_its_resolution(client: TestClient, user_headers: dict[str, str]) -> None:
+    content = image_bytes(RED, "BMP", dpi=(100, 200))
+    uploaded = upload(client, user_headers, content, {"original_filename": "flag.bmp"}).json()
+
+    rotate(client, user_headers, uploaded["id"], 90)
+
+    turned = Image.open(io.BytesIO(image_file(client, user_headers, uploaded["id"])))
+    assert [round(dots) for dots in turned.info["dpi"]] == [200, 100]
+
+
+def test_keeps_the_16_bits_of_a_grey_png(client: TestClient, user_headers: dict[str, str]) -> None:
+    original = Image.new("I;16", (4, 2))
+    original.putpixel((1, 0), 12345)
+    uploaded = upload(client, user_headers, image_bytes(original, "PNG"), {"original_filename": "deep.png"}).json()
+
+    rotate(client, user_headers, uploaded["id"], 90)
+
+    turned = Image.open(io.BytesIO(image_file(client, user_headers, uploaded["id"])))
+    assert turned.mode == "I;16"
+    assert turned.getpixel((1, 1)) == 12345
 
 
 def test_turns_only_by_quarters(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
@@ -431,7 +560,6 @@ def test_search_returns_media_objects(client: TestClient, user_headers: dict[str
     assert [item["id"] for item in body["items"]] == [uploaded["id"]]
     assert user_tags(body["items"][0]["tags"]) == ["category:photo", "general:summer"]
     assert body["next_cursor"] is None
-    assert body["effective_query"] == "category:photo summer"
 
 
 def test_search_pages_with_the_cursor(client: TestClient, user_headers: dict[str, str]) -> None:

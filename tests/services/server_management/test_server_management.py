@@ -403,10 +403,51 @@ def test_a_database_in_a_podman_volume_is_no_folder(shared: Path) -> None:
 
 
 def test_without_a_helper_the_folders_come_from_the_environment(shared: Path) -> None:
-    folders = ServerManagement(shared, *INSIDE, host_folders=(NAMED[0], None)).host_folders()
+    folders = ServerManagement(shared, *INSIDE, host_folders=NAMED).host_folders()
 
-    assert folders.library == HostFolder("/srv/photos")
-    assert folders.data == HostFolder("/data", in_container=True)  # nobody says where it is on the host
+    assert (folders.library, folders.data) == (HostFolder("/srv/photos"), HostFolder("/srv/photos-data"))
+
+
+# As a container has them: its own files, a folder of a drive the host has somewhere, a named volume
+MOUNTS = r"""1871 1500 0:120 / / rw,relatime - overlay overlay rw
+1405 1871 0:55 /Pictures/my\040library /library rw,relatime - btrfs /dev/mapper/disk rw,subvol=/
+1406 1871 0:39 /home/kid/.local/share/containers/storage/volumes/photobook-data/_data /data rw - btrfs /dev/sda3 rw
+"""
+
+
+def test_else_the_container_says_what_it_knows(shared: Path) -> None:
+    mounts_file = shared / "mountinfo"
+    mounts_file.write_text(MOUNTS)
+
+    folders = ServerManagement(shared, *INSIDE, mounts_file=mounts_file).host_folders()
+
+    assert folders.library == HostFolder("/Pictures/my library", is_partial=True)
+    assert folders.data == HostFolder("photobook-data", is_volume=True)
+
+
+@pytest.mark.parametrize("mounts", [None, "", MOUNTS.splitlines()[0]], ids=["no list", "empty", "no mounts"])
+def test_a_folder_that_is_no_mount_is_only_in_the_container(shared: Path, mounts: str | None) -> None:
+    mounts_file = shared / "mountinfo"
+    if mounts is not None:
+        mounts_file.write_text(mounts)
+
+    folders = ServerManagement(shared, *INSIDE, mounts_file=mounts_file).host_folders()
+
+    assert folders.data == HostFolder("/data", in_container=True)
+
+
+def test_measures_a_disk_once(tmp_path: Path) -> None:
+    [(folder, space)] = ServerManagement(None, tmp_path, tmp_path).disk_space().items()
+
+    assert folder == RequestKind.LIBRARY_DIR
+    assert space is not None and 0 < space.free <= space.total
+
+
+def test_a_folder_on_a_missing_drive_cannot_be_measured(tmp_path: Path) -> None:
+    spaces = ServerManagement(None, tmp_path / "unplugged", tmp_path).disk_space()
+
+    assert spaces[RequestKind.LIBRARY_DIR] is None
+    assert spaces[RequestKind.DATA_DIR] is not None
 
 
 def test_outside_a_container_the_servers_own_folders_are_the_hosts() -> None:

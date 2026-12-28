@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Deleting for good, 7 days after a deletion: with real files and previews, and the real worker."""
+"""Deleting for good, some days after a deletion: with real files and previews, and the real worker."""
 
 import os
 import time
@@ -33,7 +33,7 @@ EVERYONE = Restrictions([])
 class Library(LibraryServices):
     def __init__(self, database: Database, tmp_path: Path) -> None:
         super().__init__(database, tmp_path)
-        self.purge = Purge(self.jobs, self.media, self.storage, self.previews)
+        self.purge = Purge(self.jobs, self.media, self.deletions, self.storage, self.previews)
         self.jobs.register(JobKind.PURGE_DELETIONS, self.purge.run)
         self.user = AuthService(database).create_user("restricted_user", PASSWORD, Role.USER, may_delete_media=True)
 
@@ -44,7 +44,7 @@ class Library(LibraryServices):
 
     def delete(self, *records: MediaRecord, days_ago: float = 0) -> int:
         """Gives the deletion's id."""
-        self.media.delete_media([record.id for record in records], self.user, EVERYONE)
+        self.deletions.delete_media([record.id for record in records], self.user, EVERYONE)
         with self.database.session() as session:
             deletion_id = session.scalar(select(func.max(Deletion.id)))
             session.execute(
@@ -72,11 +72,6 @@ class Library(LibraryServices):
     def deletion_count(self) -> int:
         with self.database.session() as session:
             return session.scalar(select(func.count()).select_from(Deletion)) or 0
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 @pytest.fixture
@@ -125,6 +120,54 @@ def test_a_videos_storyboard_goes_too(library: Library, worker: None) -> None:
     run_purge(library)
 
     assert not sprite.exists() and not layout.exists()
+
+
+def test_leaves_what_is_brought_back_while_it_runs(
+    library: Library, worker: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """More days, set while the job runs, let the admin bring back what it was about to delete."""
+    gone, back, waiting = library.add("red"), library.add("green"), library.add("blue")
+    library.delete(gone, back, waiting, days_ago=8)
+    remove = library.media.remove_media_record
+
+    def remove_and_change_the_days(media_id: int) -> None:
+        remove(media_id)
+        library.deletions.set_deletions_kept_days(30)
+        library.deletions.undo_media_deletion(back.id)
+
+    monkeypatch.setattr(library.media, "remove_media_record", remove_and_change_the_days)
+
+    assert run_purge(library) == {"removed": 1, "failed": []}
+
+    assert not library.is_stored(gone)
+    assert library.media.is_visible(back.id, EVERYONE) and library.file_of(back).exists()
+    assert library.file_of(waiting).exists()
+    assert [item.id for deletion in library.deletions.list_deletions() for item in deletion.items] == [waiting.id]
+
+
+def test_takes_what_the_admin_ends_while_it_runs(
+    library: Library, worker: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expired, ended = library.add("red"), library.add("green")
+    library.delete(expired, days_ago=8)
+    deletion_id = library.delete(ended)
+    created_at = library.deletions.list_deletions()[0].created_at  # the expired one is not listed
+    remove = library.media.remove_media_record
+
+    def remove_and_end_the_other(media_id: int) -> None:
+        remove(media_id)
+        if media_id == expired.id:
+            library.deletions.end_deletion(deletion_id, created_at)
+            assert library.purge.start_if_needed() is None
+
+    monkeypatch.setattr(library.media, "remove_media_record", remove_and_end_the_other)
+
+    assert run_purge(library) == {"removed": 2, "failed": []}
+
+    assert not library.is_stored(ended) and not library.file_of(ended).exists()
+    assert library.deletion_count() == 0
+    (job,) = library.jobs.list_jobs()
+    assert (job.progress_done, job.progress_total) == (2, 2)
 
 
 def test_nothing_to_do_before_the_time(library: Library) -> None:
@@ -177,6 +220,6 @@ def test_an_expired_deletion_can_no_longer_be_undone(library: Library) -> None:
     first, second = library.add("red"), library.add("green")
     deletion_id = library.delete(first, second, days_ago=7.01)
 
-    assert raised_problem(lambda: library.media.undo_deletion(deletion_id)).status == 404
-    assert raised_problem(lambda: library.media.undo_media_deletion(first.id)).status == 404
+    assert raised_problem(lambda: library.deletions.undo_deletion(deletion_id)).status == 404
+    assert raised_problem(lambda: library.deletions.undo_media_deletion(first.id)).status == 404
     assert not library.media.is_visible(first.id, EVERYONE)

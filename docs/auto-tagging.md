@@ -1,6 +1,6 @@
 # Auto tagging
 
-From 0.3.3, photobook-db can tag photos and videos by itself. It learns from the tags people give: once enough
+photobook-db can tag photos and videos by itself. It learns from the tags people give: once enough
 photos of a category have a tag, it adds that tag to the others that look the same, and keeps learning as people
 correct it. You turn it on per category, in the web admin's **Tagging** page.
 
@@ -10,8 +10,8 @@ any network access, and nothing about your photos leaves it.
 
 ## The two editions
 
-The auto-tagging edition is the standard server with the picture models added: a larger image (about 500 MB instead
-of 230 MB) whose tags end in `-autotag`, e.g. `0.3.3-autotag` or `latest-autotag`. The install script asks which one
+The auto-tagging edition is the standard server with the picture models added: a larger image (about 620 MB instead
+of 230 MB) whose tags end in `-autotag`, e.g. `0.4.0-autotag` or `latest-autotag`. The install script asks which one
 you want, or takes it as an option:
 
 ```sh
@@ -35,9 +35,9 @@ The [install guide](install-guide.md#what-you-need) lists what each edition need
 the first reading days. Use the standard edition there.
 
 When the server starts, it checks the computer: the processor, cores, memory and free disk space, and how long three
-pictures take with each model. **Settings → Tagging → This computer** shows the result, which is one of three:
+pictures take with each model. **Settings → Tagging → This computer** shows the seconds per picture. If the computer
+falls short of something, the page also says:
 
-- **Suitable.**
 - **Not recommended**, with what the computer lacks. You can turn auto tagging on and see how it goes.
 - **Not possible**, e.g. below 2 GB of memory or when the models do not load. Auto tagging cannot be turned on; the
   page says why.
@@ -65,9 +65,9 @@ It then learns each tag of the category from the items people gave it:
 - A tag needs enough **human examples**: by default 60 for the drawings model and 100 for the photos model.
 - The tagger tests what it learned on examples it did not learn from. A tag is **ready** when the tagger is right at
   least as often as **Right at least** asks (by default 90% of the items it would add the tag to).
-- The page lists each tag with its examples, how often it was right and how many items it added the tag to (in
-  Preview: would add), and **Ready** or **Not accurate enough**. A tag with at least a third of the examples it needs
-  shows how many more it lacks: tag a few more items by hand, and it may become ready.
+- The page lists each tag with its examples, how often it was right and how many items have it from the tagger (in
+  Preview: how many it would add it to), and **Ready** or **Not accurate enough**. A tag with at least a third of the
+  examples it needs shows how many more it lacks: tag a few more items by hand, and it may become ready.
 
 Both numbers are in **Settings → Tagging**, per picture model, as are the **CPU cores** the tagger may use (1 by
 default, at most half of the computer's). The tagger works at the lowest priority: with one core, searches took 2%
@@ -87,9 +87,9 @@ saved setting. New photos and videos get the learned tags within about a minute.
   - **Automatic**, the default, compares both on the category's tagged items and uses the better one, shown as "now:
     …". It compares them again when the number of tagged items has doubled.
 - **Skip items with:** the tagger leaves items with these tags alone, e.g. `general:sketch`.
-- **Never add:** tags it never adds, e.g. `general:*`. By default `rating:*`: it adds no ratings.
+- **Never add:** tags it never adds, e.g. `general:*`. It never adds or learns ratings, whatever stands here.
 
-The terms are written as restricted tags are (User Management): one per line, `*` for any name. **Restore Defaults**
+The terms are written as restricted tags are (under **Users**): one per line, `*` for any name. **Restore Defaults**
 sets the picture model and the terms back; the mode stays. The settings follow a renamed category; a deleted one takes
 its settings with it.
 
@@ -107,19 +107,40 @@ names. It never adds a tag a person removed from that item. In a namespace with 
 person's value, nor one that a restricted tag names. So a restricted user never sees more because of the tagger. A tag
 it adds may imply others, as any tag does.
 
+## Duplicates
+
+The tagger also finds photos and videos that are nearly the same, such as a smaller copy of a photo, in the categories
+it reads (**Preview** or **On**). A video is compared by a single picture of it. The web admin's **Duplicates** page
+lists them, the most alike first; a click on a row opens it side by side in full. Under each
+one are its buttons:
+
+- **Open File**.
+- **Merge into This One** gives this one the tags of all others shown there and their places in albums, and moves the
+  others to **Recovery**. Where a photo or video has only one tag, such as its rating, and theirs differ, it asks which
+  one to keep. Bringing the others back does not take the tags off again.
+- **Link as Variants, This One First** links all that are shown there: the library then shows this one for them.
+- **Not a Duplicate**: this one is different from the others, and is not listed with them again.
+- **Remove** moves this one to **Recovery** at once.
+
+After each decision the next duplicates open. Photos and videos that are linked as variants of each other are not
+listed.
+
+It looks for them once after the server starts, when everything is read and learned, and later 10 minutes after it last
+read something new, at most once an hour.
+
 ## Turning it off
 
 Turning a category off, or auto tagging as a whole, asks what to do with the automatic tags, if there are any:
 
 - **Keep the automatic tags:** they stay, with their marks, and the tagger adds no more.
-- **Remove them:** every tag the tagger added goes, ratings and restricted tags too. Tags a person kept stay, and so
+- **Remove them:** every tag the tagger added goes, restricted tags too. Tags a person kept stay, and so
   does what people removed.
 
 ## The fingerprints file
 
-`autotag.sqlite3`, beside the database, holds what the tagger read of each picture and what it learned. It is in no
-backup: the tagger can make it again, if it is lost or damaged, by reading every picture again. Copy it along with
-the library to save that time.
+`autotag.sqlite3`, beside the database, holds what the tagger read of each picture, what it learned, and which pictures
+are nearly the same. It is in no backup: the tagger can make it again, if it is lost or damaged, by reading every
+picture again. Copy it along with the library to save that time.
 
 ## The picture models
 

@@ -2,6 +2,12 @@
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {# A HostFolder: where a folder of the server is on the computer it runs on. #}
 {% macro host_folder(folder) -%}
-{% if folder.is_volume %}Podman volume {% endif %}<code>{{ folder.path }}</code>
-{%- if folder.in_container %} <span class="hint">· in the container</span>{% endif %}
+{% if folder.is_volume -%}
+Podman volume <code>{{ folder.path }}</code>
+{%- elif folder.is_partial -%}
+<code title="The container is not told where this disk is mounted.">…{{ folder.path }}</code>
+{%- else -%}
+<code>{{ folder.path }}</code>
+{%- if folder.in_container %} <span class="hint">· only in the container, lost with it</span>{% endif %}
+{%- endif %}
 {%- endmacro %}

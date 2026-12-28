@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+import html
 import re
 
 import pytest
@@ -12,6 +13,7 @@ from photobook_db.services.server_settings import SettingsChanges
 from photobook_db.services.tags import NamespaceInfo, TagName, TagsService
 
 from .conftest import post
+from .test_menu import current_section
 
 
 def namespace(tags: TagsService, name: str) -> NamespaceInfo | None:
@@ -30,12 +32,12 @@ def test_lists_the_namespaces_and_which_can_be_removed(admin_browser: TestClient
 
     page = admin_browser.get("/admin/namespaces").text
 
-    for name in ("category", "author", "character", "rating", "album", "general", "weather", "species"):
+    for name in ("category", "author", "character", "album", "general", "weather", "species"):
         assert f"<code>{name}:</code>" in page
     assert removable(page) == ["weather"]
     assert 'title="Built-in namespaces cannot be removed."' in page
     assert 'title="The path template uses this namespace. Change the template first."' in page
-    assert '<a href="/admin/namespaces" aria-current="page">Namespaces</a>' in page
+    assert current_section(page) == "Media Tags"
 
 
 @pytest.mark.parametrize("ticked, single_value", [({"single_value": "true"}, True), ({}, False)])
@@ -119,12 +121,20 @@ def listed_tags(page: str) -> list[str]:
     return re.findall(r'<tr>\s*<td><a href="[^"]+"><code>([^<]+)</code></a></td>', page)
 
 
+def test_the_list_is_the_medias(admin_browser: TestClient) -> None:
+    page = admin_browser.get("/admin/namespaces").text
+
+    assert "<h1>Media Tags</h1>" in page
+    assert "<code>author:sample_artist</code>" in page and "The albums' own tags." not in page
+    assert re.findall(r"<th>([^<]*)</th>", page) == ["Namespace", "Tags per item", "Kind", "Folders", ""]
+
+
 def test_each_namespace_has_an_edit_button(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/namespaces").text
 
-    assert re.search(r'<a class="button secondary" href="/admin/namespaces/author/tags">\s*<svg', page)
+    assert '<a class="icon-button" href="/admin/namespaces/author/tags" title="Edit"' in page
     assert "<td><code>author:</code></td>" in page  # the name itself is no link
-    assert '<a class="button secondary" href="/admin/namespaces/meta/tags">View</a>' in page  # nothing to edit
+    assert '<a class="icon-button" href="/admin/namespaces/meta/tags" title="View"' in page  # nothing to edit
 
 
 def test_shows_the_namespace_and_its_tags(admin_browser: TestClient) -> None:
@@ -133,7 +143,9 @@ def test_shows_the_namespace_and_its_tags(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/namespaces/author/tags").text
 
     assert "Namespace <code>author:</code>" in page
+    assert "<dt>Tags per photo or video</dt>" in page
     assert "<dt>Folders</dt><dd>in the path template</dd>" in page
+    assert 'placeholder="A tag nothing has yet' in page and "A click opens a tag's page" in html.unescape(page)
     assert listed_tags(page) == ["anon_one", "sample_artist"]  # the same count: by name
 
 
@@ -156,6 +168,7 @@ def test_pages_through_many_tags(admin_browser: TestClient) -> None:
     second = admin_browser.get(next_path.group(1).replace("&amp;", "&")).text
     assert listed_tags(second) == ["tag_100"]
     assert "Next page" not in second and "First page" in second
+    assert 'name="cursor"' in second and 'name="cursor"' not in first  # a rename comes back to its page
 
 
 def test_adds_a_tag_that_users_then_get_as_a_suggestion(admin_browser: TestClient) -> None:
@@ -186,9 +199,52 @@ def test_says_why_a_tag_cannot_be_added(admin_browser: TestClient, tag_name: str
 def test_the_meta_namespace_takes_no_new_tags(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin/namespaces/meta/tags").text
 
-    assert "cannot be added, renamed or deleted here" in page
+    assert "The server sets these tags from the files." in page
     assert 'name="tag_name"' not in page
     assert post(admin_browser, "/admin/namespaces/meta/tags", tag_name="video").status_code == 422
+
+
+def test_sorts_by_the_columns_clicked(admin_browser: TestClient, tags: TagsService) -> None:
+    for name in ("cat", "ant", "bee"):
+        tags.create_tag(TagName("general", name))
+
+    def links_and_directions(query: str) -> tuple[list[str], list[str]]:
+        page = admin_browser.get(f"/admin/namespaces/general/tags{query}").text
+        links = re.findall(r'<a class="sort" href="[^"]*sort=(\w+)">', page)
+        directions = re.findall(r'aria-sort="(\w+)">', page)
+        return links, directions
+
+    assert links_and_directions("") == (["name", "least_used"], ["descending"])
+    assert links_and_directions("?sort=least_used") == (["name", "most_used"], ["ascending"])
+    assert links_and_directions("?sort=name") == (["name", "most_used"], ["ascending"])
+
+
+def test_a_rename_keeps_the_sort(admin_browser: TestClient, tags: TagsService) -> None:
+    tags.create_tag(TagName("general", "ant"))
+    page = admin_browser.get("/admin/namespaces/general/tags?sort=name").text
+    assert page.count('<input type="hidden" name="sort" value="name">') == 2  # the search's and the row's
+
+    response = post(admin_browser, "/admin/namespaces/general/tags/ant/rename", new_tag="bee", sort="name")
+
+    assert response.headers["location"] == "/admin/namespaces/general/tags?search=&sort=name&renamed=general%3Abee"
+
+
+def test_suggests_a_namespaces_tags(admin_browser: TestClient, tags: TagsService) -> None:
+    for tag in (TagName("general", "beach"), TagName("general", "boat"), TagName("author", "beatrix_sample")):
+        tags.create_tag(tag)
+
+    def suggested(path: str) -> list[str]:
+        return admin_browser.get(f"/admin/namespaces/{path}").json()
+
+    assert suggested("general/suggestions") == ["beach", "boat"]
+    assert suggested("general/suggestions?typed=%20be") == ["beach"]
+    assert suggested("author/suggestions?typed=be") == ["beatrix_sample"]
+
+
+def test_suggests_nothing_without_a_login(client: TestClient) -> None:
+    response = client.get("/admin/namespaces/general/suggestions", follow_redirects=False)
+
+    assert response.status_code == 303 and response.headers["location"].startswith("/admin/")
 
 
 @pytest.mark.parametrize("path", ["/admin/namespaces/nowhere/tags", "/admin/namespaces/general/tags?cursor=broken"])
@@ -196,21 +252,28 @@ def test_unknown_namespace_or_page_is_not_found(admin_browser: TestClient, path:
     assert admin_browser.get(path).status_code == 404
 
 
-def test_the_rating_page_lists_its_values(admin_browser: TestClient) -> None:
-    page = admin_browser.get("/admin/namespaces/rating/tags").text
+def test_the_category_page_lists_its_values(admin_browser: TestClient) -> None:
+    page = admin_browser.get("/admin/namespaces/category/tags").text
 
     assert "<dt>Values</dt><dd>fixed: photos and videos may have only the values listed here</dd>" in page
     assert "<h2>Add a value</h2>" in page and "<h2>Values</h2>" in page
-    assert listed_tags(page) == ["private", "public"]  # no image has either: by name
-    assert "deleting one takes it off all of them" in page
+    assert listed_tags(page) == ["artwork", "photo"]  # nothing has either: by name
+    assert "Every photo and video with the value follows a change." in page
 
 
-def test_adds_a_rating_value(admin_browser: TestClient, tags: TagsService) -> None:
-    response = post(admin_browser, "/admin/namespaces/rating/tags", tag_name="Secret")
+def test_messages_call_a_value_a_value(admin_browser: TestClient) -> None:
+    path = "/admin/namespaces/category/tags"
+
+    assert "instead of the old value." in admin_browser.get(f"{path}?renamed=category:scan").text
+    assert "No values start with that." in admin_browser.get(f"{path}?search=zzz").text
+
+
+def test_adds_a_category_value(admin_browser: TestClient, tags: TagsService) -> None:
+    response = post(admin_browser, "/admin/namespaces/category/tags", tag_name="Scan")
 
     page = admin_browser.get(response.headers["location"]).text
-    assert "The value <code>rating:secret</code> has been added.\nPhotos and videos may have it now." in page
-    assert tags.fixed_values()["rating"] == ["public", "private", "secret"]
+    assert "The value <code>category:scan</code> has been added.\nPhotos and videos may have it now." in page
+    assert tags.fixed_values()["category"] == ["photo", "artwork", "scan"]
 
 
 def test_asks_before_deleting_a_value(admin_browser: TestClient) -> None:

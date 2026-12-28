@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select, update
 
-from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag, media_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.search import TagMatch
@@ -64,11 +63,6 @@ class Library(LibraryServices):
                 .values(added_at=when)
             )
             session.commit()
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 def tag_texts(record: MediaRecord) -> list[str]:
@@ -151,7 +145,7 @@ def test_moves_the_file_when_its_folder_changes(library: Library) -> None:
 # The relayout job and a tag change may both move one file; the second finds it in place, not renamed beside itself
 def test_a_file_moved_twice_at_once_moves_once(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
     image = library.add_media("red", ("category:photo",))
-    monkeypatch.setattr(library.media, "_move_files_to_layout", lambda media_ids: None)
+    monkeypatch.setattr(library.media, "move_files_to_layout", lambda media_ids: None)
     library.change_tags(image.id, add_tags=["category:artwork"], remove_tags=[])
     get_media = library.media.get_media
     other_move = threading.Thread(target=library.media.move_file_to_layout, args=(image.id,))
@@ -350,18 +344,6 @@ def test_deleting_a_namespace_takes_the_owners_its_tags_brought(library: Library
     library.media.delete_namespace_tags("weather")
 
     assert tag_texts(library.media.get_media(image.id)) == ["general:summer"]
-
-
-@pytest.mark.parametrize(
-    "change", [{"add_tags": ["copyright:sample_studio"]}, {"remove_tags": ["copyright:sample_studio"]}]
-)
-def test_users_neither_add_nor_remove_owners(library: Library, change: dict[str, list[str]]) -> None:
-    image = library.add_media("red", ("hero@sample_studio",))
-
-    problem = raised_problem(lambda: library.change_tags(image.id, **({"add_tags": [], "remove_tags": []} | change)))
-
-    assert (problem.status, problem.code) == (422, "tag_read_only")
-    assert "copyright:sample_studio" in tag_texts(library.media.get_media(image.id))
 
 
 def imply(library: Library, *pairs: tuple[str, str]) -> None:

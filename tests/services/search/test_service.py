@@ -58,8 +58,8 @@ class UnrestrictedSearch:
     def search(self, request: SearchRequest) -> SearchPage:
         return self._service.search(request, true())
 
-    def count(self, query: str, hidden_filters: tuple[str, ...] = ()) -> int:
-        return self._service.count(query, hidden_filters, true())
+    def count(self, query: str) -> int:
+        return self._service.count(query, true())
 
 
 @pytest.fixture
@@ -203,20 +203,9 @@ def test_cursor_of_another_sort_is_refused(search: UnrestrictedSearch, media_ids
     assert invalid_field(lambda: search.search(request)) == "query.cursor"
 
 
-def test_hidden_filters_are_applied_and_shown(search: UnrestrictedSearch, media_ids: list[int]) -> None:
-    page = search.search(SearchRequest(query="year:2025", hidden_filters=("category:artwork",)))
-
-    assert page.effective_query == "year:2025 -category:artwork"
-    assert sorted(page.media_ids) == [media_ids[number] for number in (1, 3, 5)]
-
-
 def test_count_is_the_number_of_items_over_all_pages(search: UnrestrictedSearch, media_ids: list[int]) -> None:
     assert search.count("") == len(all_pages(search, SearchRequest(limit=2)))
     assert search.count("category:photo") == 3
-
-
-def test_count_applies_hidden_filters_like_the_search(search: UnrestrictedSearch, media_ids: list[int]) -> None:
-    assert search.count("year:2025", ("category:artwork",)) == 3
 
 
 def test_count_of_nothing_found(search: UnrestrictedSearch, media_ids: list[int]) -> None:

@@ -1,0 +1,16 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import back_button %}
+{% block title %}Delete {{ tag }}{% endblock %}
+{% block heading %}Delete album {{ kind }} <code>{{ tag }}</code>?{% endblock %}
+{% block back %}{{ back_button(tags_path, "Back to the namespace") }}{% endblock %}
+{% block content %}
+<p>The {{ kind }} is taken off {{ album_count | albums }} and deleted; this cannot be undone. The albums stay.</p>
+
+<form method="post" action="{{ tag_path }}/delete">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <button type="submit" class="danger">Delete {{ tag }}</button>
+    <a class="button secondary" href="{{ tags_path }}">Cancel</a>
+</form>
+{% endblock %}

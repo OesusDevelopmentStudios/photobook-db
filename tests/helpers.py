@@ -19,6 +19,7 @@ from sqlalchemy import Engine, event, update
 from photobook_db.db.models import Media as MediaModel
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService
+from photobook_db.services.tags import TagsService
 from photobook_db.services.jobs import JobInfo, JobsService, JobStatus
 from photobook_db.utils.problems import Problem
 
@@ -31,8 +32,9 @@ class DiskFull(Exception):
 
 
 def user_tags(tags: Iterable[object]) -> list[str]:
-    """The tags as text, without the meta tags: the server adds those to every file it stores."""
-    return [str(tag) for tag in tags if not str(tag).startswith("meta:")]
+    """The tags as text, without those the server gives every file it stores: the meta tags, and the most open rating
+    where nobody gave one."""
+    return [str(tag) for tag in tags if not str(tag).startswith("meta:") and str(tag) != "rating:public"]
 
 
 def raised_problem(action: Callable[[], object]) -> Problem:
@@ -61,11 +63,17 @@ class UserServices(Protocol):
 
     auth: AuthService
     access: AccessService
+    tags: TagsService
 
 
 def restrict(services: UserServices, user_id: int, tags: list[str]) -> None:
-    """Gives the user these restricted tags in place of any before, as the web admin saves them."""
-    services.auth.update_user(user_id, restricted_tags=services.access.checked_restricted_tags(tags))
+    """Gives the user these limits in place of any before, as the web admin saves them. "rating:private" stands for the
+    highest rating below it."""
+    names = [rating.name for rating in services.tags.ratings()]
+    places = [names.index(tag.removeprefix("rating:")) for tag in tags if tag.startswith("rating:")]
+    max_rating = names[min(places) - 1] if places else None
+    others = [tag for tag in tags if not tag.startswith("rating:")]
+    services.auth.update_user(user_id, limits=services.access.checked_limits(others, max_rating))
 
 
 def jpeg_bytes(colour: str = "teal", size: tuple[int, int] = (40, 30)) -> bytes:

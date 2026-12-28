@@ -13,7 +13,7 @@ from photobook_db.db import Database, SettingsStore
 from photobook_db.services.access import Restrictions
 from photobook_db.services.importer import ImporterService, UploadMetadata
 from photobook_db.services.jobs import JobsService
-from photobook_db.services.media import MediaRecord, MediaService
+from photobook_db.services.media import DeletionsService, MediaRecord, MediaService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
@@ -32,9 +32,17 @@ class LibraryServices:
         self.video_probe = VideoProbe()
         self.previews = PreviewsService(self.previews_dir, self.video_probe)
         self.media = MediaService(database, self.tags, self.storage)
+        self.deletions = DeletionsService(database, self.settings, self.media)
         clock = {} if now is None else {"now": now}
         self.importer = ImporterService(
-            self.media, self.tags, self.storage, self.previews, self.settings, self.video_probe, **clock
+            self.media,
+            self.deletions,
+            self.tags,
+            self.storage,
+            self.previews,
+            self.settings,
+            self.video_probe,
+            **clock,
         )
         self.jobs = JobsService(database)
 

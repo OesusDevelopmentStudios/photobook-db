@@ -3,9 +3,12 @@
 
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
 
-from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_
+from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Media, Namespace, Tag, TagImplication, media_tag
@@ -19,15 +22,18 @@ from photobook_db.services.tags._names import (
     split_tag,
 )
 from photobook_db.services.tags._queries import (
+    ALBUM_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     Owner,
     is_tag,
     name_starts_with,
+    new_tag_id,
     owned_by,
     owner_id,
     owner_sort_key,
     owner_tag_id,
     stored_implications,
+    stored_copyright_owners,
     stored_tag_id,
     tag_id_query,
     with_owner,
@@ -59,11 +65,36 @@ class TagCount:
     media_count: int
 
 
+class TagSort(StrEnum):
+    MOST_USED = "most_used"
+    LEAST_USED = "least_used"
+    NAME = "name"
+
+
 META_NAMESPACE = "meta"
+RATING_NAMESPACE = "rating"  # single-valued; every media item has one, and they have an order, the most open first
 CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
-ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
-# Besides these, namespaces with fixed values (ratings) have no owners
-_WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
+# Besides these, namespaces with fixed values (ratings) have no owners. A copyright tag has one at most, and only if it
+# owns no other copyright tag: two levels, as sample_game@sample_studio.
+_WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE)
+YEAR_TAG_PATTERN = "[0-9][0-9][0-9][0-9]"  # the name of a meta tag from year_tag(), as SQLite's GLOB finds it
+
+
+def year_tag(taken_at: datetime) -> TagName:
+    """The server gives it to every media item, also where only the file's date is known, as search and sorting do."""
+    return TagName(META_NAMESPACE, f"{taken_at.year:04}")
+
+
+# How many media have each tag, but not deleted ones. All its links, which SQLite counts in the index alone, less those
+# of the few deleted media: looking up every linked media item instead takes ten times as long.
+_DELETED_LINKS = (
+    select(media_tag.c.tag_id, func.count().label("media_count"))
+    .where(media_tag.c.media_id.in_(select(Media.id).where(Media.deletion_id.is_not(None))))
+    .group_by(media_tag.c.tag_id)
+    .subquery("deleted_links")
+)
+_LINK_COUNT = select(func.count()).select_from(media_tag).where(media_tag.c.tag_id == Tag.id).correlate(Tag)
+_MEDIA_COUNT = (_LINK_COUNT.scalar_subquery() - func.coalesce(_DELETED_LINKS.c.media_count, 0)).label("media_count")
 
 
 class TagsService:
@@ -74,7 +105,7 @@ class TagsService:
     def resolve_tags(self, texts: list[str], new_values_allowed: bool = False) -> list[TagName]:
         """In a single-value namespace a later tag replaces an earlier one. Fixed-value tags must exist unless
         `new_values_allowed`, so a typo cannot slip past a restriction such as rating:private."""
-        tags = self.parse_tags(texts)
+        tags = self._checked_copyright_owners(self.parse_tags(texts))
         self.check_user_editable(tags)
         if not new_values_allowed:
             self._check_fixed_values(tags, texts)
@@ -94,7 +125,7 @@ class TagsService:
         return kept[::-1]
 
     def check_user_editable(self, tags: Collection[TagName]) -> None:
-        """Raises 422 tag_read_only for tags of a namespace that only the server tags with: meta, copyright."""
+        """Raises 422 tag_read_only for tags of a namespace that only the server tags with: meta."""
         read_only = self.read_only_namespace_names()
         refused = [str(tag) for tag in tags if tag.namespace in read_only]
         if refused:
@@ -102,18 +133,17 @@ class TagsService:
                 422,
                 "tag_read_only",
                 "Tag set by the server",
-                "The server sets these tags itself (meta from the file, copyright from the owners of the other tags); "
-                "they cannot be added or removed.",
+                "The server sets these tags itself, from the file; they cannot be added or removed.",
                 tags=refused,
             )
 
     def fixed_values(self) -> dict[str, list[str]]:
-        """In the order they were added."""
+        """Ratings the most open first, other values in the order they were added."""
         query = (
             select(Namespace.name, Tag.name)
             .join(Tag, Tag.namespace_id == Namespace.id)
             .where(Namespace.fixed_values.is_(True))
-            .order_by(Tag.id)
+            .order_by(Tag.level, Tag.id)
         )
         values: dict[str, list[str]] = {}
         with self._database.session() as session:
@@ -124,6 +154,21 @@ class TagsService:
                 values[namespace_name].append(tag_name)
 
         return values
+
+    def ratings(self) -> list[TagName]:
+        """The most open first"""
+        return [TagName(RATING_NAMESPACE, name) for name in self.fixed_values()[RATING_NAMESPACE]]
+
+    def order_ratings(self, names: list[str]) -> None:
+        """All of them, the most open first. Raises 409 ratings_changed if they are not the ratings there are."""
+        if sorted(names) != sorted(rating.name for rating in self.ratings()):
+            raise Problem(409, "ratings_changed", "The ratings have changed", "Look at them again, then order them.")
+
+        with self._database.session() as session:
+            for level, name in enumerate(names):
+                session.execute(update(Tag).where(Tag.level.is_not(None), Tag.name == name).values(level=level))
+
+            session.commit()
 
     def parse_tag(self, text: str) -> TagName:
         """"Author:Sample Artist" → author:sample_artist; "hero@Sample Studio" → general:hero@sample_studio.
@@ -180,6 +225,63 @@ class TagsService:
         with self._database.session() as session:
             return [TagName(namespace, name, owner) for namespace, name in session.execute(query)]
 
+    def copyright_owners(self) -> dict[str, str]:
+        """Each copyright tag that has an owner, with its owner's name"""
+        with self._database.session() as session:
+            return stored_copyright_owners(session)
+
+    def with_stored_owners(self, tags: list[TagName]) -> list[TagName]:
+        """Copyright tags written without an owner, with the one they have: a copyright name is one tag."""
+        owners = self.copyright_owners()
+        return [_with_stored_owner(tag, owners) for tag in tags]
+
+    def _checked_copyright_owners(self, tags: list[TagName]) -> list[TagName]:
+        """As with_stored_owners(). Refuses another owner than an existing copyright tag has, as only an admin changes
+        that, and an owner that has one itself. Raises 422 invalid_tag."""
+        owners = self.copyright_owners()
+        existing = set(self.owner_names())
+        new_owners: dict[str, str] = {}
+        for tag in tags:
+            if tag.namespace != COPYRIGHT_NAMESPACE or tag.owner is None:
+                continue
+
+            if tag.owner == tag.name:
+                detail = "A copyright tag cannot own itself."
+                raise Problem(422, "invalid_tag", "Invalid tag owner", detail, tag=str(tag))
+
+            if tag.name in existing:
+                stored = owners.get(tag.name)
+                if tag.owner != stored:
+                    detail = (
+                        f"copyright:{tag.name} has no owner. An admin sets one on its page." if stored is None
+                        else f"copyright:{tag.name} belongs to {stored}. An admin changes that on its page."
+                    )
+                    raise Problem(422, "invalid_tag", "Invalid tag owner", detail, tag=str(tag))
+            else:
+                new_owners[tag.name] = tag.owner
+
+        all_owners = owners | new_owners
+        for name, owner in new_owners.items():
+            if owner in all_owners:
+                detail = (
+                    f"copyright:{owner} belongs to {all_owners[owner]}: "
+                    "a copyright tag that has an owner owns no other one."
+                )
+                raise Problem(422, "invalid_tag", "Invalid tag owner", detail, tag=f"copyright:{name}@{owner}")
+
+        return [_with_stored_owner(tag, owners) for tag in tags]
+
+    def set_copyright_owner(self, name: str, owner: str | None) -> None:
+        """The copyright tag keeps its id, so the tags it owns stay its own; a new owner is made. Checked by the tag
+        admin first."""
+        with self._database.session() as session:
+            owner_tag = None if owner is None else owner_tag_id(session, owner)
+            copyright_id = select(Namespace.id).where(Namespace.name == COPYRIGHT_NAMESPACE).scalar_subquery()
+            session.execute(
+                update(Tag).where(Tag.namespace_id == copyright_id, Tag.name == name).values(owner_id=owner_tag)
+            )
+            session.commit()
+
     def owner_names(self) -> list[str]:
         """Every owner (copyright tag), by name: suggestions where an owner is typed."""
         query = (
@@ -203,30 +305,22 @@ class TagsService:
 
     def media_count(self, tag: TagName) -> int | None:
         """Counts all media, also hidden ones, but not deleted ones; None if the tag does not exist."""
-        query = (
-            _with_media(select(func.count(Media.id)).select_from(Tag).join(Namespace, Tag.namespace_id == Namespace.id))
-            .where(is_tag(tag))
-            .group_by(Tag.id)
-        )
+        tags = select(_MEDIA_COUNT).select_from(Tag).join(Namespace, Tag.namespace_id == Namespace.id)
         with self._database.session() as session:
-            return session.scalar(query)
+            return session.scalar(_with_deleted_links(tags).where(is_tag(tag)))
 
     def media_counts(self, tags: list[TagName]) -> list[TagCount]:
         """In one query: the viewer asks for every tag of the media item on screen."""
         if not tags:
             return []
 
-        query = (
-            _with_media(
-                with_owner(
-                    select(Namespace.name, Tag.name, Owner.name, func.count(Media.id))
-                    .select_from(Tag)
-                    .join(Namespace, Tag.namespace_id == Namespace.id)
-                )
+        query = _with_deleted_links(
+            with_owner(
+                select(Namespace.name, Tag.name, Owner.name, _MEDIA_COUNT)
+                .select_from(Tag)
+                .join(Namespace, Tag.namespace_id == Namespace.id)
             )
-            .where(or_(*(is_tag(tag) for tag in dict.fromkeys(tags))))
-            .group_by(Tag.id)
-        )
+        ).where(or_(*(is_tag(tag) for tag in dict.fromkeys(tags))))
         with self._database.session() as session:
             counts = {
                 TagName(namespace, name, owner): count for namespace, name, owner, count in session.execute(query)
@@ -241,52 +335,63 @@ class TagsService:
         limit: int = 20,
         is_hidden: Callable[[TagName], bool] | None = None,
         cursor: str | None = None,
+        sort: TagSort = TagSort.MOST_USED,
     ) -> TagPage:
-        """Tags for which `is_hidden` says so are left out (a restricted user's tags). `media_count` counts all media,
-        also ones a restricted user cannot see, but not deleted ones. Media tagged meanwhile may skip or repeat a tag
-        across pages. Raises 422 validation_error for a damaged cursor."""
+        """The prefix may include a namespace, and after a whole name an owner's: "character:hero@st" finds
+        character:hero@studio_a. Tags for which `is_hidden` says so are left out (a restricted user's tags).
+        `media_count` counts all media, also ones a restricted user cannot see, but not deleted ones. Media tagged
+        meanwhile may skip or repeat a tag across pages; a cursor belongs to the sort of its page. Raises 422
+        validation_error for a damaged one."""
         after = None if cursor is None else _page_end(cursor)
-        found = self._most_used(prefix, namespace, limit + 1, is_hidden, after)
+        found = self._sorted_tags(prefix, namespace, limit + 1, is_hidden, after, sort)
         items = found[:limit]
         return TagPage(items, _cursor_after(items[-1]) if len(found) > limit else None)
 
     def create_tag(self, tag: TagName) -> None:
-        """Also its owner, if new. Raises 409 already_exists."""
+        """Also its owner, if new. A new rating is the strictest. Raises 409 already_exists."""
         with self._database.session() as session:
-            namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == tag.namespace))
             owner_tag = None if tag.owner is None else owner_tag_id(session, tag.owner)
-            session.add(Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_tag))
+            level = None
+            if tag.namespace == RATING_NAMESPACE:
+                strictest = session.scalar(select(func.max(Tag.level)))
+                level = 0 if strictest is None else strictest + 1
+
             try:
+                new_tag_id(session, tag.namespace, tag.name, owner_tag, level)
                 session.commit()
             except IntegrityError:
                 raise Problem(409, "already_exists", "Tag exists", f"The tag {tag} exists already.") from None
 
-    def _most_used(
+    def _sorted_tags(
         self,
         prefix: str,
         namespace: str | None,
         limit: int,
         is_hidden: Callable[[TagName], bool] | None,
         after: TagCount | None,
+        sort: TagSort,
     ) -> list[TagCount]:
-        """Most used first, then by namespace and name; with `after`, the tags that come after that one."""
-        prefix_namespace, name_prefix = self._split_prefix(prefix)
+        """Tags used equally often by namespace and name; with `after`, the tags that come after that one."""
+        prefix_namespace, name_prefix, owner_prefix = self._split_prefix(prefix)
         namespaces = {name for name in (prefix_namespace, namespace and namespace.lower()) if name}
         if len(namespaces) > 1:
             return []  # the namespace filter and the prefix's namespace disagree
 
-        media_count = func.count(Media.id)
-        query = (
-            _with_media(
-                with_owner(
-                    select(Namespace.name, Tag.name, Owner.name, media_count).join(
-                        Namespace, Tag.namespace_id == Namespace.id
-                    )
+        if owner_prefix is not None:
+            found = self._owned_tags_starting(next(iter(namespaces), None), name_prefix, owner_prefix, is_hidden)
+            ordered = sorted(found, key=lambda one: _sort_key(one, sort))
+            later = [one for one in ordered if after is None or _sort_key(one, sort) > _sort_key(after, sort)]
+            return later[:limit]
+
+        by_name = (Namespace.name, Tag.name, owner_sort_key())
+        by_count = {TagSort.MOST_USED: [_MEDIA_COUNT.desc()], TagSort.LEAST_USED: [_MEDIA_COUNT.asc()]}.get(sort, [])
+        query = _with_deleted_links(
+            with_owner(
+                select(Namespace.name, Tag.name, Owner.name, _MEDIA_COUNT).join(
+                    Namespace, Tag.namespace_id == Namespace.id
                 )
             )
-            .group_by(Tag.id)
-            .order_by(media_count.desc(), Namespace.name, Tag.name, owner_sort_key())
-        )
+        ).order_by(*by_count, *by_name)
         if namespaces:
             query = query.where(Namespace.name == namespaces.pop())
 
@@ -294,12 +399,16 @@ class TagsService:
             query = query.where(name_starts_with(name_prefix))
 
         if after is not None:
-            same_count_later = and_(
-                media_count == after.media_count,
-                tuple_(Namespace.name, Tag.name, owner_sort_key())
-                > tuple_(after.tag.namespace, after.tag.name, after.tag.owner or ""),
-            )
-            query = query.having(or_(media_count < after.media_count, same_count_later))
+            later = tuple_(*by_name) > tuple_(after.tag.namespace, after.tag.name, after.tag.owner or "")
+            if sort != TagSort.NAME:
+                same_count = _MEDIA_COUNT == after.media_count
+                further = _MEDIA_COUNT < after.media_count
+                if sort == TagSort.LEAST_USED:
+                    further = _MEDIA_COUNT > after.media_count
+
+                later = or_(further, and_(same_count, later))
+
+            query = query.where(later)
 
         # Hidden tags are dropped after reading, so more rows are read until the page is full.
         found: list[TagCount] = []
@@ -320,6 +429,40 @@ class TagsService:
 
         return found[:limit]
 
+    def _owned_tags_starting(
+        self, namespace: str | None, name: str, owner_prefix: str, is_hidden: Callable[[TagName], bool] | None
+    ) -> list[TagCount]:
+        """name@owner for each owner whose name starts so, also the studio of a game that owns name@game
+        (hero@sample_studio for hero@sample_game), as a search finds them: counted by the media it would find. Few:
+        the name is a whole one."""
+        owners_owner = aliased(Tag)
+        query = (
+            with_owner(select(Tag.id, Namespace.name, Owner.name, owners_owner.name))
+            .join(Namespace, Tag.namespace_id == Namespace.id)
+            .outerjoin(owners_owner, owners_owner.id == Owner.owner_id)
+            .where(Tag.name == name, Tag.owner_id.is_not(None))
+        )
+        if namespace is not None:
+            query = query.where(Namespace.name == namespace)
+
+        tag_ids: dict[TagName, set[int]] = {}
+        with self._database.session() as session:
+            for tag_id, namespace_name, owner, studio in session.execute(query):
+                for found in (owner, studio):
+                    if found is not None and found.startswith(owner_prefix):
+                        tag_ids.setdefault(TagName(namespace_name, name, found), set()).add(tag_id)
+
+            counts = {
+                tag: session.scalar(
+                    select(func.count(media_tag.c.media_id.distinct()))
+                    .join(Media, Media.id == media_tag.c.media_id)
+                    .where(media_tag.c.tag_id.in_(ids), NOT_DELETED)
+                ) or 0
+                for tag, ids in tag_ids.items()
+            }
+
+        return [TagCount(tag, count) for tag, count in counts.items() if is_hidden is None or not is_hidden(tag)]
+
     def _check_fixed_values(self, tags: list[TagName], texts: list[str]) -> None:
         fixed_values = self.fixed_values()
         for tag, text in zip(tags, texts):
@@ -333,13 +476,18 @@ class TagsService:
                     tag=text,
                 )
 
-    def _split_prefix(self, prefix: str) -> tuple[str | None, str]:
-        """Like split_tag, but text without a namespace searches all namespaces instead of general only."""
+    def _split_prefix(self, prefix: str) -> tuple[str | None, str, str | None]:
+        """The namespace, None for all of them; the start of the name; and that of the owner's, None without '@': with
+        it, the name is a whole one."""
         namespace, separator, rest = prefix.partition(":")
-        if separator and namespace.strip().lower() in self.namespace_names():
-            return namespace.strip().lower(), normalized_name_prefix(rest)
+        if not separator or namespace.strip().lower() not in self.namespace_names():
+            namespace, rest = "", prefix
 
-        return None, normalized_name_prefix(prefix)
+        name, owner = split_owner(rest)
+        if owner is not None:
+            name, owner = name.rstrip(), normalized_name_prefix(owner)
+
+        return namespace.strip().lower() or None, normalized_name_prefix(name), owner
 
     def namespace_names(self) -> set[str]:
         with self._database.session() as session:
@@ -354,9 +502,11 @@ class TagsService:
             return set(session.scalars(select(Namespace.name).where(Namespace.user_editable.is_(False))))
 
     def folder_namespace_names(self) -> set[str]:
-        """Not the server's own (a file has several); read here, as list_namespaces() asks the path template."""
+        """Not the server's own (a file has several), nor copyright, which changes with the other tags' owners; read
+        here, as list_namespaces() asks the path template."""
         with self._database.session() as session:
-            return set(session.scalars(select(Namespace.name).where(Namespace.user_editable.is_(True))))
+            names = session.scalars(select(Namespace.name).where(Namespace.user_editable.is_(True)))
+            return set(names) - {COPYRIGHT_NAMESPACE}
 
     def list_namespaces(self) -> list[NamespaceInfo]:
         """Built-in namespaces first, then the others in the order they were created."""
@@ -423,6 +573,14 @@ class TagsService:
         return None
 
 
+def _with_stored_owner(tag: TagName, copyright_owners: dict[str, str]) -> TagName:
+    """A copyright tag written without an owner, with the one it has"""
+    if tag.namespace == COPYRIGHT_NAMESPACE and tag.owner is None and tag.name in copyright_owners:
+        return TagName(COPYRIGHT_NAMESPACE, tag.name, copyright_owners[tag.name])
+
+    return tag
+
+
 def _parsed_tag(text: str, namespace_names: set[str], with_owners: set[str]) -> TagName:
     namespace, rest = split_tag(text, namespace_names)
     name, owner = split_owner(rest)
@@ -448,6 +606,15 @@ def _namespace_info(
     )
 
 
+def _sort_key(tag_count: TagCount, sort: TagSort) -> tuple[int | str, ...]:
+    """As _sorted_tags() orders them in the database"""
+    by_name = (tag_count.tag.namespace, tag_count.tag.name, tag_count.tag.owner or "")
+    if sort == TagSort.MOST_USED:
+        return (-tag_count.media_count, *by_name)
+
+    return (tag_count.media_count, *by_name) if sort == TagSort.LEAST_USED else by_name
+
+
 def _cursor_after(last: TagCount) -> str:
     """{"count": <its media count>, "tag": "<namespace>:<name>"} of the page's last tag."""
     return encode_cursor({"count": last.media_count, "tag": str(last.tag)})
@@ -466,11 +633,9 @@ def _page_end(cursor: str) -> TagCount:
         raise validation_error("query.cursor", "Use next_cursor of the previous page.") from None
 
 
-def _with_media(query: Select) -> Select:
-    """Each tag's media that are not deleted, to count with func.count(Media.id); a tag without any counts 0."""
-    return query.outerjoin(media_tag, media_tag.c.tag_id == Tag.id).outerjoin(
-        Media, and_(Media.id == media_tag.c.media_id, NOT_DELETED)
-    )
+def _with_deleted_links(query: Select) -> Select:
+    """For a query of tags that uses _MEDIA_COUNT"""
+    return query.outerjoin(_DELETED_LINKS, _DELETED_LINKS.c.tag_id == Tag.id)
 
 
 def implied_tags(tags: list[TagName], implications: dict[TagName, list[TagName]]) -> list[TagName]:

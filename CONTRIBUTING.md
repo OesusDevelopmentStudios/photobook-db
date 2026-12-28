@@ -6,7 +6,7 @@ never seen it before.
 ## Building and running the server
 
 Servers are deployed only as a container (see the README). For development and tests, set up a virtual
-environment in the repository and install the project with its development tools:
+environment (Python 3.12 or newer) in the repository and install the project with its development tools:
 
 ```sh
 python3 -m venv .venv
@@ -94,8 +94,11 @@ The interactive API documentation is at <http://127.0.0.1:PHOTOBOOK_PORT/api/doc
   ```sh
   pytest                          # runs in parallel; pytest -n0 path/to/test.py::name runs one test alone
   flake8
-  shellcheck deploy/install.sh    # after changing it
+  shellcheck deploy/install.sh deploy/host/manage.sh tools/check_autotag_image.sh    # after changing one of them
   ```
+- **CI** (`.github/workflows/`): `ci.yml` runs the same on every push. `images.yml` builds both editions and runs the
+  real picture models; it runs on `master` and by hand, so start it on your branch after a change to the tagger or the
+  image. `release.yml` publishes the images and the install script for a pushed version tag.
 
 ## Code layout
 
@@ -105,9 +108,11 @@ src/photobook_db/
 ├── config.py       settings read from environment variables at startup
 ├── db/             database tables (models.py), connection and migrations
 ├── api/v1/         REST API: one router per resource
-├── admin_web/      web admin pages
+├── admin_web/      web admin pages (templates/) and their scripts, icons and stylesheet; no build step
 ├── services/       one package per service, each with a single responsibility
 └── utils/          small helpers shared by several services
+deploy/             the install script, the host helper behind Server Management (host/) and examples
+docs/               the guides for admins, and the API schema
 tests/              mirrors src/photobook_db/: tests/api/v1/test_server.py tests api/v1/server.py
 tools/              scripts for building and checking the container images; not part of the server
 ```
@@ -124,6 +129,29 @@ services/<service_name>/       snake_case, e.g. services/tags/
 └── _<module>.py               internals, e.g. _normalise.py
 ```
 
+| Service | What it does |
+|---|---|
+| `access` | the only place that decides what a user may see and use: highest rating and restricted tags |
+| `album_library` | the albums as one user knows them: list, search, change |
+| `albums` | what is said about an album itself: name, rating, tags of its own |
+| `auth` | accounts, passwords, logins and the signed links for videos |
+| `auto_tagging` | learns tags and adds them, and finds nearly equal pictures; the models run in a process of their own |
+| `duplicates` | the pairs the tagger found, joined into sets |
+| `importer` | takes uploads: checks a file, reads its facts and stores it |
+| `jobs` | work in the background: moving files, facts and tags of older files, deleting for good |
+| `media` | photos and videos: their tags, album order, rotation, deletion and merging |
+| `previews` | thumbnails and the pictures shown while scrubbing through a video |
+| `same_machine` | whether an app runs on the server's own computer |
+| `search` | the search language and the search |
+| `server_management` | requests to the host helper: port, folders, update |
+| `server_settings` | the settings of the web admin |
+| `storage` | the files in the library folder: the path template, writing and moving |
+| `tag_admin` | renames, merges, owners and implications, with everything that follows from them |
+| `tags` | tag names, namespaces and ratings |
+| `updates` | asks GitHub for a newer release |
+| `variants` | photos and videos linked as variants of each other |
+| `video_probe` | the only service that runs FFmpeg |
+
 - Services never create each other. `app.py` creates them and passes in their dependencies, so
   tests can pass in fakes.
 
@@ -131,15 +159,17 @@ services/<service_name>/       snake_case, e.g. services/tags/
 
 The schema changes only through Alembic migrations in `src/photobook_db/db/migrations/versions/`,
 one migration per reviewable change. The server applies them itself when it starts. Before a release,
-the migrations added since the last one are squashed into one (such as `0002_release_0_2_0`), so that a
-server of the last release upgrades in one step.
+the migrations added since the last one are squashed into one (such as `0006_release_0_4_0`), so that a
+server of the last release upgrades in one step. `_RENAMED_REVISIONS` in `src/photobook_db/db/_migrations.py` then
+names the last of the squashed ones, so that databases of the development version go on. Compare both ways on a copy
+of a real database, every row and the schema, before the old ones go.
 
 1. Change the tables in `src/photobook_db/db/models.py`.
 2. Let Alembic write the migration. It compares the models with `migration-dev.sqlite3` in the
    repository root (ignored by git), so bring that file up to date first. Use the next number as id:
    ```sh
    alembic upgrade head
-   alembic revision --autogenerate --rev-id 0003 -m "short description"
+   alembic revision --autogenerate --rev-id 0007 -m "short description"
    ```
 3. Read the generated file and tidy it up; it is code like any other.
 4. `pytest` fails if the models and the migrations do not describe the same schema.

@@ -17,12 +17,20 @@ from photobook_db.admin_web.namespaces import (
     namespace_info,
     tag_kind,
     tag_path,
+    tag_suggestions,
     tags_page,
     tags_path,
 )
 from photobook_db.services.jobs import JobInfo
 from photobook_db.services.tag_admin import TagAdmin
-from photobook_db.services.tags import COPYRIGHT_NAMESPACE, TagName, implied_tags, split_owner
+from photobook_db.services.tags import (
+    COPYRIGHT_NAMESPACE,
+    RATING_NAMESPACE,
+    TagName,
+    TagSort,
+    implied_tags,
+    split_owner,
+)
 from photobook_db.utils.problems import Problem
 
 router = APIRouter(prefix="/namespaces/{namespace}/tags/{name}")
@@ -40,20 +48,27 @@ def tag_page(
     relayout_job: int | None = None,
 ) -> HTMLResponse:
     notes = TagNotes(renamed_from=renamed_from, implied=implied, unimplied=unimplied, relayout_job=relayout_job)
-    return _tag_page(request, session, _tag(namespace, name), notes)
+    return _tag_page(request, session, _tag(request, namespace, name), notes)
 
 
 @router.post("/implications", response_class=HTMLResponse)
 def add_implication(
-    request: Request, session: AdminForm, namespace: str, name: str, implied: Annotated[str, Form()]
+    request: Request,
+    session: AdminForm,
+    namespace: str,
+    name: str,
+    implied: Annotated[str, Form()],
+    implied_namespace: Annotated[str, Form()],
 ) -> Response:
     """Every item with the tag gets the implied tag, now and from now on."""
-    tag = _tag(namespace, name)
+    tag = _tag(request, namespace, name)
+    implied_in = namespace_info(request, implied_namespace).name
+    implied_text = _in_namespace(request, implied_in, implied)
     try:
-        job = _tag_admin(request).add_implication(tag, implied, session.user.id)
-        implied_tag = request.app.state.tags.parse_tag(implied)
+        job = _tag_admin(request).add_implication(tag, implied_text, session.user.id)
+        implied_tag = request.app.state.tags.parse_tag(implied_text)
     except Problem as problem:
-        return _tag_page(request, session, tag, _refused(problem), typed_implied=implied)
+        return _tag_page(request, session, tag, _refused(problem), typed_implied=implied, implied_namespace=implied_in)
 
     target = f"{tag_path(tag)}?{urlencode({'implied': str(implied_tag)})}"
     return RedirectResponse(_with_job(target, job), status_code=303)
@@ -64,7 +79,7 @@ def remove_implication(
     request: Request, session: AdminForm, namespace: str, name: str, implied: Annotated[str, Form()]
 ) -> Response:
     """The items keep their tags."""
-    tag = _tag(namespace, name)
+    tag = _tag(request, namespace, name)
     try:
         implied_tag = request.app.state.tags.parse_tag(implied)
         _tag_admin(request).remove_implication(tag, implied_tag)
@@ -83,11 +98,17 @@ def rename_tag(
     new_tag: Annotated[str, Form()],
     search: Annotated[str, Form()] = "",  # the page the row was on, to show it again afterwards
     cursor: Annotated[str, Form()] = "",
+    sort: Annotated[TagSort, Form()] = TagSort.MOST_USED,
     confirmed: Annotated[bool, Form()] = False,  # a merge, after asking
     from_tag_page: Annotated[bool, Form()] = False,  # else from the namespace's list
 ) -> Response:
-    old_tag = _tag(namespace, name)
-    page_query = {"search": search} | ({"cursor": cursor} if cursor else {})
+    old_tag = _tag(request, namespace, name)
+    page_query = {"search": search}
+    if sort != TagSort.MOST_USED:
+        page_query["sort"] = sort
+    if cursor:
+        page_query["cursor"] = cursor
+
     list_path = f"{tags_path(namespace)}?{urlencode(page_query)}"
     try:
         new_tag_text = _in_namespace(request, namespace, new_tag)
@@ -101,17 +122,19 @@ def rename_tag(
                 "new_tag": new_tag,
                 "search": search,
                 "cursor": cursor,
+                "sort": sort,
                 "from_tag_page": from_tag_page,
             }
             return templates.TemplateResponse(request, "tag_merge.html", context)
 
         renamed, job = _tag_admin(request).rename_tag(old_tag, new_tag_text, session.user.id)
     except Problem as problem:
-        if from_tag_page:
+        if from_tag_page or namespace == RATING_NAMESPACE:
             return _tag_page(request, session, old_tag, _refused(problem), typed=new_tag)
 
         notes = PageNotes(error=problem_message(problem), status_code=problem.status)
-        return tags_page(request, session, namespace, search, cursor or None, notes, renaming=Renaming(name, new_tag))
+        renaming = Renaming(name, new_tag)
+        return tags_page(request, session, namespace, search, cursor or None, sort, notes, renaming=renaming)
 
     if from_tag_page:
         target = f"{tag_path(renamed)}?{urlencode({'renamed_from': str(old_tag)})}"
@@ -129,15 +152,20 @@ def set_owner(
     owner: Annotated[str, Form()] = "",  # empty: remove the owner
     confirmed: Annotated[bool, Form()] = False,
 ) -> Response:
-    """For every item with the tag, as a rename to name@owner (or the name alone), after asking."""
-    tag = _tag(namespace, name)
+    """For every item with the tag, as a rename to name@owner (or the name alone), after asking. A copyright tag gets
+    the owner itself."""
+    tag = _tag(request, namespace, name)
     new_owner = owner.strip() or None
     new_tag_text = str(TagName(tag.namespace, tag.name, new_owner))
     tags = request.app.state.tags
     try:
         if not confirmed:
-            preview = _tag_admin(request).merge_preview(tag, new_tag_text)  # also checks the owner
-            new_tag = tags.parse_tag(new_tag_text)
+            if tag.namespace == COPYRIGHT_NAMESPACE:
+                preview = None
+                new_tag = _tag_admin(request).checked_copyright_owner(tag, new_owner)
+            else:
+                preview = _tag_admin(request).merge_preview(tag, new_tag_text)  # also checks the owner
+                new_tag = tags.parse_tag(new_tag_text)
             if new_tag == tag:
                 return RedirectResponse(tag_path(tag), status_code=303)
 
@@ -163,10 +191,17 @@ def set_owner(
 
 @router.get("/delete", response_class=HTMLResponse)
 def confirm_deletion(request: Request, session: AdminPage, namespace: str, name: str) -> HTMLResponse:
-    tag = _tag(namespace, name)
+    tag = _tag(request, namespace, name)
     media_count = request.app.state.tags.media_count(tag)
     if media_count is None:
         raise PageError(404, "This tag does not exist (any more).")
+
+    next_rating = None
+    if tag.namespace == RATING_NAMESPACE:
+        try:
+            next_rating, _stricter = _tag_admin(request).rating_after(tag)
+        except Problem as problem:
+            return _tag_page(request, session, tag, _refused(problem))
 
     context = {
         "session": session,
@@ -174,6 +209,7 @@ def confirm_deletion(request: Request, session: AdminPage, namespace: str, name:
         "tag_path": tag_path(tag),
         "media_count": media_count,
         "kind": tag_kind(namespace_info(request, tag.namespace)),
+        "next_rating": next_rating,
     }
     return templates.TemplateResponse(request, "tag_delete.html", context)
 
@@ -181,7 +217,7 @@ def confirm_deletion(request: Request, session: AdminPage, namespace: str, name:
 @router.post("/delete")
 def delete_tag(request: Request, session: AdminForm, namespace: str, name: str) -> RedirectResponse:
     try:
-        job = _tag_admin(request).delete_tag(_tag(namespace, name), session.user.id)
+        job = _tag_admin(request).delete_tag(_tag(request, namespace, name), session.user.id)
     except Problem as problem:
         if problem.status == 404:
             raise PageError(404, "This tag does not exist (any more).") from None
@@ -215,6 +251,7 @@ def _tag_page(
     typed: str | None = None,
     typed_owner: str = "",
     typed_implied: str = "",
+    implied_namespace: str | None = None,
 ) -> HTMLResponse:
     tags = request.app.state.tags
     media_count = tags.media_count(tag)
@@ -222,12 +259,20 @@ def _tag_page(
         raise PageError(404, "This tag does not exist (any more).")
 
     owned = None
+    owner_names = tags.owner_names()
+    owned_owners: list[TagName] = []  # a copyright tag that owns some has no owner: two levels
     if tag.namespace == COPYRIGHT_NAMESPACE:
         owned = [(count, tag_path(count.tag)) for count in tags.media_counts(tags.owned_tags(tag.name))]
+        owned_owners = [count.tag for count, _path in owned if count.tag.namespace == COPYRIGHT_NAMESPACE]
+        # Only owners it may have: not itself, nor one that has an owner
+        with_owners = tags.copyright_owners()
+        owner_names = [name for name in owner_names if name != tag.name and name not in with_owners]
 
     implications = tags.implications()
     implies = implications.get(tag, [])
     namespace = namespace_info(request, tag.namespace)
+    takes_implications = _tag_admin(request).takes_implications
+    implied_in = implied_namespace or tag.namespace
     further = [found for found in implied_tags([tag], implications) if found not in implies]
     context = {
         "session": session,
@@ -240,12 +285,15 @@ def _tag_page(
         "notes": notes,
         "new_tag": tag.name_with_owner() if typed is None else typed,
         "admin_may_change": _tag_admin(request).may_change(tag.namespace),
-        "owners_allowed": tag.namespace in tags.namespaces_with_owners(),
-        "owner_names": tags.owner_names(),
+        "owners_allowed": tag.namespace in tags.namespaces_with_owners() and not owned_owners,
+        "owner_names": owner_names,
         "owner_path": None if tag.owner is None else tag_path(_owner_tag(tag.owner)),
         "typed_owner": typed_owner,
         "owned": owned,
-        "takes_implications": _tag_admin(request).takes_implications(tag.namespace),
+        "takes_implications": takes_implications(tag.namespace),
+        "implied_namespaces": [info.name for info in tags.list_namespaces() if takes_implications(info.name)],
+        "implied_namespace": implied_in,
+        "suggestions": tag_suggestions(request, implied_in),
         "implies": [(implied, tag_path(implied)) for implied in implies],
         "implied_further": [(implied, tag_path(implied)) for implied in further],
         "implied_by": [(implying, tag_path(implying)) for implying, found in implications.items() if tag in found],
@@ -258,9 +306,10 @@ def _owner_tag(owner: str) -> TagName:
     return TagName(COPYRIGHT_NAMESPACE, owner)
 
 
-def _tag(namespace: str, name_in_path: str) -> TagName:
-    """The path holds the owner too, as tag_path() writes it: hero@sample_studio."""
-    return TagName(namespace, *split_owner(name_in_path))
+def _tag(request: Request, namespace: str, name_in_path: str) -> TagName:
+    """The path holds the owner too, as tag_path() writes it: hero@sample_studio; a copyright tag's is its own."""
+    tag = TagName(namespace, *split_owner(name_in_path))
+    return request.app.state.tags.with_stored_owners([tag])[0]
 
 
 def _in_namespace(request: Request, namespace: str, typed: str) -> str:

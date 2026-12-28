@@ -74,25 +74,29 @@ class AnyOf:
 Node = TagMatch | DateMatch | Not | All | AnyOf
 
 
-def parse_query(query: str, namespace_names: Collection[str]) -> All:
-    """Raises 400 invalid_query with the 0-based `position` of the problem."""
+def parse_query(query: str, namespace_names: Collection[str], default_namespace: str = GENERAL_NAMESPACE) -> All:
+    """default_namespace: that of a value without prefix. Raises 400 invalid_query with the 0-based `position` of the
+    problem."""
     terms = [
-        _TermParser(query, match.start(), match.end(), namespace_names).parse_term()
+        _TermParser(query, match.start(), match.end(), namespace_names, default_namespace).parse_term()
         for match in re.finditer(r"\S+", query)
     ]
     return All(tuple(terms))
 
 
 class _TermParser:
-    def __init__(self, query: str, start: int, end: int, namespace_names: Collection[str]) -> None:
+    def __init__(
+        self, query: str, start: int, end: int, namespace_names: Collection[str], default_namespace: str
+    ) -> None:
         self._query = query
         self._position = start
         self._end = end
         self._prefixes = set(namespace_names) | DATE_FIELDS
+        self._default_namespace = default_namespace
         self._open_groups = 0
 
     def parse_term(self) -> Node:
-        node = self._term_body(GENERAL_NAMESPACE)
+        node = self._term_body(self._default_namespace)
         if self._position < self._end:
             raise self._error(f"Unexpected '{self._peek()}'")
 

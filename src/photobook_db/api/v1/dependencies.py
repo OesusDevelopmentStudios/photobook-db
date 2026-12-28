@@ -7,18 +7,19 @@ from fastapi import Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from photobook_db.services.access import AccessService, Restrictions
+from photobook_db.services.album_library import AlbumLibrary
+from photobook_db.services.albums import AlbumsService
 from photobook_db.services.auth import AuthService, Authentication, Role, StreamService, not_authenticated
-from photobook_db.services.media import MediaService, RotationService
+from photobook_db.services.media import DeletionsService, MediaService, RotationService
 from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
-from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.updates import UpdateCheck
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.storage import StorageService
-from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
+from photobook_db.services.variants import VariantsService
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
 
@@ -38,12 +39,20 @@ def tags_service(request: Request) -> TagsService:
     return request.app.state.tags
 
 
+def album_library(request: Request) -> AlbumLibrary:
+    return request.app.state.album_library
+
+
+def albums_service(request: Request) -> AlbumsService:
+    return request.app.state.albums
+
+
 def media_service(request: Request) -> MediaService:
     return request.app.state.media
 
 
-def tag_admin(request: Request) -> TagAdmin:
-    return request.app.state.tag_admin
+def deletions_service(request: Request) -> DeletionsService:
+    return request.app.state.deletions
 
 
 def importer_service(request: Request) -> ImporterService:
@@ -56,10 +65,6 @@ def import_failures(request: Request) -> ImportFailures:
 
 def uploads_in_progress(request: Request) -> UploadsInProgress:
     return request.app.state.uploads_in_progress
-
-
-def preferences_service(request: Request) -> PreferencesService:
-    return request.app.state.preferences
 
 
 def update_check(request: Request) -> UpdateCheck:
@@ -92,6 +97,10 @@ def previews_service(request: Request) -> PreviewsService:
 
 def stream_service(request: Request) -> StreamService:
     return request.app.state.streams
+
+
+def variants_service(request: Request) -> VariantsService:
+    return request.app.state.variants
 
 
 def current_authentication(
@@ -142,14 +151,16 @@ def current_admin(authentication: Annotated[Authentication, Depends(current_auth
     return authentication
 
 
+AlbumLibraryDependency = Annotated[AlbumLibrary, Depends(album_library)]
+AlbumsServiceDependency = Annotated[AlbumsService, Depends(albums_service)]
 AccessServiceDependency = Annotated[AccessService, Depends(access_service)]
 AuthServiceDependency = Annotated[AuthService, Depends(auth_service)]
 TagsServiceDependency = Annotated[TagsService, Depends(tags_service)]
 MediaServiceDependency = Annotated[MediaService, Depends(media_service)]
+DeletionsServiceDependency = Annotated[DeletionsService, Depends(deletions_service)]
 ImporterServiceDependency = Annotated[ImporterService, Depends(importer_service)]
 ImportFailuresDependency = Annotated[ImportFailures, Depends(import_failures)]
 UploadsInProgressDependency = Annotated[UploadsInProgress, Depends(uploads_in_progress)]
-PreferencesServiceDependency = Annotated[PreferencesService, Depends(preferences_service)]
 PreviewsServiceDependency = Annotated[PreviewsService, Depends(previews_service)]
 RotationServiceDependency = Annotated[RotationService, Depends(rotation_service)]
 VideoProbeDependency = Annotated[VideoProbe, Depends(video_probe)]
@@ -158,7 +169,7 @@ SameMachineDependency = Annotated[SameMachine, Depends(same_machine)]
 SearchServiceDependency = Annotated[SearchService, Depends(search_service)]
 StorageServiceDependency = Annotated[StorageService, Depends(storage_service)]
 StreamServiceDependency = Annotated[StreamService, Depends(stream_service)]
-TagAdminDependency = Annotated[TagAdmin, Depends(tag_admin)]
+VariantsServiceDependency = Annotated[VariantsService, Depends(variants_service)]
 CurrentAuthentication = Annotated[Authentication, Depends(current_authentication)]
 CurrentAdmin = Annotated[Authentication, Depends(current_admin)]
 CurrentRestrictions = Annotated[Restrictions, Depends(current_restrictions)]

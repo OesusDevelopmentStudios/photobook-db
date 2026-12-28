@@ -19,6 +19,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    UniqueConstraint,
     false,
     text,
     true,
@@ -41,6 +42,7 @@ USERNAME_MAX_LENGTH = 32
 ROLES = ("admin", "user")
 JOB_STATUSES = ("queued", "running", "done", "failed")
 TAG_NAME_MAX_LENGTH = 100
+ALBUM_NAME_MAX_LENGTH = 200
 # container: a video's own recording time
 TAKEN_AT_SOURCES = ("exif", "file_mtime", "import_time", "container")
 _TAKEN_AT_SOURCES_SQL = ", ".join(f"'{source}'" for source in TAKEN_AT_SOURCES)
@@ -48,8 +50,9 @@ MEDIA_KINDS = ("image", "video")
 _MEDIA_KINDS_SQL = ", ".join(f"'{kind}'" for kind in MEDIA_KINDS)
 _ROLES_SQL = ", ".join(f"'{role}'" for role in ROLES)
 _JOB_STATUSES_SQL = ", ".join(f"'{status}'" for status in JOB_STATUSES)
-# Who gave an item a tag: a human, the tagger, or the tagger and then a human confirmed it
-TAG_ORIGINS = ("user", "auto", "kept")
+# Who gave an item a tag: a human, the tagger, or the tagger and then a human confirmed it. owner: a copyright tag that
+# is there only for the item's tags of that owner, and goes with the last of them
+TAG_ORIGINS = ("user", "auto", "kept", "owner")
 _TAG_ORIGINS_SQL = ", ".join(f"'{origin}'" for origin in TAG_ORIGINS)
 # Off: nothing is read; learning: the tagger shows what it would add; tagging: it adds
 AUTO_TAG_MODES = ("off", "learning", "tagging")
@@ -90,6 +93,8 @@ class Tag(Base):
     name: Mapped[str] = mapped_column(String(TAG_NAME_MAX_LENGTH))
     # A tag of the copyright namespace: hero@sample_studio is another tag than hero, or hero@another_studio
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))
+    # Only for ratings: their order, the most open first
+    level: Mapped[int | None]
 
 
 class TagImplication(Base):
@@ -102,6 +107,49 @@ class TagImplication(Base):
     created_at: Mapped[datetime]
 
 
+class Album(Base):
+    """What is said about an album. Every tag of the album namespace has one; its media are those with the tag."""
+
+    __tablename__ = "album"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), unique=True)
+    name: Mapped[str] = mapped_column(String(ALBUM_NAME_MAX_LENGTH))  # as people call it; need not be unique
+    rating_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))  # None: that of its strictest media
+    created_at: Mapped[datetime]
+
+
+class AlbumNamespace(Base):
+    """The albums' own tags, apart from the media's: a namespace of the same name is another one."""
+
+    __tablename__ = "album_namespace"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(NAMESPACE_NAME_MAX_LENGTH), unique=True)
+    single_value: Mapped[bool]
+    is_builtin: Mapped[bool]
+    user_editable: Mapped[bool]  # false: only the server tags
+    fixed_values: Mapped[bool]  # true: its tags are the only values an album may have; only admins add one
+    created_at: Mapped[datetime]
+
+
+class AlbumTag(Base):
+    __tablename__ = "album_tag"
+    __table_args__ = (UniqueConstraint("namespace_id", "name", name="uq_album_tag_namespace_id_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    namespace_id: Mapped[int] = mapped_column(ForeignKey("album_namespace.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(TAG_NAME_MAX_LENGTH))
+
+
+album_tag_link = Table(
+    "album_tag_link",
+    Base.metadata,
+    Column("album_id", ForeignKey("album.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("album_tag.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
 class Media(Base):
     __tablename__ = "media"
     __table_args__ = (
@@ -110,6 +158,7 @@ class Media(Base):
         # Keyset pagination sorts by these columns, with the id as tie-breaker.
         Index(None, "taken_at", "id"),
         Index(None, "imported_at", "id"),
+        Index(None, "variant_group", "variant_rank"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -129,6 +178,10 @@ class Media(Base):
     # Counts changes to the file, e.g. a saved rotation; the sha256 stays the uploaded file's.
     revision: Mapped[int] = mapped_column(default=0, server_default="0")
     media_kind: Mapped[str] = mapped_column(default="image", server_default="image")
+    # As the image's file names them; NULL where it does not, and for videos
+    camera_make: Mapped[str | None]
+    camera_model: Mapped[str | None]
+    software: Mapped[str | None]
     # Only for videos; NULL for images.
     duration_ms: Mapped[int | None]
     video_codec: Mapped[str | None]
@@ -137,6 +190,9 @@ class Media(Base):
     frame_rate: Mapped[float | None] = mapped_column(Float)
     # Set while the media item is deleted: hidden from everyone, until undone or deleted for good
     deletion_id: Mapped[int | None] = mapped_column(ForeignKey("deletion.id"), index=True)
+    # Media with the same number are variants of each other, in the order of their ranks; one alone in it has none
+    variant_group: Mapped[int | None]
+    variant_rank: Mapped[int | None]
 
 
 # Every query that shows or counts media leaves out deleted ones (Restrictions.visible_media_filter() includes it).
@@ -157,6 +213,17 @@ media_tag = Table(
     Index(None, "tag_id", "added_at", "media_id"),
     Index(None, "tag_id", "position"),  # an album's media, in their order
 )
+
+
+class NotDuplicate(Base):
+    """The admin said these two are different, though the tagger finds them nearly the same."""
+
+    __tablename__ = "not_duplicate"
+    __table_args__ = (CheckConstraint("first_id < second_id", name="order"),)
+
+    first_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    second_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True, index=True)
+    created_at: Mapped[datetime]
 
 
 class AutoTagBlock(Base):
@@ -210,6 +277,8 @@ class User(Base):
     created_at: Mapped[datetime]
     # Any photo or video the user can see; set by the admin, off by default
     may_delete_media: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # The user sees this rating and the more open ones; None: every rating, also one added later
+    max_rating_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))
 
 
 class Deletion(Base):
@@ -220,6 +289,7 @@ class Deletion(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"))  # None: user removed
     created_at: Mapped[datetime]
+    delete_now: Mapped[bool] = mapped_column(default=False, server_default=false())  # the admin did not want to wait
 
 
 class ImportFailure(Base):
@@ -269,13 +339,6 @@ class FileMove(Base):
     from_path: Mapped[str]
     to_path: Mapped[str]
     created_at: Mapped[datetime]
-
-
-class UserPreferences(Base):
-    __tablename__ = "user_pref"
-
-    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
-    hidden_filters: Mapped[list[str]] = mapped_column(JSON)
 
 
 class UserRestriction(Base):

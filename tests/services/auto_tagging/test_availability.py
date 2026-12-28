@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from photobook_db.db import Database
 from photobook_db.services.auto_tagging import (
     AutoTaggingSettings,
     HardwareCheck,
@@ -288,11 +287,6 @@ def test_it_can_be_turned_on_unless_it_is_not_possible(
             )
         settings.change_category(artwork, "off", None, [], [])  # turning off always works
         assert not settings.is_on()
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 # Once, at the start

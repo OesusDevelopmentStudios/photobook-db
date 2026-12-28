@@ -17,7 +17,7 @@ from photobook_db.services.auto_tagging._service import TooFewExamples
 from photobook_db.services.tags import TagName
 
 from .conftest import MACHINE, SCRAPS, SKETCHBOOK, Edition, live_parts, post
-from .test_menu import tabs_in
+from .test_menu import current_section, sections_in
 
 
 def page_of(edition: Edition, category: TagName | None = None) -> str:
@@ -48,7 +48,7 @@ def ready(examples: int) -> TagResult:
 
 
 def test_the_standard_edition_has_no_tagging(admin_browser: TestClient) -> None:
-    assert "Tagging" not in tabs_in(admin_browser.get("/admin").text)
+    assert "Tagging" not in sections_in(admin_browser.get("/admin").text)
     pages = ["/admin/tagging", "/admin/tagging/progress", "/admin/tagging/restore?category=scraps"]
     assert {path: admin_browser.get(path).status_code for path in pages} == dict.fromkeys(pages, 404)
 
@@ -57,11 +57,12 @@ def test_the_standard_edition_has_no_tagging(admin_browser: TestClient) -> None:
     assert {path: answer.status_code for path, answer in answers.items()} == dict.fromkeys(forms, 404)
 
 
-def test_the_menu_has_tagging_after_namespaces(edition: Edition) -> None:
+def test_the_menu_has_tagging_after_the_ratings(edition: Edition) -> None:
     page = page_of(edition)
 
-    assert tabs_in(page) == ["Overview", "User Management", "Namespaces", "Tagging", "Recovery"]
-    assert '<a href="/admin/tagging" aria-current="page">Tagging</a>' in page
+    sections = sections_in(page)
+    assert sections[sections.index("Ratings"):] == ["Ratings", "Tagging", "Duplicates", "Recovery", "Settings"]
+    assert current_section(page) == "Tagging"
 
 
 def test_the_modes_are_off_preview_and_on(edition: Edition) -> None:
@@ -88,7 +89,7 @@ def test_not_possible_shows_the_reason_and_nothing_else(edition: Edition) -> Non
 
     assert "Not possible on this computer: 2 GB of memory at least; no models." in page
     assert "<form" not in page.split("<main>")[1]
-    assert "<script" not in page
+    assert "tagging.js" not in page
 
 
 # Choosing the category
@@ -135,7 +136,7 @@ def test_a_server_without_categories_links_to_the_namespace(edition: Edition) ->
 
     link = '<a href="/admin/namespaces/category/tags">category</a>'
     assert f"No categories yet: add values to the {link} namespace." in page
-    assert "<script" not in page
+    assert "tagging.js" not in page
 
 
 # Saving a category
@@ -171,7 +172,7 @@ def test_a_wrong_term_names_its_line_changes_nothing_and_keeps_what_was_typed(ed
 
     assert answer.status_code == 422
     form = category_form(answer.text)
-    assert "Skip items with, line 3: One tag, e.g. rating:private" in form
+    assert "Skip items with, line 3: One tag, e.g. general:draft" in form
     assert re.search(r'<textarea name="skip"[^>]*>general:sketch\n\nno such tag\n</textarea>', form)
     assert 'value="tagging" checked' in form
     assert f"<option selected>{SCRAPS.name}</option>" in answer.text
@@ -243,7 +244,8 @@ def test_progress_follows_the_mode_the_switch_and_the_tagger(edition: Edition) -
     assert progress_of(page_of(edition, SCRAPS)) == "2 of 3 tags ready · would add 1,240"
 
     settings.change_category(SCRAPS, "tagging", None, [], [])
-    assert progress_of(page_of(edition, SCRAPS)).endswith("· added 1,240")
+    edition.tagger.tag_counts[SCRAPS] = {"general:house": 1_900, "a": 450}  # not what the last learning would add
+    assert progress_of(page_of(edition, SCRAPS)) == "2 of 3 tags ready · added 2,350"
 
     settings.turn(False)
     assert progress_of(page_of(edition, SCRAPS)) == "Auto tagging is off"
@@ -384,6 +386,28 @@ def test_the_tag_list_says_added_when_the_category_is_on_and_shows_nothing_when_
 
     edition.settings.change_category(SCRAPS, "off", None, [], [])
     assert "<table" not in live_parts(page_of(edition, SCRAPS))["live-tags"]
+
+
+def test_the_tag_list_of_a_category_that_is_on_counts_the_items_with_the_automatic_tag(edition: Edition) -> None:
+    """Not what the last learning added: that is nothing, once every item has its tags."""
+    edition.settings.change_category(SCRAPS, "tagging", None, [], [])
+    unclear = TagResult(300, 0.712, 0.5, ready=False)
+    edition.tagger.states[SCRAPS] = CategoryState(
+        learned_at=1.0,
+        tags={"general:house": ready(127), "general:barn": ready(90), "general:tree": unclear, "general:hill": unclear},
+        additions={"general:house": 0, "general:barn": 2},
+        too_few={"general:boat": TooFewExamples(59, 1)},
+    )
+    # Tags that were ready once keep what they were added to
+    edition.tagger.tag_counts[SCRAPS] = {"general:house": 840, "general:tree": 12, "general:boat": 3}
+
+    assert [(row[0], row[3]) for row in tag_rows(page_of(edition, SCRAPS))[1:]] == [
+        ("general:house", "840"),
+        ("general:barn", "0"),
+        ("general:hill", "–"),
+        ("general:tree", "12"),
+        ("general:boat", "3"),
+    ]
 
 
 def test_without_tags_near_enough_examples_there_is_no_list(edition: Edition) -> None:

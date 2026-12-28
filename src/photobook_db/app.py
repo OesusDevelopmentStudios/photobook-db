@@ -14,6 +14,8 @@ from photobook_db.api import v1
 from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, SettingsStore, open_database
 from photobook_db.services.access import AccessService
+from photobook_db.services.album_library import AlbumLibrary
+from photobook_db.services.albums import AlbumTagAdmin, AlbumsService
 from photobook_db.services.auth import AuthService, StreamService
 from photobook_db.services.auto_tagging import (
     FINGERPRINTS_FILE_NAME,
@@ -25,13 +27,12 @@ from photobook_db.services.auto_tagging import (
     tagger_command,
     this_machine,
 )
-from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.server_settings import ServerSettings
-from photobook_db.services.media import MediaService, RotationService
-from photobook_db.services.jobs import JobKind, JobsService, MetaTagging, Purge, Relayout
+from photobook_db.services.media import DeletionsService, MediaService, RotationService
+from photobook_db.services.jobs import CameraInfoReading, JobKind, JobsService, MetaTagging, Purge, Relayout
 from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.storage import StorageService
@@ -39,8 +40,11 @@ from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagsService
 from photobook_db.services.server_management import ServerManagement
 from photobook_db.services.updates import UpdateCheck
+from photobook_db.services.duplicates import DuplicatesService
+from photobook_db.services.variants import VariantsService
 from photobook_db.utils.access_log import hide_signatures_in_access_log
 from photobook_db.utils.problems import install_problem_handlers
+from photobook_db.utils.time import utc_now
 
 _logger = logging.getLogger(__name__)
 
@@ -68,6 +72,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         database = open_database(config.data_dir / DATABASE_FILE_NAME)
         app.state.database = database
+        app.state.started_at = utc_now()
         app.state.auth = AuthService(database)
         app.state.video_probe = VideoProbe()
         settings = app.state.settings = SettingsStore(database)
@@ -80,13 +85,24 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.previews = PreviewsService(config.data_dir / "thumbnails", app.state.video_probe)
         app.state.streams = StreamService(settings)
         hide_signatures_in_access_log()  # after Uvicorn has set up its logging
+        app.state.albums = AlbumsService(database)
+        app.state.album_tag_admin = AlbumTagAdmin(database, app.state.albums)
         app.state.media = MediaService(database, app.state.tags, app.state.storage)
+        app.state.deletions = DeletionsService(database, settings, app.state.media)
         app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.previews)
+        app.state.variants = VariantsService(database)
+        fingerprints = Fingerprints(config.data_dir / FINGERPRINTS_FILE_NAME)
+        app.state.duplicates = DuplicatesService(database, fingerprints)
         app.state.search = SearchService(database, app.state.tags.namespace_names)
-        app.state.preferences = PreferencesService(database, app.state.tags.namespace_names)
         app.state.access = AccessService(database, app.state.tags.namespace_names)
         app.state.importer = ImporterService(
-            app.state.media, app.state.tags, app.state.storage, app.state.previews, settings, app.state.video_probe
+            app.state.media,
+            app.state.deletions,
+            app.state.tags,
+            app.state.storage,
+            app.state.previews,
+            settings,
+            app.state.video_probe,
         )
         app.state.import_failures = ImportFailures(database)
         app.state.uploads_in_progress = UploadsInProgress()
@@ -95,7 +111,11 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.jobs.register(JobKind.RELAYOUT, relayout.run)
         meta_tagging = MetaTagging(app.state.jobs, app.state.media, app.state.storage, app.state.importer)
         app.state.jobs.register(JobKind.META_TAGS, meta_tagging.run)
-        purge = Purge(app.state.jobs, app.state.media, app.state.storage, app.state.previews)
+        camera_info = CameraInfoReading(app.state.media, app.state.storage, app.state.importer)
+        app.state.jobs.register(JobKind.CAMERA_INFO, camera_info.run)
+        purge = app.state.purge = Purge(
+            app.state.jobs, app.state.media, app.state.deletions, app.state.storage, app.state.previews
+        )
         app.state.jobs.register(JobKind.PURGE_DELETIONS, purge.run)
         app.state.jobs.add_housekeeping(purge.start_if_needed)  # also right after the start
         app.state.jobs.add_housekeeping(app.state.import_failures.remove_expired)
@@ -111,10 +131,12 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
             app.state.tags,
             app.state.media,
             app.state.access,
-            app.state.preferences,
             app.state.storage,
             relayout,
             app.state.auto_tagging,
+        )
+        app.state.album_library = AlbumLibrary(
+            database, app.state.albums, app.state.tags, app.state.tag_admin
         )
         app.state.same_machine = SameMachine(
             config.host_machine_id_file, config.host_library_dir or config.library_dir

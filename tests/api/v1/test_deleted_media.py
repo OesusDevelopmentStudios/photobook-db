@@ -40,7 +40,7 @@ def setup(client: TestClient) -> Setup:
     deleted_id = upload(client, admin, deleted_bytes, tags=deleted_tags).json()["id"]
     kept_id = upload(client, admin, jpeg_bytes("green", (8, 8)), tags=["album:trip", "summer"]).json()["id"]
     deleter = client.app.state.auth.update_user(admin_id, may_delete_media=True)
-    client.app.state.media.delete_media([deleted_id], deleter, Restrictions([]))
+    client.app.state.deletions.delete_media([deleted_id], deleter, Restrictions([]))
     return Setup(admin, user, user_id, kept_id, deleted_id, deleted_bytes)
 
 
@@ -73,7 +73,7 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
 
 def check_search_leaves_it_out(client: TestClient, setup: Setup) -> None:
     for headers in everyone(setup):
-        body = client.get("/api/v1/media", params={"q": "summer", "include_hidden": True}, headers=headers).json()
+        body = client.get("/api/v1/media", params={"q": "summer"}, headers=headers).json()
         assert ([item["id"] for item in body["items"]], body["total"]) == ([setup.kept_id], 1)
 
 
@@ -89,6 +89,26 @@ def check_bulk_refuses(client: TestClient, setup: Setup) -> None:
     body = {"media_ids": [setup.kept_id, setup.deleted_id], "add_tags": ["beach"]}
     assert client.post("/api/v1/media/bulk-tags", json=body, headers=setup.admin).status_code == 404
     assert "general:beach" not in client.get(f"/api/v1/media/{setup.kept_id}", headers=setup.admin).json()["tags"]
+
+
+def check_linking_refuses(client: TestClient, setup: Setup) -> None:
+    body = {"media_ids": [setup.kept_id, setup.deleted_id]}
+    assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 404
+
+
+def check_variants_leave_it_out(client: TestClient, setup: Setup) -> None:
+    """Linked before it was deleted"""
+    expect_not_found("GET", "/api/v1/media/{media_id}/variants")(client, setup)
+    third_id = upload(client, setup.admin, jpeg_bytes("yellow", (8, 8)), tags=[]).json()["id"]
+    client.app.state.deletions.undo_media_deletion(setup.deleted_id)
+    body = {"media_ids": [setup.deleted_id, setup.kept_id, third_id]}
+    assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 200
+    deletion = {"media_ids": [setup.deleted_id]}
+    assert client.post("/api/v1/media/bulk-delete", json=deletion, headers=setup.admin).status_code == 200
+
+    for headers in everyone(setup):
+        items = client.get(f"/api/v1/media/{setup.kept_id}/variants", headers=headers).json()["items"]
+        assert [item["id"] for item in items] == [setup.kept_id, third_id]
 
 
 def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
@@ -111,9 +131,19 @@ def check_suggestions_do_not_count_it(client: TestClient, setup: Setup) -> None:
 
 def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
     for headers in everyone(setup):
-        response = client.get("/api/v1/albums", params={"include_hidden": True}, headers=headers)
-        albums = [(album["name"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
+        response = client.get("/api/v1/albums", headers=headers)
+        albums = [(album["tag"], album["media_count"], album["cover"]["id"]) for album in response.json()["items"]]
         assert albums == [("trip", 1, setup.kept_id)]
+
+
+def check_album_tags_leave_it_out(client: TestClient, setup: Setup) -> None:
+    client.app.state.albums.change("gone", add_tags=["summer"])
+    params = {"prefix": "general:"}
+    assert client.get("/api/v1/album-tags", params=params, headers=setup.admin).json()["items"] == []
+
+
+def tells_of_no_item(client: TestClient, setup: Setup) -> None:
+    """The route gives neither media nor albums."""
 
 
 def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
@@ -123,11 +153,29 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
         assert client.post(move, json=body, headers=setup.admin).status_code == 404
 
 
-def check_album_rename(client: TestClient, setup: Setup) -> None:
-    """An album of a deleted item only is gone; another one takes it along, so Undo finds it in the renamed album."""
-    rename = {"name": "journey"}
-    assert client.post("/api/v1/albums/gone/rename", json=rename, headers=setup.admin).status_code == 404
-    assert client.post("/api/v1/albums/trip/rename", json=rename, headers=setup.admin).status_code == 200
+def check_album_leaves_it_out(client: TestClient, setup: Setup) -> None:
+    """An album of a deleted item only is an empty one."""
+    for tag, media_count, cover in (("trip", 1, setup.kept_id), ("gone", 0, None)):
+        album = client.get(f"/api/v1/albums/{tag}", headers=setup.admin).json()
+        assert album["media_count"] == media_count
+        assert (album["cover"] or {"id": None})["id"] == cover
+
+
+def check_new_album(client: TestClient, setup: Setup) -> None:
+    """The album is still there for Undo, so another cannot have its tag."""
+    assert client.post("/api/v1/albums", json={"tag": "gone"}, headers=setup.admin).status_code == 409
+
+
+def check_bulk_album_change(client: TestClient, setup: Setup) -> None:
+    """An album of a deleted item only is an empty one, here too."""
+    body = {"albums": ["trip", "gone"], "add_tags": ["beach"]}
+    response = client.post("/api/v1/albums/bulk-change", json=body, headers=setup.user)
+    assert [album["media_count"] for album in response.json()["items"]] == [1, 0]
+
+
+def check_album_change(client: TestClient, setup: Setup) -> None:
+    """The album takes it along, so Undo finds it there."""
+    assert client.patch("/api/v1/albums/trip", json={"tag": "journey"}, headers=setup.admin).status_code == 200
     assert "album:journey" in [str(tag) for tag in client.app.state.media.get_media(setup.deleted_id).tags]
 
 
@@ -138,6 +186,14 @@ DELETED_RULES = {
     ("POST", "/api/v1/media"): check_upload_brings_it_back,
     ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
+    ("POST", "/api/v1/media/variants"): check_linking_refuses,
+    ("GET", "/api/v1/media/{media_id}/variants"): check_variants_leave_it_out,
+    ("POST", "/api/v1/media/{media_id}/variants/first"): expect_not_found(
+        "POST", "/api/v1/media/{media_id}/variants/first"
+    ),
+    ("POST", "/api/v1/media/{media_id}/variants/unlink"): expect_not_found(
+        "POST", "/api/v1/media/{media_id}/variants/unlink"
+    ),
     ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),
     ("GET", "/api/v1/media/{media_id}/tag-counts"): check_tag_counts_leave_it_out,
     ("GET", "/api/v1/media/{media_id}/file"): expect_not_found("GET", "/api/v1/media/{media_id}/file"),
@@ -147,11 +203,17 @@ DELETED_RULES = {
         "/api/v1/media/{media_id}/storyboard/sprite"
     ),
     ("POST", "/api/v1/media/{media_id}/stream"): expect_video_not_found("/api/v1/media/{media_id}/stream", "POST"),
+    ("GET", "/api/v1/media/{media_id}/rotation"): expect_not_found("GET", "/api/v1/media/{media_id}/rotation"),
     ("POST", "/api/v1/media/{media_id}/rotation"): expect_not_found("POST", "/api/v1/media/{media_id}/rotation"),
     ("GET", "/api/v1/tags"): check_suggestions_do_not_count_it,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
-    ("POST", "/api/v1/albums/{name}/order"): check_album_move_refuses,
-    ("POST", "/api/v1/albums/{name}/rename"): check_album_rename,
+    ("POST", "/api/v1/albums"): check_new_album,
+    ("POST", "/api/v1/albums/bulk-change"): check_bulk_album_change,
+    ("GET", "/api/v1/albums/{tag}"): check_album_leaves_it_out,
+    ("PATCH", "/api/v1/albums/{tag}"): check_album_change,
+    ("POST", "/api/v1/albums/{tag}/order"): check_album_move_refuses,
+    ("GET", "/api/v1/album-tags"): check_album_tags_leave_it_out,
+    ("GET", "/api/v1/album-namespaces"): tells_of_no_item,
 }
 
 
@@ -165,7 +227,7 @@ def test_every_media_route_is_checked(client: TestClient) -> None:
     media_routes = {
         (method.upper(), path)
         for path, operations in client.app.openapi()["paths"].items()
-        if path.startswith(("/api/v1/media", "/api/v1/tags", "/api/v1/albums"))
+        if path.startswith(("/api/v1/media", "/api/v1/tags", "/api/v1/album"))
         for method in operations
     }
 
@@ -181,6 +243,6 @@ def test_a_stream_url_from_before_stops_working(client: TestClient) -> None:
     assert client.get(url).status_code == 200
 
     deleter = client.app.state.auth.update_user(admin_id, may_delete_media=True)
-    client.app.state.media.delete_media([video_id], deleter, Restrictions([]))
+    client.app.state.deletions.delete_media([video_id], deleter, Restrictions([]))
 
     assert client.get(url).status_code == 404

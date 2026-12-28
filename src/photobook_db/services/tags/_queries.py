@@ -3,12 +3,14 @@
 
 """Query parts for tags with their owners, shared with the media service, which stores the media's tags."""
 
-from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, select
+from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from photobook_db.db.models import Namespace, Tag, TagImplication
+from photobook_db.db.models import Album, Namespace, Tag, TagImplication
 from photobook_db.services.tags._names import TagName
+from photobook_db.utils.time import utc_now
 
+ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
 COPYRIGHT_NAMESPACE = "copyright"  # its tags are the owners of other tags
 
 _LAST_CHARACTER = "\U0010ffff"  # sorts after every other character
@@ -46,6 +48,43 @@ def owned_by(owner: str | None) -> ColumnElement[bool]:
     return Tag.owner_id.is_(None) if owner is None else Tag.owner_id == owner_id(owner)
 
 
+def owned_through(owner: str) -> ColumnElement[bool]:
+    """Owned by that copyright tag, or by one that it owns: hero@sample_game for sample_studio, if the game is the
+    studio's. As a search finds them."""
+    owner_tag = aliased(Tag)
+    owner_namespace = aliased(Namespace)
+    owners = (
+        select(owner_tag.id)
+        .join(owner_namespace, owner_namespace.id == owner_tag.namespace_id)
+        .where(
+            owner_namespace.name == COPYRIGHT_NAMESPACE,
+            or_(owner_tag.name == owner, owner_tag.owner_id == owner_id(owner)),
+        )
+    )
+    return Tag.owner_id.in_(owners)
+
+
+def stored_copyright_owners(session: Session) -> dict[str, str]:
+    """Each copyright tag that has an owner, with its owner's name"""
+    owner_namespace = aliased(Namespace)
+    query = (
+        with_owner(select(Tag.name, Owner.name).join(owner_namespace, owner_namespace.id == Tag.namespace_id))
+        .where(owner_namespace.name == COPYRIGHT_NAMESPACE, Tag.owner_id.is_not(None))
+    )
+    return {name: owner for name, owner in session.execute(query)}
+
+
+def owner_copyright_tags(tag: TagName, copyright_owners: dict[str, str]) -> list[TagName]:
+    """The copyright tags a tag brings: its owner's, as stored, and that owner's owner's (hero@sample_game brings
+    copyright:sample_game@sample_studio and copyright:sample_studio)."""
+    if tag.owner is None:
+        return []
+
+    owners_owner = copyright_owners.get(tag.owner)
+    owner = TagName(COPYRIGHT_NAMESPACE, tag.owner, owners_owner)
+    return [owner] if owners_owner is None else [owner, TagName(COPYRIGHT_NAMESPACE, owners_owner)]
+
+
 def owner_id(owner: str) -> ScalarSelect[int]:
     """The id of the copyright tag of that name; NULL if there is none."""
     owner_tag = aliased(Tag)
@@ -65,10 +104,7 @@ def owner_tag_id(session: Session, owner: str) -> int:
     if existing is not None:
         return existing
 
-    tag = Tag(namespace_id=copyright_id, name=owner)
-    session.add(tag)
-    session.flush()
-    return tag.id
+    return new_tag_id(session, COPYRIGHT_NAMESPACE, owner)
 
 
 def stored_tag_id(session: Session, tag: TagName) -> int:
@@ -81,10 +117,28 @@ def stored_tag_id(session: Session, tag: TagName) -> int:
     if existing is not None:
         return existing
 
-    new_tag = Tag(namespace_id=namespace_id, name=tag.name, owner_id=owner_id)
-    session.add(new_tag)
+    return new_tag_id(session, tag.namespace, tag.name, owner_id)
+
+
+def new_tag_id(
+    session: Session, namespace: str, name: str, owner_id: int | None = None, level: int | None = None
+) -> int:
+    """The only place that makes tags: an album: tag comes with its album. Does not commit; fails with IntegrityError if
+    the tag exists."""
+    namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == namespace))
+    tag = Tag(namespace_id=namespace_id, name=name, owner_id=owner_id, level=level)
+    session.add(tag)
     session.flush()
-    return new_tag.id
+    if namespace == ALBUM_NAMESPACE:
+        session.add(Album(tag_id=tag.id, name=default_album_name(name), created_at=utc_now()))
+        session.flush()
+
+    return tag.id
+
+
+def default_album_name(tag_name: str) -> str:
+    """Until somebody names it: vacation_2015 → vacation 2015"""
+    return tag_name.replace("_", " ")
 
 
 def stored_implications(session: Session) -> dict[TagName, list[TagName]]:

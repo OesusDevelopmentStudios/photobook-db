@@ -4,8 +4,9 @@
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from photobook_db.api.v1.dependencies import CurrentAuthentication, TagsServiceDependency
-from photobook_db.services.tags import NamespaceInfo
+from photobook_db.api.v1.dependencies import CurrentRestrictions, TagsServiceDependency
+from photobook_db.services.access import Restrictions
+from photobook_db.services.tags import NamespaceInfo, TagName
 from photobook_db.utils.problems import problem_responses
 
 router = APIRouter(prefix="/namespaces", tags=["namespaces"])
@@ -18,7 +19,7 @@ class NamespaceDetails(BaseModel):
     in_path_template: bool = Field(description="Its tags form folder names in the library")
     user_editable: bool = Field(description="False: the server alone sets its tags (meta); users cannot change them")
     allowed_values: list[str] | None = Field(
-        description="The only names its tags may have, e.g. the rating values; null: any",
+        description="The only names its tags may have, of those you may give; ratings the most open first. null: any",
         examples=[["public", "private"]],
     )
 
@@ -28,16 +29,22 @@ class NamespaceList(BaseModel):
 
 
 @router.get("", summary="All namespaces", responses=problem_responses(401))
-def list_namespaces(_user: CurrentAuthentication, tags: TagsServiceDependency) -> NamespaceList:
-    return NamespaceList(items=[_namespace_details(namespace) for namespace in tags.list_namespaces()])
+def list_namespaces(restrictions: CurrentRestrictions, tags: TagsServiceDependency) -> NamespaceList:
+    return NamespaceList(items=[_namespace_details(namespace, restrictions) for namespace in tags.list_namespaces()])
 
 
-def _namespace_details(namespace: NamespaceInfo) -> NamespaceDetails:
+def _namespace_details(namespace: NamespaceInfo, restrictions: Restrictions) -> NamespaceDetails:
+    allowed_values = None
+    if namespace.allowed_values is not None:
+        allowed_values = [
+            name for name in namespace.allowed_values if not restrictions.is_tag_hidden(TagName(namespace.name, name))
+        ]
+
     return NamespaceDetails(
         name=namespace.name,
         single_value=namespace.single_value,
         is_builtin=namespace.is_builtin,
         in_path_template=namespace.in_path_template,
         user_editable=namespace.user_editable,
-        allowed_values=None if namespace.allowed_values is None else list(namespace.allowed_values),
+        allowed_values=allowed_values,
     )

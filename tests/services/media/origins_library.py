@@ -14,7 +14,6 @@ from photobook_db.services.auth import AuthService
 from photobook_db.services.auto_tagging import AutoTaggingSettings
 from photobook_db.services.jobs import Relayout
 from photobook_db.services.media import AutomaticChange, MediaRecord
-from photobook_db.services.preferences import PreferencesService
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import TagName
 
@@ -36,14 +35,12 @@ TAG_TEXT = (
 class Library(LibraryServices):
     def __init__(self, database: Database, tmp_path: Path) -> None:
         super().__init__(database, tmp_path)
+        self.tags.create_namespace("season", single_value=True)  # e.g. season:winter
         self.access = AccessService(database, self.tags.namespace_names)
         self.auth = AuthService(database)
-        preferences = PreferencesService(database, self.tags.namespace_names)
         relayout = Relayout(self.jobs, self.media)
         self.auto_tagging = AutoTaggingSettings(database, self.settings, self.tags, self.access)
-        self.tag_admin = TagAdmin(
-            self.tags, self.media, self.access, preferences, self.storage, relayout, self.auto_tagging
-        )
+        self.tag_admin = TagAdmin(self.tags, self.media, self.access, self.storage, relayout, self.auto_tagging)
 
     def rename(self, old_tag: str, new_tag: str) -> None:
         """As the admin does: no file moves here, the worker does not run."""
@@ -80,14 +77,14 @@ class Library(LibraryServices):
         return super().add_media(colour, tags)
 
     def origins(self, media_id: int) -> dict[str, str]:
-        """Without the meta tags the import gives, and the category."""
+        """Without what every item gets: the meta tags, and the most open rating; and without the category."""
         with self.database.engine.connect() as connection:
             rows = connection.execute(
                 text(f"SELECT media_tag.origin, {TAG_TEXT} JOIN media_tag ON media_tag.tag_id = tag.id "
                      "WHERE media_tag.media_id = :media_id AND namespace.name NOT IN ('meta', 'category')"),
                 {"media_id": media_id},
             )
-            return {tag: origin for origin, tag in rows}
+            return {tag: origin for origin, tag in rows if tag != "rating:public"}
 
     def blocks(self, media_id: int) -> set[str]:
         with self.database.engine.connect() as connection:

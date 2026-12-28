@@ -47,6 +47,7 @@ class FakeTagger:
 
     states: dict[TagName, CategoryState] = field(default_factory=dict)
     automatic: dict[TagName | None, int] = field(default_factory=dict)  # items with automatic tags; None: of all
+    tag_counts: dict[TagName, dict[str, int]] = field(default_factory=dict)  # a category's, by automatic tag
     removed: list[TagName | None] = field(default_factory=list)  # each removal of automatic tags, None: of all
 
     def state(self, category: TagName) -> CategoryState:
@@ -54,6 +55,9 @@ class FakeTagger:
 
     def items_with_automatic_tags(self, category: TagName | None = None) -> int:
         return self.automatic.get(category, 0)
+
+    def automatic_tag_counts(self, category: TagName) -> dict[str, int]:
+        return self.tag_counts.get(category, {})
 
     def remove_automatic_tags(self, category: TagName | None = None) -> None:
         self.removed.append(category)
@@ -106,7 +110,7 @@ def admin_path(route: APIRoute, value: object, **values: object) -> str:
     return "/admin" + re.sub(r"\{([^}:]+)[^}]*\}", lambda match: str(values.get(match[1], value)), route.path)
 
 
-def post(browser: TestClient, path: str, **fields: str) -> Response:
+def post(browser: TestClient, path: str, **fields: str | list[str]) -> Response:
     """Sends a form with the CSRF token of the logged-in session, which is the same on every page."""
     token = re.search(r'name="csrf_token" value="([0-9a-f]+)"', browser.get("/admin/namespaces").text)
     assert token is not None, "the page has no form with a CSRF token"

@@ -10,6 +10,7 @@ from photobook_db.services.auth._service import (
     Role,
     TokenInfo,
     UserInfo,
+    UserLimits,
     not_authenticated,
 )
 from photobook_db.services.auth._stream_urls import SIGNING_KEY_SETTING, StreamGrant, StreamService
@@ -27,5 +28,6 @@ __all__ = [
     "StreamService",
     "TokenInfo",
     "UserInfo",
+    "UserLimits",
     "not_authenticated",
 ]

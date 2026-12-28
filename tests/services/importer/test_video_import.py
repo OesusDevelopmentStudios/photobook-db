@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from photobook_db.db import Database
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.media import RotationService
 from photobook_db.services.video_probe import VideoProbe
@@ -29,11 +28,6 @@ SOUND = ["-f", "lavfi", "-i", "sine=frequency=440:duration=2"]
 
 def picture(seconds: float = 2, rate: int = 25) -> list[str]:
     return ["-f", "lavfi", "-i", f"testsrc=size=320x240:rate={rate}:duration={seconds}"]
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 def incoming_video(library: Library, *arguments: str, container: str = "mp4") -> Path:

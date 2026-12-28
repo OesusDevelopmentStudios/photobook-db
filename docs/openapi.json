@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "photobook-db",
-    "version": "0.3.3"
+    "version": "0.4.0"
   },
   "paths": {
     "/api/v1/server/info": {
@@ -296,6 +296,7 @@
           "media"
         ],
         "summary": "Search and list photos and videos",
+        "description": "Variants show as one: of those that you can see and the search finds, only the first is listed.",
         "operationId": "search_media_api_v1_media_get",
         "security": [
           {
@@ -389,20 +390,6 @@
             "description": "next_cursor of the previous page"
           },
           {
-            "name": "include_hidden",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "description": "Also the media your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true, as hidden filters became their library tabs; removed in 0.4.0, when nothing is hidden by default any more.",
-              "deprecated": true,
-              "default": false,
-              "title": "Include Hidden"
-            },
-            "description": "Also the media your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true, as hidden filters became their library tabs; removed in 0.4.0, when nothing is hidden by default any more.",
-            "deprecated": true
-          },
-          {
             "name": "album",
             "in": "query",
             "required": false,
@@ -438,6 +425,25 @@
               "title": "Media Kind"
             },
             "description": "Only images or only videos; left out: both"
+          },
+          {
+            "name": "variants_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A media id: only this item and its variants, i.e. the one that shows for them in a search",
+              "title": "Variants Of"
+            },
+            "description": "A media id: only this item and its variants, i.e. the one that shows for them in a search"
           }
         ],
         "responses": {
@@ -590,6 +596,7 @@
           "media"
         ],
         "summary": "Change the tags of photos and videos, one or many; all or nothing",
+        "description": "A rating can be replaced, not taken off: without another it stays, as every photo and video has one.",
         "operationId": "change_tags_of_many_api_v1_media_bulk_tags_post",
         "requestBody": {
           "content": {
@@ -655,7 +662,7 @@
         "tags": [
           "media"
         ],
-        "summary": "Delete photos and videos, one or many, all or nothing: hidden at once; an admin can undo it for 7 days, then it is deleted for good",
+        "summary": "Delete photos and videos, one or many, all or nothing: hidden at once; an admin can undo it for some days (7, unless the admin changes it), then it is deleted for good",
         "description": "403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user.",
         "operationId": "delete_many_api_v1_media_bulk_delete_post",
         "requestBody": {
@@ -727,13 +734,147 @@
         ]
       }
     },
-    "/api/v1/media/{media_id}/rotation": {
+    "/api/v1/media/variants": {
       "post": {
         "tags": [
           "media"
         ],
-        "summary": "Turn an image, saved into its file without losing quality",
-        "description": "JPEG and TIFF get a new EXIF orientation; PNG and BMP have their pixels turned. Other types: 422 rotation_not_supported. The response has the new size and the next `revision`; `sha256` stays the uploaded file's.",
+        "summary": "Link photos and videos as variants of each other, all or nothing",
+        "description": "Each keeps its own tags. Those that have variants already bring them along.",
+        "operationId": "link_variants_api_v1_media_variants_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariantLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/media/{media_id}/rotation": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Whether an image can be turned",
+        "description": "Reads the file, so ask when it matters, not for every image of a list. Videos: never.",
+        "operationId": "get_rotation_support_api_v1_media__media_id__rotation_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationSupport"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Turn an image, saved into its file without losing anything",
+        "description": "JPEG and TIFF get a new EXIF orientation; PNG and BMP have their pixels turned. Other types, and files that would lose something (an animated PNG, one with 16-bit colours, transparency in some files): 422 rotation_not_supported; GET tells it beforehand. The response has the new size and the next `revision`; `sha256` stays the uploaded file's.",
         "operationId": "rotate_media_api_v1_media__media_id__rotation_post",
         "security": [
           {
@@ -840,6 +981,205 @@
                 }
               }
             }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/media/{media_id}/variants": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "The photos and videos linked with this one as variants",
+        "operationId": "get_variants_api_v1_media__media_id__variants_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/media/{media_id}/variants/first": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Make this the first of its variants, for everyone",
+        "description": "It goes ahead of all variants you can see. Without other variants, nothing changes.",
+        "operationId": "put_variant_first_api_v1_media__media_id__variants_first_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/media/{media_id}/variants/unlink": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Take this one out of its variants; the others stay linked",
+        "description": "Without other variants, nothing changes.",
+        "operationId": "unlink_variant_api_v1_media__media_id__variants_unlink_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "401": {
             "content": {
@@ -1430,11 +1770,11 @@
             "schema": {
               "type": "string",
               "maxLength": 200,
-              "description": "May include a namespace: author:sam",
+              "description": "May include a namespace: author:sam; after a name, an owner's: hero@st",
               "default": "",
               "title": "Prefix"
             },
-            "description": "May include a namespace: author:sam"
+            "description": "May include a namespace: author:sam; after a name, an owner's: hero@st"
           },
           {
             "name": "namespace",
@@ -1526,7 +1866,7 @@
         "tags": [
           "albums"
         ],
-        "summary": "Albums, most recently changed first",
+        "summary": "Albums with photos or videos you may see",
         "operationId": "list_albums_api_v1_albums_get",
         "security": [
           {
@@ -1535,18 +1875,49 @@
         ],
         "parameters": [
           {
-            "name": "include_hidden",
+            "name": "q",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "boolean",
-              "description": "Also albums with photos or videos that your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true; removed in 0.4.0, when nothing is hidden by default any more.",
-              "deprecated": true,
-              "default": false,
-              "title": "Include Hidden"
+              "type": "string",
+              "maxLength": 2000,
+              "description": "As for media, but over the album tags and the album's rating. A word without namespace also finds a part of an album's name or tag; a date finds albums with photos or videos around that time.",
+              "examples": [
+                "category:comic summer"
+              ],
+              "default": "",
+              "title": "Q"
             },
-            "description": "Also albums with photos or videos that your hidden-by-default filters match. Deprecated: apps from 0.3.2 on send true; removed in 0.4.0, when nothing is hidden by default any more.",
-            "deprecated": true
+            "description": "As for media, but over the album tags and the album's rating. A word without namespace also finds a part of an album's name or tag; a date finds albums with photos or videos around that time."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumSort",
+              "description": "taken_at: by the oldest photo or video",
+              "default": "last_changed"
+            },
+            "description": "taken_at: by the oldest photo or video"
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Order"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Without it: asc for name, desc for the others",
+              "title": "Order"
+            },
+            "description": "Without it: asc for name, desc for the others"
           }
         ],
         "responses": {
@@ -1559,6 +1930,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
           },
           "401": {
             "content": {
@@ -1581,16 +1962,147 @@
             "description": "Problem details (RFC 9457)"
           }
         }
-      }
-    },
-    "/api/v1/albums/{name}/order": {
+      },
       "post": {
         "tags": [
           "albums"
         ],
-        "summary": "Move photos and videos within an album; those you cannot see keep their places",
-        "description": "404 not_found if one of them, or before_media_id, is not in the album or not visible to you.",
-        "operationId": "move_in_album_api_v1_albums__name__order_post",
+        "summary": "Make an album; it is listed once a photo or video has its tag",
+        "description": "409 album_exists if an album has that tag already.",
+        "operationId": "create_album_api_v1_albums_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAlbum"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/albums/bulk-change": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Change the rating and tags of albums, one or many, for everyone; all or nothing",
+        "description": "404 if any of them is unknown or hidden for you. A rating must leave you all of them.",
+        "operationId": "change_albums_api_v1_albums_bulk_change_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkAlbumChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/albums/{tag}": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "One album, also an empty one",
+        "operationId": "get_album_api_v1_albums__tag__get",
         "security": [
           {
             "HTTPBearer": []
@@ -1598,12 +2110,166 @@
         ],
         "parameters": [
           {
-            "name": "name",
+            "name": "tag",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Name"
+              "title": "Tag"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Change an album for everyone",
+        "description": "Anyone who sees it may, all or nothing. A new tag keeps the order and takes along the photos and videos you\ncannot see. 409 album_exists for one another album has: albums are never merged here. A rating must leave you\nthe album.",
+        "operationId": "change_album_api_v1_albums__tag__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{tag}/order": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Move photos and videos within an album; those you cannot see keep their places",
+        "description": "404 not_found if one of them, or before_media_id, is not in the album or not visible to you.",
+        "operationId": "move_in_album_api_v1_albums__tag__order_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag"
             }
           }
         ],
@@ -1654,14 +2320,13 @@
         }
       }
     },
-    "/api/v1/albums/{name}/rename": {
-      "post": {
+    "/api/v1/album-tags": {
+      "get": {
         "tags": [
           "albums"
         ],
-        "summary": "Rename an album for everyone; its order and the items you cannot see go with it",
-        "description": "Any user who sees one of its items. 409 album_exists for a name another album has: albums are never merged\nhere.",
-        "operationId": "rename_album_api_v1_albums__name__rename_post",
+        "summary": "Tags of the albums you see, most used first",
+        "operationId": "list_album_tags_api_v1_album_tags_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1669,57 +2334,43 @@
         ],
         "parameters": [
           {
-            "name": "name",
-            "in": "path",
-            "required": true,
+            "name": "prefix",
+            "in": "query",
+            "required": false,
             "schema": {
               "type": "string",
-              "title": "Name"
+              "maxLength": 200,
+              "description": "May include a namespace: category:co",
+              "default": "",
+              "title": "Prefix"
+            },
+            "description": "May include a namespace: category:co"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AlbumRename"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlbumName"
+                  "$ref": "#/components/schemas/AlbumTagList"
                 }
               }
             }
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "409": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1740,6 +2391,42 @@
             "description": "Problem details (RFC 9457)"
           }
         }
+      }
+    },
+    "/api/v1/album-namespaces": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "The namespaces of the albums' tags",
+        "operationId": "list_album_namespaces_api_v1_album_namespaces_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumNamespaceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/namespaces": {
@@ -1771,100 +2458,6 @@
             }
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/preferences": {
-      "get": {
-        "tags": [
-          "preferences"
-        ],
-        "summary": "Your preferences",
-        "description": "Deprecated: hidden filters are used by apps before 0.3.2; the 0.3.2 app reads them once, to make them part of its library tabs. Removed in 0.4.0.",
-        "operationId": "get_preferences_api_v1_preferences_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Preferences"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            }
-          }
-        },
-        "deprecated": true,
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      },
-      "put": {
-        "tags": [
-          "preferences"
-        ],
-        "summary": "Replace your preferences",
-        "description": "Deprecated: hidden filters are used by apps before 0.3.2; the 0.3.2 app reads them once, to make them part of its library tabs. Removed in 0.4.0.",
-        "operationId": "put_preferences_api_v1_preferences_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Preferences"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Preferences"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationProblemModel"
-                }
-              }
-            }
-          }
-        },
-        "deprecated": true,
         "security": [
           {
             "HTTPBearer": []
@@ -1953,37 +2546,191 @@
     "schemas": {
       "Album": {
         "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag",
+            "description": "Without album:, unique; its photos and videos have this tag. Search them with `album`",
+            "examples": [
+              "vacation_2015"
+            ]
+          },
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "Of its album: tag; search with `album`",
+            "description": "As people call it; albums may share one",
             "examples": [
-              "vacation_2015"
+              "Vacation 2015"
+            ]
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "Users with a more open highest rating do not know of the album. null: an empty one, open to all",
+            "examples": [
+              "private"
+            ]
+          },
+          "rating_is_chosen": {
+            "type": "boolean",
+            "title": "Rating Is Chosen",
+            "description": "False: it is that of its strictest photo or video"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags",
+            "description": "Its own, of the album namespaces; sorted by namespace, then name",
+            "examples": [
+              [
+                "category:comic"
+              ]
             ]
           },
           "media_count": {
             "type": "integer",
             "title": "Media Count",
-            "description": "The photos and videos you may see"
+            "description": "The photos and videos you may see, as in all below; variants count as one"
           },
           "cover": {
-            "$ref": "#/components/schemas/AlbumCover"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlbumCover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: an empty album"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken From",
+            "description": "taken_at of the oldest one; null: an empty album"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken To",
+            "description": "taken_at of the newest one; null: an empty album"
           },
           "last_changed_at": {
             "type": "string",
             "format": "date-time",
             "title": "Last Changed At",
-            "description": "When a photo or video was last added to it"
+            "description": "When a photo or video was last added to it; for an empty one, when it was made"
           }
         },
         "type": "object",
         "required": [
+          "tag",
           "name",
+          "rating",
+          "rating_is_chosen",
+          "tags",
           "media_count",
           "cover",
+          "taken_from",
+          "taken_to",
           "last_changed_at"
         ],
         "title": "Album"
+      },
+      "AlbumChanges": {
+        "properties": {
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "Its photos and videos get this one instead"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "null: that of its strictest photo or video"
+          },
+          "add_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Add Tags",
+            "default": [],
+            "examples": [
+              [
+                "category:comic"
+              ]
+            ]
+          },
+          "remove_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Remove Tags",
+            "default": [],
+            "examples": [
+              [
+                "general:summer"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "title": "AlbumChanges",
+        "description": "What is left out stays."
       },
       "AlbumCover": {
         "properties": {
@@ -2055,38 +2802,188 @@
         ],
         "title": "AlbumMove"
       },
-      "AlbumName": {
+      "AlbumNamespaceDetails": {
         "properties": {
           "name": {
             "type": "string",
-            "title": "Name",
-            "description": "As the tag rules wrote it, e.g. in lowercase"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "title": "AlbumName"
-      },
-      "AlbumRename": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Name",
-            "description": "Without album:",
+            "title": "Name"
+          },
+          "single_value": {
+            "type": "boolean",
+            "title": "Single Value",
+            "description": "An album has at most one tag in this namespace"
+          },
+          "is_builtin": {
+            "type": "boolean",
+            "title": "Is Builtin",
+            "description": "Built-in namespaces cannot be deleted"
+          },
+          "user_editable": {
+            "type": "boolean",
+            "title": "User Editable",
+            "description": "False: the server alone sets its tags"
+          },
+          "allowed_values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Values",
+            "description": "The only names its tags may have. null: any",
             "examples": [
-              "summer_2025"
+              [
+                "comic",
+                "portfolio"
+              ]
             ]
           }
         },
         "type": "object",
         "required": [
+          "name",
+          "single_value",
+          "is_builtin",
+          "user_editable",
+          "allowed_values"
+        ],
+        "title": "AlbumNamespaceDetails"
+      },
+      "AlbumNamespaceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumNamespaceDetails"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AlbumNamespaceList"
+      },
+      "AlbumSort": {
+        "type": "string",
+        "enum": [
+          "last_changed",
+          "taken_at",
+          "media_count",
           "name"
         ],
-        "title": "AlbumRename"
+        "title": "AlbumSort"
+      },
+      "AlbumTag": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag",
+            "examples": [
+              "category:comic"
+            ]
+          },
+          "album_count": {
+            "type": "integer",
+            "title": "Album Count",
+            "description": "The albums you see with this tag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "album_count"
+        ],
+        "title": "AlbumTag"
+      },
+      "AlbumTagList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumTag"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AlbumTagList"
+      },
+      "BulkAlbumChanges": {
+        "properties": {
+          "albums": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Albums",
+            "description": "Their tags, without album:",
+            "examples": [
+              [
+                "vacation_2015",
+                "zoo"
+              ]
+            ]
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "null: for each, that of its strictest photo or video"
+          },
+          "add_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Add Tags",
+            "default": [],
+            "examples": [
+              [
+                "category:comic"
+              ]
+            ]
+          },
+          "remove_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Remove Tags",
+            "default": [],
+            "examples": [
+              [
+                "general:summer"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "albums"
+        ],
+        "title": "BulkAlbumChanges",
+        "description": "What is left out stays."
       },
       "BulkDeletion": {
         "properties": {
@@ -2418,12 +3315,6 @@
             "title": "Next Cursor",
             "description": "Pass as `cursor` for the next page; null on the last page"
           },
-          "effective_query": {
-            "type": "string",
-            "title": "Effective Query",
-            "description": "The query with the hidden-by-default filters that were added. Deprecated: apps from 0.3.2 on send include_hidden=true, so it is the query as sent; removed in 0.4.0, when nothing is hidden by default any more.",
-            "deprecated": true
-          },
           "total": {
             "anyOf": [
               {
@@ -2434,14 +3325,13 @@
               }
             ],
             "title": "Total",
-            "description": "All media the search finds, over all its pages; on the first page only"
+            "description": "All the search finds, over all its pages, variants as one; on the first page only"
           }
         },
         "type": "object",
         "required": [
           "items",
           "next_cursor",
-          "effective_query",
           "total"
         ],
         "title": "MediaList"
@@ -2509,6 +3399,51 @@
             "format": "date-time",
             "title": "Updated At"
           },
+          "camera_make": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Make",
+            "description": "As an image's file names it; null for videos",
+            "examples": [
+              "Canon"
+            ]
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Model",
+            "description": "Likewise; some makers repeat their name in it",
+            "examples": [
+              "Canon EOS 6D"
+            ]
+          },
+          "software": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Software",
+            "description": "Likewise: the program that wrote the file, or a phone's firmware",
+            "examples": [
+              "Adobe Photoshop Lightroom 6.7 (Windows)"
+            ]
+          },
           "revision": {
             "type": "integer",
             "title": "Revision",
@@ -2534,7 +3469,7 @@
             },
             "type": "array",
             "title": "Auto Tags",
-            "description": "Those of `tags` the server added automatically, in the same order. A copyright tag is listed when every tag of its owner is; meta tags never are.",
+            "description": "Those of `tags` the server added automatically, in the same order. A copyright tag nobody set by hand is listed when every tag of its owner is; meta tags never are.",
             "examples": [
               [
                 "general:summer"
@@ -2551,6 +3486,11 @@
               "video"
             ],
             "title": "Media Kind"
+          },
+          "variant_count": {
+            "type": "integer",
+            "title": "Variant Count",
+            "description": "How many variants you can see, this one included; 0 if there is no other"
           },
           "video": {
             "anyOf": [
@@ -2578,11 +3518,15 @@
           "taken_at_source",
           "imported_at",
           "updated_at",
+          "camera_make",
+          "camera_model",
+          "software",
           "revision",
           "tags",
           "auto_tags",
           "links",
-          "media_kind"
+          "media_kind",
+          "variant_count"
         ],
         "title": "MediaObject"
       },
@@ -2625,7 +3569,7 @@
               }
             ],
             "title": "Allowed Values",
-            "description": "The only names its tags may have, e.g. the rating values; null: any",
+            "description": "The only names its tags may have, of those you may give; ratings the most open first. null: any",
             "examples": [
               [
                 "public",
@@ -2661,6 +3605,64 @@
         ],
         "title": "NamespaceList"
       },
+      "NewAlbum": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Tag",
+            "description": "Without album:, unique; its photos and videos have this tag",
+            "examples": [
+              "vacation_2015"
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "null: made from the tag"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "null: that of its strictest photo or video"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Tags",
+            "default": [],
+            "examples": [
+              [
+                "category:comic"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag"
+        ],
+        "title": "NewAlbum"
+      },
       "NewUser": {
         "properties": {
           "username": {
@@ -2673,6 +3675,22 @@
             "maxLength": 1024,
             "title": "Password"
           },
+          "max_rating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Rating",
+            "description": "The highest rating the user sees; null: every rating",
+            "examples": [
+              "public"
+            ]
+          },
           "restricted_tags": {
             "items": {
               "type": "string"
@@ -2680,7 +3698,7 @@
             "type": "array",
             "maxItems": 100,
             "title": "Restricted Tags",
-            "description": "Tags, e.g. rating:private, or '*' at the end for many, e.g. character:*; not for admins",
+            "description": "Tags, e.g. general:draft, or '*' at the end for many, e.g. character:*; no ratings",
             "default": []
           },
           "may_delete_media": {
@@ -2706,30 +3724,6 @@
           "asc"
         ],
         "title": "Order"
-      },
-      "Preferences": {
-        "properties": {
-          "hidden_filters": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 50,
-            "title": "Hidden Filters",
-            "description": "Search terms hidden from the default view unless a search mentions one of their tags; one term each, without '-', at most 200 characters",
-            "examples": [
-              [
-                "rating:private",
-                "category:refs"
-              ]
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "hidden_filters"
-        ],
-        "title": "Preferences"
       },
       "ProblemModel": {
         "properties": {
@@ -2798,6 +3792,20 @@
           "degrees"
         ],
         "title": "Rotation"
+      },
+      "RotationSupport": {
+        "properties": {
+          "supported": {
+            "type": "boolean",
+            "title": "Supported",
+            "description": "Whether the image can be turned without losing anything"
+          }
+        },
+        "type": "object",
+        "required": [
+          "supported"
+        ],
+        "title": "RotationSupport"
       },
       "ServerInfo": {
         "properties": {
@@ -3049,6 +4057,18 @@
           "role": {
             "$ref": "#/components/schemas/Role"
           },
+          "max_rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Rating",
+            "description": "Sees this rating and the more open ones; null: every rating"
+          },
           "restricted_tags": {
             "items": {
               "type": "string"
@@ -3078,6 +4098,7 @@
           "id",
           "username",
           "role",
+          "max_rating",
           "restricted_tags",
           "restrictions_active",
           "may_delete_media",
@@ -3200,6 +4221,43 @@
           "errors"
         ],
         "title": "ValidationProblemModel"
+      },
+      "VariantLink": {
+        "properties": {
+          "media_ids": {
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 2,
+            "title": "Media Ids",
+            "description": "The first one becomes the first variant you see"
+          }
+        },
+        "type": "object",
+        "required": [
+          "media_ids"
+        ],
+        "title": "VariantLink"
+      },
+      "VariantList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MediaObject"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "All variants you can see, this one included, the first one first; empty if there is no other"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "VariantList"
       },
       "VideoDetails": {
         "properties": {

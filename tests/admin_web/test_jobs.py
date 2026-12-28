@@ -14,6 +14,7 @@ from photobook_db.services.server_settings import SettingsChanges
 
 from ..helpers import wait_for_job
 from .conftest import post
+from .test_menu import current_section
 
 REFRESH = '<meta http-equiv="refresh" content="2">'
 
@@ -49,10 +50,10 @@ def test_overview_lists_running_and_finished_jobs_apart(admin_browser: TestClien
 def test_overview_without_jobs(admin_browser: TestClient) -> None:
     page = admin_browser.get("/admin").text
 
-    assert "No running jobs." in page and "No finished jobs." in page
+    assert "Running jobs" not in page and "No finished jobs." in page
     assert 'class="uploads"' not in page
     assert REFRESH not in page
-    assert not re.search(r'<p class="hint">\s*</p>', page)  # no empty line where the reload note would be
+    assert not re.search(r'<p class="hint">\s*</p>', page)
 
 
 def test_job_page_leads_back_to_the_overview(admin_browser: TestClient) -> None:
@@ -63,7 +64,7 @@ def test_job_page_leads_back_to_the_overview(admin_browser: TestClient) -> None:
     assert '<span class="status status-done">Done</span>' in page
     assert REFRESH not in page  # finished: nothing more to show
     assert '<a class="button back" href="/admin" aria-label="Back to Overview">' in page
-    assert '<a href="/admin" aria-current="page">Overview</a>' in page  # its tab
+    assert current_section(page) == "Overview"
 
 
 def test_unfinished_job_page_reloads_itself(admin_browser: TestClient) -> None:
@@ -103,7 +104,7 @@ def test_relayout_job_is_linked_from_the_settings(admin_browser: TestClient) -> 
 
 def test_removes_the_finished_jobs(admin_browser: TestClient) -> None:
     finished_job(admin_browser)
-    assert "24 hours after they finish." in admin_browser.get("/admin").text
+    assert "Successful ones go after 24 hours." in admin_browser.get("/admin").text
 
     response = post(admin_browser, "/admin/jobs/remove-finished")
 
@@ -120,6 +121,16 @@ def test_shows_a_meta_tags_job(admin_browser: TestClient) -> None:
 
     assert "Meta tags for the photos and videos stored before" in page
     assert "<dt>Tagged</dt><dd>0</dd>" in page
+
+
+def test_shows_a_camera_job(admin_browser: TestClient) -> None:
+    jobs = admin_browser.app.state.jobs
+    job = wait_for_job(jobs, jobs.submit(JobKind.CAMERA_INFO, {}, None).id)
+
+    page = admin_browser.get(f"/admin/jobs/{job.id}").text
+
+    assert "Camera and software of the photos stored before" in page
+    assert "<dt>Found in</dt><dd>0</dd>" in page
 
 
 def test_shows_which_files_failed(admin_browser: TestClient) -> None:

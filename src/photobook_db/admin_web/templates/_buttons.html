@@ -1,6 +1,8 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 
+{% from "_icons.html" import icon %}
+
 {# Back to the page above; it goes into the `back` block, beside the heading. #}
 {% macro back_button(href, description) %}
 <a class="button back" href="{{ href }}" aria-label="{{ description }}">
@@ -10,9 +12,45 @@
 </a>
 {% endmacro %}
 
-{# Icons for buttons that show no text; the button carries an aria-label and a title. #}
-{% macro pencil_icon() %}
-<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>
+{# Buttons that show only an icon: the name shows on hover. `label` says more to a screen reader, e.g. what it
+   removes. #}
+{% macro icon_submit(icon_name, name, label="", danger=false) %}
+<button type="submit" class="icon-button{% if danger %} danger{% endif %}" title="{{ name }}"
+        aria-label="{{ label or name }}">{{ icon(icon_name) }}</button>
 {% endmacro %}
 
+{% macro icon_link(href, icon_name, name, label="", danger=false) %}
+<a class="icon-button{% if danger %} danger{% endif %}" href="{{ href }}" title="{{ name }}"
+   aria-label="{{ label or name }}">{{ icon(icon_name) }}</a>
+{% endmacro %}
+
+{# Greyed out. A disabled button gets no mouse events, so the wrapper shows the reason on hover. #}
+{% macro icon_disabled(icon_name, label, reason) %}
+<span class="disabled-reason" title="{{ reason }}">
+    <button type="button" class="icon-button danger" aria-label="{{ label }}" disabled>{{ icon(icon_name) }}</button>
+</span>
+{% endmacro %}
+
+{# A question mark that explains more on hover, on focus and on a tap: under the line it stands in #}
+{% macro help(text) %}
+<span class="help" tabindex="0" role="img" aria-label="{{ text }}">{{ icon("help") }}</span>
+<span class="help-text" aria-hidden="true">{{ text }}</span>
+{% endmacro %}
+
+{# One step back or on; greyed out, but in its place, where there is none (href is none). #}
+{% macro step_button(href, name, rel) %}
+{% if href is none %}
+<button type="button" class="secondary" disabled>{{ name }}</button>
+{% else %}
+<a class="button secondary" href="{{ href }}" rel="{{ rel }}">{{ name }}</a>
+{% endif %}
+{% endmacro %}
+
+{# The same as an arrow #}
+{% macro arrow_button(href, name, rel, icon_name) %}
+{% if href is none %}
+<button type="button" class="icon-button" title="{{ name }}" aria-label="{{ name }}" disabled>{{ icon(icon_name) }}</button>
+{% else %}
+<a class="icon-button" href="{{ href }}" rel="{{ rel }}" title="{{ name }}" aria-label="{{ name }}">{{ icon(icon_name) }}</a>
+{% endif %}
+{% endmacro %}

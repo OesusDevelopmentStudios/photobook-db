@@ -1,10 +1,10 @@
 {# SPDX-License-Identifier: GPL-3.0-or-later #}
 {# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
 {% extends "page.html" %}
-{% from "_buttons.html" import back_button %}
+{% from "_buttons.html" import back_button, help, icon_submit %}
 {% block title %}{{ tag }}{% endblock %}
 {% block heading %}{{ kind | capitalize }} <code>{{ tag }}</code>{% endblock %}
-{% block back %}{{ back_button(tags_path, "Back to the namespace") }}{% endblock %}
+{% block back %}{{ back_button(tags_path, "Back to the ratings" if namespace.name == "rating" else "Back to the namespace") }}{% endblock %}
 {% block content %}
 <dl>
     <dt>Namespace</dt><dd><a href="{{ tags_path }}"><code>{{ namespace.name }}:</code></a></dd>
@@ -26,9 +26,22 @@ moves the affected files to their new folders.
 {% endif %}
 
 {% if owners_allowed and admin_may_change %}
-<h2>Owner</h2>
+<div class="toolbar">
+    <h2>Owner</h2>
+    {% if tag.namespace == "copyright" %}
+    {{ help("It stays this tag. Its photos and videos, and those of the tags it owns, get the owner's copyright tag "
+            ~ "too.") }}
+    {% else %}
+    {{ help("Every photo and video with the tag gets the owned tag instead. If that tag exists, the two merge.") }}
+    {% endif %}
+</div>
 {% if tag.owner %}
-<p>Owned by <a href="{{ owner_path }}"><code>copyright:{{ tag.owner }}</code></a>.</p>
+<form method="post" action="{{ tag_path }}/owner" class="field-with-button">
+    <span>Owned by <a href="{{ owner_path }}"><code>copyright:{{ tag.owner }}</code></a></span>
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="owner" value="">
+    {{ icon_submit("remove", "Remove Owner") }}
+</form>
 {% else %}
 <p>No owner.</p>
 {% endif %}
@@ -37,17 +50,8 @@ moves the affected files to their new folders.
     <input name="owner" required list="owners" autocomplete="off" spellcheck="false" aria-label="Owner"
            placeholder="An owner, such as a studio or an artist" value="{{ typed_owner }}">
     <datalist id="owners">{% for name in owner_names %}<option value="{{ name }}">{% endfor %}</datalist>
-    <button type="submit">{{ "Change Owner" if tag.owner else "Set Owner" }}</button>
+    {{ icon_submit("apply", "Change Owner" if tag.owner else "Set Owner") }}
 </form>
-{% if tag.owner %}
-<form method="post" action="{{ tag_path }}/owner">
-    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-    <input type="hidden" name="owner" value="">
-    <button type="submit" class="secondary">Remove Owner</button>
-</form>
-{% endif %}
-<p class="hint">Every photo and video with the tag gets the owned tag instead, after asking; if that tag exists, the two
-merge.</p>
 {% endif %}
 
 {% if owned is not none %}
@@ -65,7 +69,11 @@ merge.</p>
 {% endif %}
 
 {% if takes_implications and admin_may_change %}
-<h2>Implies</h2>
+<div class="toolbar">
+    <h2>Implies</h2>
+    {{ help("Every photo and video with the " ~ kind ~ " gets these tags too, now and from now on. They keep them when "
+            ~ "the implication goes.") }}
+</div>
 {% if implies %}
 <table>
     {% for implied, path in implies %}
@@ -75,7 +83,7 @@ merge.</p>
             <form method="post" action="{{ tag_path }}/implications/remove">
                 <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
                 <input type="hidden" name="implied" value="{{ implied }}">
-                <button type="submit" class="secondary" aria-label="Remove {{ implied }}">Remove</button>
+                {{ icon_submit("remove", "Remove", "Remove " ~ implied) }}
             </form>
         </td>
     </tr>
@@ -91,13 +99,17 @@ merge.</p>
 {% endif %}
 <form method="post" action="{{ tag_path }}/implications" class="field-with-button">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-    <input name="implied" required autocomplete="off" spellcheck="false" aria-label="Implied tag"
-           placeholder="A tag its photos and videos get too, e.g. category:artwork" value="{{ typed_implied }}">
-    <button type="submit">Add</button>
+    <select name="implied_namespace" aria-label="Namespace of the implied tag" data-suggests="implied-tag">
+        {% for name in implied_namespaces %}
+        <option value="{{ name }}"{% if name == implied_namespace %} selected{% endif %}>{{ name }}:</option>
+        {% endfor %}
+    </select>
+    <input id="implied-tag" name="implied" required list="implied-tags" autocomplete="off" spellcheck="false"
+           aria-label="Implied tag" placeholder="Tag" value="{{ typed_implied }}">
+    <datalist id="implied-tags">{% for name in suggestions %}<option value="{{ name }}">{% endfor %}</datalist>
+    {{ icon_submit("add", "Add") }}
 </form>
-<p class="hint">Every photo and video with the {{ kind }} gets the tags it implies, now and from now on; a tag without a
-namespace is a general one. They keep them when the implication goes. Album, meta and copyright tags neither imply nor
-are implied.</p>
+<script src="/admin/static/tag-suggestions.js"></script>
 
 <h2>Implied by</h2>
 {% if implied_by %}
@@ -108,25 +120,27 @@ are implied.</p>
 {% endif %}
 
 {% if admin_may_change %}
-<h2>Rename</h2>
+<div class="toolbar">
+    <h2>Rename</h2>
+    {{ help("The name of an existing " ~ kind ~ " merges the two, after asking. Restricted tags follow.") }}
+</div>
 <form method="post" action="{{ tag_path }}/rename" class="field-with-button">
     <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
     <input type="hidden" name="from_tag_page" value="true">
     <input name="new_tag" required autocomplete="off" spellcheck="false" aria-label="New name" value="{{ new_tag }}">
-    <button type="submit">Rename</button>
+    {{ icon_submit("apply", "Rename") }}
 </form>
-<p class="hint">Renaming to an existing {{ kind }} merges the two, after asking. A tag stays in its namespace. Restricted
-tags and hidden filters follow.</p>
 
-<h2>Delete</h2>
-{% if owned is not none %}
-<p>Deletes the owner, after asking. The tags it owns stay, without an owner; one whose name a tag without owner has
-already merges into it.</p>
-{% else %}
-<p>Takes the {{ kind }} off its photos and videos and deletes it, after asking.</p>
-{% endif %}
+<div class="toolbar">
+    <h2>Delete</h2>
+    {% if owned is not none %}
+    {{ help("The tags it owns stay, without an owner. One whose name exists without an owner merges into that.") }}
+    {% else %}
+    {{ help("Its photos and videos stay, without the " ~ kind ~ ".") }}
+    {% endif %}
+</div>
 <a class="button danger" href="{{ tag_path }}/delete">Delete {{ tag }}…</a>
 {% else %}
-<p class="hint">The server sets the {{ namespace.name }} tags from the files, so they cannot be renamed or deleted.</p>
+<p class="hint">The server sets the {{ namespace.name }} tags from the files.</p>
 {% endif %}
 {% endblock %}

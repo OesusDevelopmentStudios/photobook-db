@@ -1,0 +1,49 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later #}
+{# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios #}
+{% extends "page.html" %}
+{% from "_buttons.html" import arrow_button %}
+{# Above and below the table #}
+{% macro page_steps(page, pages) %}
+{% if pages > 1 %}
+{% set address = "/admin/duplicates?page=" %}
+<nav class="page-steps" aria-label="Pages">
+    {{ arrow_button(address ~ (page - 1) if page > 1 else none, "Previous page", "prev", "previous") }}
+    <span>Page {{ page | number }}/{{ pages | number }}</span>
+    {{ arrow_button(address ~ (page + 1) if page < pages else none, "Next page", "next", "next") }}
+</nav>
+{% endif %}
+{% endmacro %}
+{% block title %}Duplicates{% endblock %}
+{% block heading %}Duplicates{% endblock %}
+{% block content %}
+{% include "_decided.html" %}
+{% if sets %}
+<div class="tile found">
+    <span class="tile-name">Found</span>
+    <strong>{{ set_count | number }}</strong>
+</div>
+{{ page_steps(page, pages) }}
+<table class="duplicates">
+    <tr><th>Photos and videos</th><th class="number">Number</th><th class="number">Likeness</th></tr>
+    {% for one in sets %}
+    <tr>
+        <td class="thumbnails">
+            <a href="/admin/duplicates/{{ one.media_ids[0] }}" aria-label="Compare {{ one.media_ids | length }}">
+                {% for media_id in one.media_ids[:max_thumbnails] %}
+                <img src="/admin/duplicates/media/{{ media_id }}/thumbnail" alt="" loading="lazy">
+                {% endfor %}
+                {% if one.media_ids | length > max_thumbnails %}
+                <span class="hint">+{{ one.media_ids | length - max_thumbnails }} more</span>
+                {% endif %}
+            </a>
+        </td>
+        <td class="number">{{ one.media_ids | length }}</td>
+        <td class="number">{{ one.likeness | likeness }}</td>
+    </tr>
+    {% endfor %}
+</table>
+{{ page_steps(page, pages) }}
+{% else %}
+<p class="hint">No duplicates found.</p>
+{% endif %}
+{% endblock %}

@@ -5,7 +5,7 @@ import logging
 from typing import Any
 
 from photobook_db.services.jobs._service import JobContext, JobInfo, JobKind, JobsService
-from photobook_db.services.media import MediaService
+from photobook_db.services.media import DeletionsService, MediaService
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.storage import StorageService
 
@@ -16,37 +16,49 @@ class Purge:
     """Deletes for good the media of deletions that can no longer be undone: file, previews, record."""
 
     def __init__(
-        self, jobs: JobsService, media: MediaService, storage: StorageService, previews: PreviewsService
+        self,
+        jobs: JobsService,
+        media: MediaService,
+        deletions: DeletionsService,
+        storage: StorageService,
+        previews: PreviewsService,
     ) -> None:
         self._jobs = jobs
         self._media = media
+        self._deletions = deletions
         self._storage = storage
         self._previews = previews
 
     def start_if_needed(self) -> JobInfo | None:
         """None if nothing has expired, or the job is queued or running already."""
-        if self._jobs.has_unfinished_job(JobKind.PURGE_DELETIONS) or not self._media.expired_deletion_ids():
+        if self._jobs.has_unfinished_job(JobKind.PURGE_DELETIONS) or not self._deletions.expired_deletion_ids():
             return None
 
         return self._jobs.submit(JobKind.PURGE_DELETIONS, {}, None)
 
     def run(self, context: JobContext) -> dict[str, Any]:
-        """Safe to run again after a stop: what is gone is not looked for again."""
-        work = [(deletion_id, self._media.media_ids_of_deletion(deletion_id))
-                for deletion_id in self._media.expired_deletion_ids()]
-        total = sum(len(media_ids) for _deletion_id, media_ids in work)
-        removed = 0
+        """Safe to run again after a stop: what is gone is not looked for again. Looks at each file again just before
+        it goes: the admin may have set more days meanwhile, and brought some back. Also takes what is over only
+        since the job started, as no second job is queued beside it."""
+        total = done = removed = 0
         failed: list[dict[str, Any]] = []
-        context.report_progress(0, total)
-        for deletion_id, media_ids in work:
-            for media_id in media_ids:
-                if not self._remove(media_id):
-                    failed.append({"media_id": media_id, "code": "file_not_removed"})
+        context.report_progress(done, total)
+        while work := [(deletion_id, self._deletions.media_ids_of_deletion(deletion_id))
+                       for deletion_id in self._deletions.expired_deletion_ids()]:
+            total += sum(len(media_ids) for _deletion_id, media_ids in work)
+            for deletion_id, media_ids in work:
+                for media_id in media_ids:
+                    if self._deletions.is_deletion_over(media_id):
+                        if not self._remove(media_id):
+                            failed.append({"media_id": media_id, "code": "file_not_removed"})
 
-                removed += 1
-                context.report_progress(removed, total)
+                        removed += 1
 
-            self._media.remove_deletion(deletion_id)
+                    done += 1
+                    context.report_progress(done, total)
+
+                if not self._deletions.media_ids_of_deletion(deletion_id):
+                    self._deletions.remove_deletion(deletion_id)
 
         return {"removed": removed, "failed": failed}
 

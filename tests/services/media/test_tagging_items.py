@@ -5,22 +5,15 @@
 its category changes."""
 
 import sqlite3
-from pathlib import Path
 
 import pytest
 from sqlalchemy import event, text
 
-from photobook_db.db import Database
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import AutomaticChange, _service
 from photobook_db.services.tags import TagName
 
 from .origins_library import TAGGED, Library
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 @pytest.fixture
@@ -64,7 +57,7 @@ def test_tells_of_items_that_come_back(library: Library, events: list[tuple[str,
     delete(library, first, second)
     events.clear()
 
-    library.media.undo_deletion(7)
+    library.deletions.undo_deletion(7)
 
     assert events == [("new", [first, second])]
 
@@ -76,7 +69,7 @@ def test_tells_of_an_item_that_comes_back_with_an_upload(
     delete(library, item)
     events.clear()
 
-    library.media.undo_media_deletion(item, [TagName("general", "kid")])
+    library.deletions.undo_media_deletion(item, [TagName("general", "kid")])
 
     assert ("new", [item]) in events
 

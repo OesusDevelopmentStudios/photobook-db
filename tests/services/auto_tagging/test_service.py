@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
-from photobook_db.db import Database
 from photobook_db.services.auto_tagging import AutoTagging, CategoryState, Fingerprints, HardwareCheck, Suitability
 from photobook_db.services.auto_tagging import _service
 from photobook_db.services.auto_tagging._availability import GIB, Machine
@@ -56,6 +55,7 @@ class FakeTagger:
         self.applied: Callable[[ApplyRequest], ApplyResult] = lambda request: ApplyResult(
             [[] for _ in request.pictures], [[] for _ in request.pictures]
         )
+        self.duplicate_searches = 0
         self.fails = False
         self.stopped = False
         self.automatic = "drawings"  # the model it would choose under Automatic
@@ -79,6 +79,13 @@ class FakeTagger:
     def apply(self, request: ApplyRequest) -> ApplyResult:
         assert not self.store.missing(MODELS[request.model].key, request.pictures)  # the server sends what it read
         return self.applied(request)
+
+    def find_duplicates(self) -> int:
+        if self.fails:
+            raise TaggerFailed("the test broke it")
+
+        self.duplicate_searches += 1
+        return 0
 
     def end_if_idle(self) -> None:
         pass
@@ -145,11 +152,6 @@ class Setup:
             assert steps < 100
 
         return steps
-
-
-@pytest.fixture
-def library(database: Database, tmp_path: Path) -> Library:
-    return Library(database, tmp_path)
 
 
 @pytest.fixture
@@ -314,6 +316,23 @@ def test_tagging_adds_what_it_learned_and_takes_back_its_own(setup: Setup) -> No
     assert setup.auto_tagging.state(TAGGED).additions == {"general:house": 1}
 
 
+def test_what_it_added_is_counted_also_after_it_learned_again(setup: Setup) -> None:
+    items = [setup.library.add_media(colour, ("general:summer",)).id for colour in ("red", "blue")]
+    setup.library.add_media("green", ("general:house",))
+    setup.turn_on()
+    setup.tagger.learned = adding("general:house", 0, 1)
+    setup.run()
+    assert setup.auto_tagging.automatic_tag_counts(TAGGED) == {"general:house": 2}
+    setup.library.give(items[0], "kept", "general:house")
+
+    setup.tagger.learned = adding("general:house")  # every item has it now
+    setup.turn_on(skip=("general:sketch",))
+    setup.run()
+
+    assert setup.auto_tagging.state(TAGGED).additions == {"general:house": 0}
+    assert setup.auto_tagging.automatic_tag_counts(TAGGED) == {"general:house": 1}
+
+
 def test_learning_only_shows_what_it_would_add(setup: Setup) -> None:
     item = setup.library.add_media("red", ("general:summer",)).id
     setup.turn_on("learning")
@@ -471,8 +490,67 @@ def test_the_taggers_own_changes_do_not_make_it_learn_again(setup: Setup) -> Non
     setup.tagger.learn_requests.clear()
 
     setup.clock.now += 2 * LEARN_AT_MOST_EVERY_SECONDS
+    setup.run()
+
+    assert setup.tagger.learn_requests == []
+
+
+def test_looks_for_duplicates_once_everything_is_read_and_learned(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pictures = reading_five(setup, monkeypatch)
+    learned: list[int] = []
+    setup.tagger.learned = lambda request: learned.append(setup.tagger.duplicate_searches) or LearnResult("drawings")
+
+    setup.run()
+
+    assert read(setup.fingerprints, "drawings", pictures) == set(pictures)
+    assert learned == [0]  # not before it had learned
+    assert setup.tagger.duplicate_searches == 1
+
+
+def test_looks_for_duplicates_again_10_minutes_after_the_last_new_picture_but_once_an_hour(setup: Setup) -> None:
+    learned_once(setup)
+    setup.clock.now += LEARN_AT_MOST_EVERY_SECONDS - LEARN_AFTER_CHANGES_SECONDS - 60
+    setup.library.add_media("blue")
+    setup.run()  # reads it
+    assert setup.tagger.duplicate_searches == 1
+
+    for seconds, searches in ((LEARN_AFTER_CHANGES_SECONDS, 1), (59, 1), (1, 2)):  # an hour is over only at the end
+        setup.clock.now += seconds
+        setup.run()
+        assert setup.tagger.duplicate_searches == searches
+
+    setup.clock.now += 2 * LEARN_AT_MOST_EVERY_SECONDS
+    setup.run()
+    assert setup.tagger.duplicate_searches == 2  # nothing new to compare
+
+
+def test_looks_for_no_duplicates_while_every_category_is_off(setup: Setup) -> None:
+    setup.library.add_media("red")
+    setup.turn_on("off")
 
     assert setup.run() == 0
+    assert setup.started_with == []
+
+
+def test_a_failed_search_for_duplicates_is_tried_again_after_the_pause(setup: Setup) -> None:
+    setup.library.add_media("red", ("general:house",))
+    setup.turn_on()
+    find_duplicates = setup.tagger.find_duplicates
+
+    def failing() -> int:
+        raise TaggerFailed("the test broke it")
+
+    setup.tagger.find_duplicates = failing
+    setup.run()
+    setup.tagger.find_duplicates = find_duplicates
+    assert setup.run() == 0
+
+    setup.clock.now += RETRY_AFTER_FAILURE_SECONDS
+
+    assert setup.run() == 1
+    assert setup.tagger.duplicate_searches == 1
 
 
 def test_a_settings_change_is_learned_at_once(setup: Setup) -> None:
@@ -482,6 +560,58 @@ def test_a_settings_change_is_learned_at_once(setup: Setup) -> None:
 
     assert setup.run() > 0
     assert setup.tagger.learn_requests[0].numbers["drawings"] == (80, 90)
+
+
+def changing_once(
+    answer: Callable[[LearnRequest], LearnResult], change: Callable[[], None]
+) -> Callable[[LearnRequest], LearnResult]:
+    """Answers so, but someone changes a setting while it works on the first request."""
+    changes = [change]
+
+    def answering(request: LearnRequest) -> LearnResult:
+        if changes:
+            changes.pop()()
+        return answer(request)
+
+    return answering
+
+
+def test_a_category_turned_on_while_it_learns_gets_its_tags(setup: Setup) -> None:
+    lacks = setup.library.add_media("red", ("general:summer",)).id
+    setup.library.add_media("blue", ("general:house",))
+    setup.turn_on("learning")
+    setup.tagger.learned = changing_once(adding("general:house", 0), setup.turn_on)
+
+    setup.run()
+
+    assert setup.library.origins(lacks) == {"general:house": "auto", "general:summer": "user"}
+    assert setup.auto_tagging.state(TAGGED).learned_at == setup.clock.now
+    assert len(setup.tagger.learn_requests) == 3  # one of them asked for the pictures
+
+
+def test_what_it_learned_with_settings_changed_meanwhile_is_not_added(setup: Setup) -> None:
+    lacks = setup.library.add_media("red", ("general:summer",)).id
+    setup.library.add_media("blue", ("general:house",))
+    setup.turn_on()
+    answers = [adding("general:house", 0), adding("general:house")]  # the changed settings leave the item alone
+    setup.tagger.learned = changing_once(
+        lambda request: answers.pop(0)(request), lambda: setup.turn_on(skip=("general:sketch",))
+    )
+
+    setup.run()
+
+    assert answers == []
+    assert setup.library.origins(lacks) == {"general:summer": "user"}
+
+
+def test_a_model_changed_while_it_asks_for_pictures_reads_none_for_the_one_before(setup: Setup) -> None:
+    setup.library.add_media("red", ("general:house",))
+    setup.turn_on(model="drawings")
+    setup.tagger.learn = changing_once(setup.tagger.learn, lambda: setup.turn_on(model="photos"))
+
+    setup.run()
+
+    assert setup.tagger.read_requests == [("photos", 1)]
 
 
 def test_a_categorys_changed_terms_are_learned_at_once(setup: Setup) -> None:
@@ -558,7 +688,7 @@ def test_a_new_item_read_before_is_not_read_again(setup: Setup) -> None:
         connection.exec_driver_sql(f"UPDATE media SET deletion_id = 1 WHERE id = {item}")
     setup.tagger.read_requests.clear()
 
-    setup.library.media.undo_deletion(1)  # new to the tagger
+    setup.library.deletions.undo_deletion(1)  # new to the tagger
     setup.auto_tagging.step()
 
     assert setup.tagger.read_requests == []
@@ -795,7 +925,7 @@ def test_under_automatic_before_a_model_is_chosen_they_lack_what_the_first_compa
     assert setup.auto_tagging.state(TAGGED).too_few == {"general:house": TooFewExamples(7, 14)}
 
 
-@pytest.mark.parametrize(
+turned_off_meanwhile = pytest.mark.parametrize(
     "turning_off",
     [
         lambda setup: setup.library.auto_tagging.turn(False),
@@ -805,6 +935,9 @@ def test_under_automatic_before_a_model_is_chosen_they_lack_what_the_first_compa
     ],
     ids=["switch", "category off", "category in preview", "category deleted"],
 )
+
+
+@turned_off_meanwhile
 def test_nothing_is_added_if_the_admin_turns_it_off_while_it_learns(
     setup: Setup, turning_off: Callable[[Setup], None]
 ) -> None:
@@ -812,18 +945,30 @@ def test_nothing_is_added_if_the_admin_turns_it_off_while_it_learns(
     library = setup.library
     library.add_media("red", ("general:house",))
     item = library.add_media("green", ("general:barn",))
-    learned = adding("general:house", 1)
-
-    def learning_while_turned_off(request: LearnRequest) -> LearnResult:
-        turning_off(setup)
-        return learned(request)
-
-    setup.tagger.learned = learning_while_turned_off
+    setup.tagger.learned = changing_once(adding("general:house", 1), lambda: turning_off(setup))
     setup.turn_on()
 
     setup.run()
 
     assert library.auto_tags(item.id) == []
+
+
+@turned_off_meanwhile
+def test_a_new_item_gets_nothing_if_the_admin_turns_it_off_while_it_works(
+    setup: Setup, turning_off: Callable[[Setup], None]
+) -> None:
+    learned_once(setup)
+    applied = applying("general:house")
+
+    def applying_while_turned_off(request: ApplyRequest) -> ApplyResult:
+        turning_off(setup)
+        return applied(request)
+
+    setup.tagger.applied = applying_while_turned_off
+    item = setup.library.add_media("green", ("general:barn",))
+    setup.auto_tagging.step()
+
+    assert setup.library.auto_tags(item.id) == []
 
 
 def test_removing_the_automatic_tags_moves_the_files_whose_path_named_one(setup: Setup) -> None:

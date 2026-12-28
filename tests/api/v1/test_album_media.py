@@ -107,9 +107,9 @@ def test_a_restricted_item_stays_out_of_its_album(
     assert found(client, restricted, album="trip", sort="album") == [trip["hills"]]
 
 
-def albums(client: TestClient, headers: dict[str, str], **params: object) -> list[tuple[str, int, int, str]]:
-    items = client.get("/api/v1/albums", params=params, headers=headers).json()["items"]
-    return [(item["name"], item["media_count"], item["cover"]["id"], item["last_changed_at"]) for item in items]
+def albums(client: TestClient, headers: dict[str, str]) -> list[tuple[str, int, int, str]]:
+    items = client.get("/api/v1/albums", headers=headers).json()["items"]
+    return [(item["tag"], item["media_count"], item["cover"]["id"], item["last_changed_at"]) for item in items]
 
 
 def test_lists_the_albums_most_recently_changed_first(
@@ -121,24 +121,6 @@ def test_lists_the_albums_most_recently_changed_first(
     assert trip_album == ("trip", 3, trip["lake"], "2025-02-01T00:00:00Z")  # its first image is the cover
     cover = client.get("/api/v1/albums", headers=admin_headers).json()["items"][1]["cover"]
     assert cover == {"id": trip["lake"], "thumbnail": f"/api/v1/media/{trip['lake']}/thumbnail"}
-
-
-def test_leaves_out_albums_with_hidden_media_unless_asked(
-    client: TestClient, admin_headers: dict[str, str], trip: dict[str, int]
-) -> None:
-    client.put("/api/v1/preferences", json={"hidden_filters": ["album:holiday"]}, headers=admin_headers)
-
-    assert [album[0] for album in albums(client, admin_headers)] == ["trip"]
-    assert [album[0] for album in albums(client, admin_headers, include_hidden=True)] == ["holiday", "trip"]
-
-
-def test_an_album_with_one_hidden_item_is_left_out_whole(
-    client: TestClient, admin_headers: dict[str, str], trip: dict[str, int]
-) -> None:
-    client.put("/api/v1/preferences", json={"hidden_filters": ["general:summer"]}, headers=admin_headers)
-
-    assert albums(client, admin_headers) == []  # lake and beach in trip, city in holiday
-    assert [album[1] for album in albums(client, admin_headers, include_hidden=True)] == [1, 3]  # all of them counted
 
 
 def test_moves_within_an_album_and_reads_it_back(
@@ -160,34 +142,3 @@ def test_a_move_names_what_moves(client: TestClient, admin_headers: dict[str, st
     )
 
     assert response.status_code == 422
-
-
-def test_renames_an_album_and_keeps_its_order(
-    client: TestClient, user_headers: dict[str, str], admin_headers: dict[str, str], trip: dict[str, int]
-) -> None:
-    response = client.post("/api/v1/albums/trip/rename", json={"name": "Summer Trip"}, headers=user_headers)
-
-    assert (response.status_code, response.json()) == (200, {"name": "summer_trip"})  # as the tag rules write it
-    in_order = [trip["lake"], trip["hills"], trip["beach"]]
-    assert found(client, admin_headers, album="summer_trip", sort="album") == in_order
-    assert found(client, admin_headers, album="trip") == []
-
-
-@pytest.mark.parametrize(
-    ("new_name", "status", "code"),
-    [("holiday", 409, "album_exists"), ("Holiday", 409, "album_exists"), ("a/b", 422, "invalid_tag")],
-    ids=["taken", "taken, written otherwise", "invalid"],
-)
-def test_refuses_a_name_that_will_not_do(
-    client: TestClient, user_headers: dict[str, str], trip: dict[str, int], new_name: str, status: int, code: str
-) -> None:
-    response = client.post("/api/v1/albums/trip/rename", json={"name": new_name}, headers=user_headers)
-
-    assert (response.status_code, response.json()["code"]) == (status, code)
-    assert len(found(client, user_headers, album="trip")) == 3  # nothing changed
-
-
-def test_an_unknown_album_is_not_found(client: TestClient, user_headers: dict[str, str]) -> None:
-    response = client.post("/api/v1/albums/nowhere/rename", json={"name": "x"}, headers=user_headers)
-
-    assert response.status_code == 404

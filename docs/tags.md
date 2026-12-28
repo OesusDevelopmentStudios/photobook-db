@@ -2,7 +2,7 @@
 
 Every photo and video in photobook-db is described by its tags. You add them in the Photobook app; the server
 arranges the files in folders by some of them and keeps the vocabulary. As the admin, you manage that vocabulary in
-the web admin under **Namespaces**: add, rename, merge and delete tags, give tags an owner, and say which tags imply
+the web admin under **Media Tags**: add, rename, merge and delete tags, give tags an owner, and say which tags imply
 others. In the auto-tagging edition the server also adds tags by itself, as it learned them: see
 [Auto tagging](auto-tagging.md).
 
@@ -14,15 +14,39 @@ A tag is written `namespace:name`, e.g. `author:sample_artist` or `general:beach
 | Namespace | Tags per photo or video | What it holds |
 |---|---|---|
 | `category` | one | `photo` or `artwork`; the admin may add values |
-| `rating` | one | `public` or `private`; the admin may add values |
+| `rating` | always one | who may see it, from most open to strictest: `public`, `private`, then the admin's own |
 | `author` | any number | who made it |
 | `character` | any number | who is in it |
 | `general` | any number | anything else |
 | `album` | any number | the albums it is in, in their own order |
-| `meta` | any number | set by the server from the file (e.g. `meta:video`); nobody else changes them |
-| `copyright` | any number | the owners of its other tags (see below); set by the server |
+| `meta` | any number | set by the server: the year it was taken (`meta:2015`) and facts of the file (e.g. `meta:video`) |
+| `copyright` | any number | whose it is: set by hand, and by the owners of its other tags (see below) |
 
-Add namespaces of your own on the Namespaces page, with one tag or any number per photo or video. The library's
+Every photo and video has a rating: without one it gets the most open. Another rating replaces it, but it cannot be
+taken off. When the admin deletes a rating, its photos and videos get the next stricter one, or the next more open one
+if it was the strictest.
+
+The update to 0.4.0 gives photos and videos that had no rating a new one, `unrated`. It is the most open, so everybody
+still sees them. Search for `rating:unrated` to give them other ratings; it can be moved, renamed and deleted like any
+other.
+
+The admin orders, adds, renames and deletes them on the **Ratings** page. If a new order would let a user see more, it
+asks first and names them.
+
+Each user can have a **highest rating** (under **Users**): they see photos and videos up to it, and the stricter ones do
+not exist for them. When that rating is deleted, the user's limit becomes the next more open one, so nobody sees more.
+
+Albums have tags of their own too, on the **Album Tags** page: `category` (one; the admin sets its values), `general`,
+`copyright`, `meta` (set by the server: the year of its oldest photo or video) and namespaces you add. They are apart
+from the photos' and videos' tags, even where a namespace has the same name, and have no owners or implications. The
+`album` tags of photos and videos stay under **Media Tags**.
+
+An album is as strict as its strictest photo or video. For a user below that, the album does not exist: not in the
+list, not as a tag and not in a search. Its photos and videos they may see are still there, outside of it. An album
+can also have a rating of its own; a more open one shows the album, but never a photo or video above the user's highest
+rating. With `{album}` in the path template, a file's path still names the album.
+
+Add namespaces of your own on the Media Tags page, with one tag or any number per photo or video. The library's
 folders follow the path template in Settings, by default `{category}/{author}/{year}`: renaming a tag of a namespace
 in it moves the files, in a job the page links to.
 
@@ -40,9 +64,18 @@ custom namespaces without fixed values.
 
 - Users give a tag an owner by typing `hero@studio_a` like any tag; a new owner is made by using it.
 - A photo or video gets a `copyright:` tag for each owner of its tags, by itself: `character:hero@studio_a` brings
-  `copyright:studio_a`. Nobody sets copyright tags by hand.
+  `copyright:studio_a`. It cannot be taken off while a tag of that owner is there, and goes with the last of them.
+- Users can also set `copyright:studio_a` by hand, with or without such tags. Then it stays until someone takes it off.
 - Searching for `hero` finds every owner's hero and the one without an owner; `hero@studio_a` finds only that one;
   `copyright:studio_a` finds everything of that owner's.
+- An owner can have an owner of its own, one level up: a game of a studio is `copyright:game_a@studio_a`, typed so when
+  the game's tag is new. Then `hero@game_a` brings both `copyright:game_a` and `copyright:studio_a`, and a search for
+  `hero@studio_a` finds `hero@game_a` too, as do restrictions and the tagger's terms; typing `hero@stu` suggests it. A
+  copyright name is one tag: typed without its owner, it is still the game of that studio, and typing another owner is
+  refused. An owner that has an owner owns no other owner, so there are two levels at most.
+- On an owner's page, **Owner** sets, changes or removes the owner of the owner itself (the game's studio); its photos
+  and videos and those of its tags follow, and restricted tags keep hiding what they hid. A studio renamed, merged
+  into another or deleted takes its games along, or leaves them without an owner.
 - On a tag's page, **Owner** sets, changes or removes the owner of every photo and video with the tag at once. It asks
   first; if `hero@studio_a` exists already, the two merge.
 - An owner's own page (`copyright:studio_a`) lists the tags it owns. Renaming the owner renames all of them
@@ -75,9 +108,8 @@ A tag can **imply** others: every photo and video with `house` also gets `buildi
   one-tag namespace, it gets none of them. Another tag's implication that would give the same photos and videos
   another value of such a namespace is dropped. The question before the merge lists everything that goes.
 - **Delete** takes a tag off every photo and video, after asking, and deletes its implications both ways.
-- Restricted tags (User Management) and the hidden filters of apps before 0.3.2 follow renames, merges and
-  deletions. A restriction is never loosened: where a rename leaves other tags of the old name (another owner's), the
-  restriction keeps them too.
+- Restricted tags (under **Users**) follow renames, merges and deletions. A restriction is never loosened: where a
+  rename leaves other tags of the old name (another owner's), the restriction keeps them too.
 
 ## Tags from before 0.3.2
 
@@ -89,4 +121,4 @@ used either:
 - Any other `@` becomes `_`: `album:trip@home` is now `album:trip_home`. If that tag exists already, the two merge.
 - A namespace of your own called `copyright` is now `old_copyright`, with all its tags, also in the path template.
 
-Restricted tags and hidden filters follow these changes, so nobody sees more than before. The update moves no files.
+Restricted tags follow these changes, so nobody sees more than before. The update moves no files.

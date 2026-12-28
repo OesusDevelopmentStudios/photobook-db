@@ -6,6 +6,7 @@ through a folder both share (/manage in the container)."""
 
 from photobook_db.services.server_management._service import (
     MOVE_RESTART_TIME,
+    DiskSpace,
     HostFolder,
     HostFolders,
     ManagementState,
@@ -17,6 +18,7 @@ from photobook_db.services.server_management._status import HelperRequest, Helpe
 
 __all__ = [
     "MOVE_RESTART_TIME",
+    "DiskSpace",
     "HelperRequest",
     "HelperStatus",
     "HostFolder",

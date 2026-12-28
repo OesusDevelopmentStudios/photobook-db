@@ -8,7 +8,8 @@ from pathlib import Path, PurePosixPath
 
 from photobook_db.db import SettingsStore
 from photobook_db.services.access import Restrictions
-from photobook_db.services.media import MediaRecord, MediaService, NewMedia, duplicate_media
+from photobook_db.services.media import DeletionsService, MediaRecord, MediaService, NewMedia, duplicate_media
+from photobook_db.services.importer._camera_info import CameraInfo
 from photobook_db.services.importer._inspection import (
     MediaFacts,
     file_sha256,
@@ -21,7 +22,7 @@ from photobook_db.services.importer._meta_tags import meta_tags
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.storage import StorageService, file_name
-from photobook_db.services.tags import TagName, TagsService
+from photobook_db.services.tags import TagName, TagsService, year_tag
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
 
@@ -67,6 +68,7 @@ class ImporterService:
     def __init__(
         self,
         media: MediaService,
+        deletions: DeletionsService,
         tags: TagsService,
         storage: StorageService,
         previews: PreviewsService,
@@ -75,6 +77,7 @@ class ImporterService:
         now: Callable[[], datetime] = local_now,
     ) -> None:
         self._media = media
+        self._deletions = deletions
         self._tags = tags
         self._storage = storage
         self._previews = previews
@@ -113,7 +116,7 @@ class ImporterService:
         422 checksum_mismatch or 422 invalid_tag (also for a restricted tag); nothing is stored then. The server adds
         the file's meta tags; meta tags in the metadata raise 422 tag_read_only."""
         try:
-            sha256, tags, facts, taken_at = self._checked_upload(incoming, metadata, restrictions)
+            sha256, given_tags, tags, facts, taken_at = self._checked_upload(incoming, metadata, restrictions)
         except _DeletedCopy as deleted:
             return self._bring_back(deleted.media_id, metadata, restrictions)
 
@@ -123,7 +126,7 @@ class ImporterService:
         stored_path = self._storage.store_incoming(incoming, library_path)
         new_media = self._new_media(metadata, sha256, facts, taken_at, stored_path, user_id)
         try:
-            return self._media.create_media(new_media, tags)
+            return self._media.create_media(new_media, given_tags)
         except Exception:
             self._storage.delete_library_file(stored_path)
             if self._media.find_id_by_sha256(sha256) is None:  # not another upload of the same file
@@ -134,6 +137,10 @@ class ImporterService:
     def meta_tags_of(self, path: Path) -> list[TagName]:
         """Raises 415 unsupported_media_type."""
         return meta_tags(self._inspect(path))
+
+    def camera_info_of(self, path: Path) -> CameraInfo:
+        """Raises 415 unsupported_media_type."""
+        return self._inspect(path).camera
 
     def _inspect(self, path: Path) -> MediaFacts:
         """Raises 415 unsupported_media_type."""
@@ -155,19 +162,21 @@ class ImporterService:
 
     def _checked_upload(
         self, incoming: Path, metadata: UploadMetadata, restrictions: Restrictions
-    ) -> tuple[str, list[TagName], MediaFacts, TakenAt]:
-        """Everything that can refuse an upload, before anything is stored."""
+    ) -> tuple[str, list[TagName], list[TagName], MediaFacts, TakenAt]:
+        """Everything that can refuse an upload, before anything is stored. Its tags as given, with those of the file,
+        and as they end up."""
         try:
             sha256 = file_sha256(incoming)
             _check_client_sha256(metadata.client_sha256, sha256)
             self._check_not_duplicate(sha256, restrictions)
             facts = self._inspect(incoming)
             self._check_size(incoming, facts)
-            tags = self._tags.resolve_tags(list(metadata.tags))
-            tags += meta_tags(facts)
+            given_tags = self._tags.resolve_tags(list(metadata.tags))
+            restrictions.check_tags_given(given_tags)
             taken_at = self._taken_at(metadata, facts)
+            given_tags += [*meta_tags(facts), year_tag(taken_at.time)]
             # The final tags: they choose the folder, and an implied tag may be one the user is restricted from
-            tags = self._media.completed_tags(tags, restrictions.check_tags_allowed)
+            tags = self._media.completed_tags(given_tags, restrictions.check_tags_allowed)
         except Exception:
             incoming.unlink(missing_ok=True)
             raise
@@ -180,7 +189,7 @@ class ImporterService:
             self._previews.delete_thumbnails(sha256)
             raise
 
-        return sha256, tags, facts, taken_at
+        return sha256, given_tags, tags, facts, taken_at
 
     def _check_size(self, path: Path, facts: MediaFacts) -> None:
         if facts.video is None:
@@ -197,12 +206,12 @@ class ImporterService:
         if existing_media_id is None:
             return
 
-        expiry = self._media.deletion_expiry(existing_media_id)
+        expiry = self._deletions.deletion_expiry(existing_media_id)
         if expiry is not None:
             if expiry <= utc_now():  # the cleanup takes it any moment: not brought back halfway through
                 raise Problem(
                     409, "media_being_deleted", "Being deleted for good",
-                    "This file was deleted a week ago and is being removed now; upload it again in a few minutes.",
+                    "This file was deleted earlier and is being removed now; upload it again in a few minutes.",
                 )
 
             existing = self._media.get_media(existing_media_id)
@@ -218,7 +227,8 @@ class ImporterService:
     def _bring_back(self, media_id: int, metadata: UploadMetadata, restrictions: Restrictions) -> MediaRecord:
         """As the admin's Bring Back, plus the upload's tags, in one change: a refused tag changes nothing."""
         additions = self._tags.resolve_tags(list(metadata.tags))
-        self._media.undo_media_deletion(media_id, additions, restrictions.check_tags_allowed)
+        restrictions.check_tags_given(additions)
+        self._deletions.undo_media_deletion(media_id, additions, restrictions.check_tags_allowed)
         return self._media.get_media(media_id)
 
     def _new_media(
@@ -242,6 +252,7 @@ class ImporterService:
             taken_at_source=taken_at.source,
             taken_at_utc_offset_minutes=taken_at.utc_offset_minutes,
             imported_by_user_id=user_id,
+            **vars(facts.camera),
             **_video_fields(facts),
         )
 
