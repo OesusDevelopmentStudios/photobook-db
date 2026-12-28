@@ -23,6 +23,10 @@ Pi.
 
 The app and the server go together by their 0.x line: Photobook 0.4 needs photobook-db 0.4.
 
+## Web admin
+
+Accounts, what each person may see, ratings, recovery and settings: [The web admin](docs/web-admin.md).
+
 ## Tags
 
 How namespaces, ratings, albums' tags, owners and implications work, and how the admin manages them: [Tags](docs/tags.md).

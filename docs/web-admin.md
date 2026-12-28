@@ -45,7 +45,8 @@ What a standard user may do:
 ### What a user may see
 
 Two limits work together. What they hide does not exist for the user: it is in no list, search, count or album, and
-nothing says that something is missing. A change applies at once.
+nothing says that something is missing. Only an upload can tell: the server refuses a file it already has, also when
+that one is hidden from the user. A change of the limits applies at once.
 
 - **Highest rating:** the user sees photos, videos and albums up to this rating, and none that are stricter. **Every
   rating** sets no limit, also for ratings added later.
