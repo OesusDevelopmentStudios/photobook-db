@@ -77,6 +77,7 @@ from photobook_db.services.tags import (
     with_owner,
     year_tag,
 )
+from photobook_db.services.variants import take_places
 from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
 
@@ -314,10 +315,11 @@ class MediaService:
     def merge_duplicates(
         self, item_id: int, other_ids: list[int], chosen: dict[str, TagName], user: UserInfo
     ) -> None:
-        """For the admin: the item gets the others' tags, as brought_tags() says, and their places in the albums it is
-        not in; the others are deleted as one deletion. All or nothing: raises 404 not_found for one that does not
-        exist or is deleted, 409 value_not_chosen without one of differing_values() for each namespace there, 409
-        value_implied if another of the tags implies another value, and what a change of tags raises."""
+        """For the admin: the item gets the others' tags, as brought_tags() says, their places in the albums it is not
+        in, and their places among their variants; the others are deleted as one deletion. All or nothing: raises 404
+        not_found for one that does not exist or is deleted, 409 value_not_chosen without one of differing_values() for
+        each namespace there, 409 value_implied if another of the tags implies another value, and what a change of tags
+        raises."""
         everything = Restrictions([])
         with self._database.session() as session:
             delete_together(session, other_ids, user, everything)  # first, for the write lock
@@ -342,6 +344,7 @@ class MediaService:
             )
             _check_kept(tags_of(session, [item_id])[item_id], [chosen[namespace] for namespace in differing])
             take_album_places(session, item_id, other_ids, [tag for tag in brought if tag not in kept])
+            take_places(session, item_id, other_ids)
             session.commit()
 
         self.move_files_to_layout(changed_ids)

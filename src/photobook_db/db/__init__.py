@@ -44,6 +44,11 @@ class SettingsStore:
             session.commit()
 
 
+def lock_for_writing(session: Session) -> None:
+    """Before anything is read: no one else changes it between the look and the change."""
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def open_database(database_path: Path) -> Database:
     engine = create_sqlite_engine(database_path)
     upgrade_to_latest_schema(engine)

@@ -5,13 +5,15 @@
 
 import threading
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, MediaItem
+from photobook_db.db.models import NOT_DELETED, Media, MediaItem
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, UserInfo
 from photobook_db.services.search import TagMatch
@@ -53,6 +55,14 @@ class Library:
     def unlink(self, colour: str, restrictions: Restrictions = EVERYTHING) -> None:
         self.variants.unlink(self.ids[colour], restrictions)
 
+    def set_order(self, *colours: str, restrictions: Restrictions = EVERYTHING) -> None:
+        """Of the media the first one is in"""
+        self.variants.set_order(self.media_of(colours[0]), [self.ids[colour] for colour in colours], restrictions)
+
+    def media_of(self, colour: str) -> int:
+        with self.database.session() as session:
+            return session.get_one(MediaItem, self.ids[colour]).media_id
+
     def variants_of(self, colour: str, restrictions: Restrictions = EVERYTHING) -> list[str]:
         return self.colours(self.variants.variants_of(self.ids[colour], restrictions))
 
@@ -63,6 +73,18 @@ class Library:
             deletion_id = session.get_one(MediaItem, self.ids[colour]).deletion_id
         assert deletion_id is not None
         return deletion_id
+
+    def merge(self, colour: str, *others: str) -> None:
+        self.services.media.merge_duplicates(self.ids[colour], [self.ids[other] for other in others], {}, self.user)
+
+    def delete_whole(self, *colours: str, restrictions: Restrictions = EVERYTHING) -> int:
+        media_ids = [self.media_of(colour) for colour in colours]
+        return self.services.deletions.delete_whole_media(media_ids, self.user, restrictions)
+
+    def visible_ids(self) -> list[int]:
+        """Not deleted, in the order they were added"""
+        with self.database.session() as session:
+            return list(session.scalars(select(MediaItem.id).where(NOT_DELETED).order_by(MediaItem.id)))
 
     def media_sizes(self) -> list[int]:
         """How many items each media has, deleted ones included"""
@@ -97,26 +119,39 @@ def test_an_item_given_twice_counts_once(library: Library) -> None:
 @pytest.mark.parametrize(
     "groups, expected",
     [
-        ([("green", "blue", "teal")], ["red", "blue", "teal"]),  # the removed one was the first
-        ([("blue", "green")], ["blue", "red"]),  # it was not
-        ([("navy", "red"), ("green", "blue")], ["navy", "red", "blue"]),  # both had variants
-        ([("red", "navy")], ["red", "navy"]),
-        ([("green", "red")], []),
+        ([("green", "blue", "teal")], ["white", "blue", "teal"]),  # the removed one was the first
+        ([("blue", "green")], ["blue", "white"]),  # it was not
+        ([("navy", "white"), ("green", "blue")], ["navy", "white", "blue"]),  # both had variants
+        ([("white", "navy")], ["white", "navy"]),
+        ([("green", "white")], []),
         ([], []),
     ],
 )
-def test_one_item_takes_the_places_of_a_removed_one(
+def test_a_merged_item_takes_the_places_of_the_others(
     library: Library, groups: list[tuple[str, ...]], expected: list[str]
 ) -> None:
-    library.add(*{"red", "green", "blue", "teal", "navy"} - set(library.ids))
+    library.add("white", "teal", "navy")
     for group in groups:
         library.link(*group)
-    before = [library.variants.variants_of(library.ids[colour], EVERYTHING) for colour in ("red", "green")]
-    library.delete("green")
 
-    library.variants.take_places(library.ids["red"], [library.ids["green"]], before)
+    library.merge("white", "green")
 
-    assert library.variants_of("red") == expected
+    assert library.variants_of("white") == expected
+
+
+def test_a_merge_that_fails_with_the_variants_changes_nothing(library: Library) -> None:
+    library.add("white")
+    library.link("green", "blue")
+    with library.database.engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TRIGGER refuse BEFORE UPDATE OF rank ON media_item BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )
+
+    with pytest.raises(IntegrityError, match="refused"):
+        library.merge("white", "green")
+
+    assert library.variants_of("green") == ["green", "blue"]
+    assert library.services.deletions.list_deletions() == []
 
 
 def test_linking_needs_two_different_items(library: Library) -> None:
@@ -187,7 +222,64 @@ def test_put_first_goes_ahead_of_unseen_variants_that_are_not_first(library: Lib
 
     library.put_first("blue", RESTRICTED)
 
-    assert library.variants_of("green") == ["blue", "green", "red"]
+    assert library.variants_of("green") == ["blue", "red", "green"]
+
+
+def test_variants_get_a_new_order(library: Library) -> None:
+    library.link("red", "green", "blue", "yellow")
+
+    library.set_order("yellow", "red", "blue", "green")
+
+    assert library.variants_of("red") == ["yellow", "red", "blue", "green"]
+
+
+def test_unseen_variants_keep_their_places_in_a_new_order(library: Library) -> None:
+    library.add("purple")
+    library.link("red", "green", "purple", "blue", "yellow")
+
+    library.set_order("yellow", "green", "blue", restrictions=RESTRICTED)
+
+    assert library.variants_of("red") == ["red", "yellow", "purple", "green", "blue"]
+
+
+def test_a_deleted_first_variant_comes_back_behind_the_newly_chosen_one(library: Library) -> None:
+    library.link("red", "green", "blue", "yellow")
+    deletion_id = library.delete("green")
+    another_id = library.delete("red")
+
+    library.set_order("yellow", "blue")
+    library.services.deletions.undo_deletion(deletion_id)
+    library.services.deletions.undo_deletion(another_id)
+
+    assert library.variants_of("red") == ["yellow", "red", "green", "blue"]
+
+
+@pytest.mark.parametrize(
+    "colours, restrictions",
+    [
+        (("green", "blue"), EVERYTHING),  # one is missing, e.g. linked meanwhile
+        (("green", "blue", "red", "yellow"), EVERYTHING),  # one of another media
+        (("red", "green", "blue", "blue"), EVERYTHING),
+        (("green", "blue", "red"), RESTRICTED),  # they do not know the red one
+    ],
+)
+def test_an_order_of_other_than_the_variants_is_refused(
+    library: Library, colours: tuple[str, ...], restrictions: Restrictions
+) -> None:
+    library.link("red", "green", "blue")
+
+    problem = raised_problem(lambda: library.set_order(*colours, restrictions=restrictions))
+
+    assert (problem.status, problem.code) == (409, "variants_changed")
+    assert library.variants_of("red") == ["red", "green", "blue"]
+
+
+def test_a_media_the_user_sees_nothing_of_does_not_exist_for_them(library: Library) -> None:
+    unseen = raised_problem(lambda: library.variants.set_order(library.media_of("red"), [], RESTRICTED))
+    missing = raised_problem(lambda: library.variants.set_order(999, [], RESTRICTED))
+
+    assert unseen.status == 404
+    assert (unseen.code, unseen.title, unseen.detail) == (missing.code, missing.title, missing.detail)
 
 
 def test_linking_leaves_unseen_first_variants_ahead(library: Library) -> None:
@@ -270,6 +362,47 @@ def test_the_others_stay_linked_when_one_is_deleted_for_good(library: Library) -
     library.services.media.remove_media_record(library.ids["green"])
 
     assert library.variants_of("red") == ["red", "blue"]
+
+
+def test_a_whole_media_is_deleted_with_its_variants_as_one_deletion(library: Library) -> None:
+    library.link("yellow", "red", "green")
+
+    assert library.delete_whole("red", "blue") == 4
+
+    [deletion] = library.services.deletions.list_deletions()
+    assert library.colours([item.id for item in deletion.items]) in (
+        ["yellow", "red", "green", "blue"], ["blue", "yellow", "red", "green"]  # variants side by side, in their order
+    )
+    library.services.deletions.undo_deletion(deletion.id)
+    assert library.variants_of("red") == ["yellow", "red", "green"]
+
+
+def test_unseen_variants_stay_when_a_media_is_deleted(library: Library) -> None:
+    library.link("green", "red", "blue")
+    library.link("yellow", "red")
+
+    assert library.delete_whole("green", restrictions=RESTRICTED) == 3
+
+    assert library.colours(library.visible_ids()) == ["red"]
+
+
+@pytest.mark.parametrize("unseen", ["red", "deleted", "missing"])
+def test_deleting_a_media_the_user_sees_nothing_of_deletes_nothing(library: Library, unseen: str) -> None:
+    library.delete("yellow")
+    media_ids = {"red": library.media_of("red"), "deleted": library.media_of("yellow"), "missing": 999}
+    together = [library.media_of("green"), media_ids[unseen]]
+
+    deletions = library.services.deletions
+    problem = raised_problem(lambda: deletions.delete_whole_media(together, library.user, RESTRICTED))
+
+    assert problem.status == 404
+    assert library.colours(library.visible_ids()) == ["red", "green", "blue"]
+
+
+def test_deleting_a_media_needs_the_permission(library: Library) -> None:
+    library.user = replace(library.user, may_delete_media=False)
+
+    assert raised_problem(lambda: library.delete_whole("green")).code == "delete_not_allowed"
 
 
 def test_no_media_is_left_without_items(library: Library) -> None:

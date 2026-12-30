@@ -118,13 +118,11 @@ def merge(
     if len(chosen) < len(differing):
         return _merge_question(request, session, item_id, others, differing)
 
-    groups = [state.variants.variants_of(one, Restrictions([])) for one in (item_id, *others)]
     try:
         state.media.merge_duplicates(item_id, others, chosen, _as_deleting(session))
     except Problem as problem:
         raise PageError(problem.status, problem_message(problem)) from None
 
-    state.variants.take_places(item_id, others, groups)
     return _next_set(request, sets, index, "merged", item_id)
 
 

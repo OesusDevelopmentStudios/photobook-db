@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import ColumnElement, delete, func, or_, select, update
 
-from photobook_db.db import Database, SettingsStore
+from photobook_db.db import Database, SettingsStore, lock_for_writing
 from photobook_db.db.models import Deletion, MediaItem, User
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
@@ -88,20 +88,32 @@ class DeletionsService:
         files, tags and album places stay meanwhile. Raises 403 delete_not_allowed without the user's delete
         permission. All or nothing: raises 404 not_found, without saying which id, for one the user cannot see, also
         one deleted already. Gives how many were deleted."""
-        if not user.may_delete_media:
-            raise Problem(
-                403,
-                "delete_not_allowed",
-                "Not allowed to delete",
-                "An admin can allow your account to delete photos and videos.",
-            )
-
+        _check_may_delete(user)
         unique_ids = list(dict.fromkeys(item_ids))
         with self._database.session() as session:
             delete_together(session, unique_ids, user, restrictions)
             session.commit()
 
         return len(unique_ids)
+
+    def delete_whole_media(self, media_ids: list[int], user: UserInfo, restrictions: Restrictions) -> int:
+        """delete_media() for all variants the user sees of each of these media. Those they cannot see stay, without
+        telling: the media then stays for whoever sees them. Raises 404 not_found for a media the user sees nothing
+        of. Gives how many photos and videos were deleted."""
+        _check_may_delete(user)
+        with self._database.session() as session:
+            lock_for_writing(session)
+            found = session.execute(
+                select(MediaItem.id, MediaItem.media_id)
+                .where(MediaItem.media_id.in_(media_ids), restrictions.visible_media_filter())
+            ).all()
+            if {media_id for _item_id, media_id in found} != set(media_ids):
+                raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
+
+            delete_together(session, [item_id for item_id, _media_id in found], user, restrictions)
+            session.commit()
+
+        return len(found)
 
     def list_deletions(self) -> list[DeletionInfo]:
         """Those that can still be undone; the first to be deleted for good first, i.e. the oldest"""
@@ -117,7 +129,7 @@ class DeletionsService:
             for item_id, filename, deletion_id in session.execute(
                 select(MediaItem.id, MediaItem.original_filename, MediaItem.deletion_id)
                 .where(MediaItem.deletion_id.is_not(None))
-                .order_by(MediaItem.id)
+                .order_by(MediaItem.media_id, MediaItem.rank)  # variants side by side
             ):
                 items.setdefault(deletion_id, []).append(DeletedItem(item_id, filename))
 
@@ -260,6 +272,16 @@ class DeletionsService:
         with self._database.session() as session:
             session.execute(delete(Deletion).where(Deletion.id == deletion_id))
             session.commit()
+
+
+def _check_may_delete(user: UserInfo) -> None:
+    if not user.may_delete_media:
+        raise Problem(
+            403,
+            "delete_not_allowed",
+            "Not allowed to delete",
+            "An admin can allow your account to delete photos and videos.",
+        )
 
 
 def _expiry(deletion: Deletion, kept_for: timedelta) -> datetime:
