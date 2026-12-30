@@ -625,9 +625,8 @@ def _media_object(record: MediaRecord, restrictions: Restrictions, variants: Var
 def _media_objects(
     records: list[MediaRecord], restrictions: Restrictions, variants: VariantsService
 ) -> list[MediaObject]:
-    groups = {record.variant_group for record in records if record.variant_group is not None}
-    counts = variants.visible_counts(groups, restrictions)
-    return [_to_media_object(record, restrictions, counts.get(record.variant_group, 0)) for record in records]
+    counts = variants.visible_counts({record.media_id for record in records}, restrictions)
+    return [_to_media_object(record, restrictions, counts.get(record.media_id, 0)) for record in records]
 
 
 def _to_media_object(record: MediaRecord, restrictions: Restrictions, variant_count: int) -> MediaObject:

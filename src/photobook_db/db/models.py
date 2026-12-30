@@ -24,7 +24,7 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from photobook_db.utils.time import utc_now
 
@@ -150,6 +150,15 @@ album_tag_link = Table(
 )
 
 
+class Media(Base):
+    """One work: its items are variants of each other. It exists as long as it has one, deleted ones included."""
+
+    __tablename__ = "media"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
 class MediaItem(Base):
     """One photo or video: its file and what is known of it."""
 
@@ -160,7 +169,10 @@ class MediaItem(Base):
         # Keyset pagination sorts by these columns, with the id as tie-breaker.
         Index(None, "taken_at", "id"),
         Index(None, "imported_at", "id"),
-        Index(None, "variant_group", "variant_rank"),
+        # Only the deleted ones: SQLite would else look for the others with it, which are nearly all
+        Index(None, "deletion_id", sqlite_where=text("deletion_id IS NOT NULL")),
+        Index(None, "media_id", "rank"),
+        Index(None, "rank", "media_id"),  # finds the few that are not the first of their media
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -191,10 +203,12 @@ class MediaItem(Base):
     bitrate: Mapped[int | None]  # bits per second, of the whole file
     frame_rate: Mapped[float | None] = mapped_column(Float)
     # Set while the media item is deleted: hidden from everyone, until undone or deleted for good
-    deletion_id: Mapped[int | None] = mapped_column(ForeignKey("deletion.id"), index=True)
-    # Media with the same number are variants of each other, in the order of their ranks; one alone in it has none
-    variant_group: Mapped[int | None]
-    variant_rank: Mapped[int | None]
+    deletion_id: Mapped[int | None] = mapped_column(ForeignKey("deletion.id"))
+    media_id: Mapped[int] = mapped_column(ForeignKey("media.id"))
+    # The order of a media's items, with gaps where one was taken out; none comes before one of rank 0
+    rank: Mapped[int] = mapped_column(default=0, server_default="0")
+
+    media: Mapped[Media] = relationship()
 
 
 # Every query that shows or counts media leaves out deleted ones (Restrictions.visible_media_filter() includes it).

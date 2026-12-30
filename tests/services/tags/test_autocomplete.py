@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from photobook_db.db import Database
-from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
+from photobook_db.db.models import Media, MediaItem, Namespace, Tag, item_tag
 from photobook_db.services.tags import TagName, TagSort, TagsService
 
 # tag → number of media that carry it
@@ -43,6 +43,7 @@ def add_tagged_media(database: Database, image_counts: dict[str, int]) -> None:
 def new_image(unique_part: str) -> MediaItem:
     now = datetime(2026, 11, 12, 12, 0)
     return MediaItem(
+        media=Media(),
         sha256=unique_part.ljust(64, "0"),
         storage_path=f"photo/{unique_part}.jpg",
         original_filename=f"{unique_part}.jpg",

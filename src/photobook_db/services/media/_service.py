@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
 from photobook_db.db.models import (
-    MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Deletion, MediaItem, Namespace, Tag, TagImplication, User, item_tag
+    MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Deletion, Media, MediaItem, Namespace, Tag, TagImplication, User,
+    item_tag,
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.albums import follow_renamed_tag, merge_into
@@ -372,9 +373,13 @@ class MediaService:
             session.commit()
 
     def remove_media_record(self, item_id: int) -> None:
-        """For good, with its tag links and file moves; its file and previews are the caller's."""
+        """For good, with its tag links and file moves, and its media if it was the last one in it; its file and
+        previews are the caller's."""
         with self._database.session() as session:
-            session.execute(delete(MediaItem).where(MediaItem.id == item_id))
+            removed = delete(MediaItem).where(MediaItem.id == item_id).returning(MediaItem.media_id)
+            media_id = session.scalar(removed)
+            has_others = select(MediaItem.id).where(MediaItem.media_id == media_id).exists()
+            session.execute(delete(Media).where(Media.id == media_id, ~has_others))
             session.commit()
 
     def library_size(self) -> dict[str, KindSize]:
@@ -444,7 +449,7 @@ class MediaService:
         """tags: those given; it gets completed_tags(tags). Raises 409 duplicate_media if the SHA-256 exists, also when
         another upload was a moment faster."""
         now = utc_now()
-        media = MediaItem(**vars(new_media), imported_at=now, updated_at=now)
+        media = MediaItem(**vars(new_media), media=Media(created_at=now), imported_at=now, updated_at=now)
         with self._database.session() as session:
             session.add(media)
             try:

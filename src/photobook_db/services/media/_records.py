@@ -40,6 +40,7 @@ class NewMedia:
 @dataclass(frozen=True)
 class MediaRecord:
     id: int
+    media_id: int  # not for users: VariantsService says which variants they see
     sha256: str
     storage_path: str
     original_filename: str
@@ -65,7 +66,6 @@ class MediaRecord:
     audio_codec: str | None = None  # None: no sound
     bitrate: int | None = None
     frame_rate: float | None = None
-    variant_group: int | None = None  # not for users: VariantsService says which variants they see
 
 
 def record_of(session: Session, media: MediaItem) -> MediaRecord:
@@ -76,6 +76,7 @@ def record_with_tags(media: MediaItem, tags_with_origins: list[tuple[TagName, st
     tags = [tag for tag, _origin in tags_with_origins]
     return MediaRecord(
         id=media.id,
+        media_id=media.media_id,
         sha256=media.sha256,
         storage_path=media.storage_path,
         original_filename=media.original_filename,
@@ -101,7 +102,6 @@ def record_with_tags(media: MediaItem, tags_with_origins: list[tuple[TagName, st
         audio_codec=media.audio_codec,
         bitrate=media.bitrate,
         frame_rate=media.frame_rate,
-        variant_group=media.variant_group,
     )
 
 

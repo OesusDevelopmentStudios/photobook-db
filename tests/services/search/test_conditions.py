@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from photobook_db.db import Database
-from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
+from photobook_db.db.models import Media, MediaItem, Namespace, Tag, item_tag
 from photobook_db.services.search import TagMatch, matching_condition, parse_query, tag_matches
 from photobook_db.services.tags import TagName
 
@@ -43,6 +43,7 @@ def library(database: Database) -> Database:
         tag_ids = {f"{namespace}:{name}": tag_id for namespace, name, tag_id in existing}  # e.g. the ratings
         for number, (name, (tags, taken_at)) in enumerate(LIBRARY.items()):
             image = MediaItem(
+                media=Media(),
                 sha256=f"{number:064x}",
                 storage_path=f"{name}.jpg",
                 original_filename=f"{name}.jpg",

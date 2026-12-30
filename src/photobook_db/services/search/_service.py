@@ -7,6 +7,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import ColumnElement, Select, Subquery, and_, func, or_, select, true
+from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
 from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
@@ -77,7 +78,7 @@ class SearchService:
         statement = _in_album(select(MediaItem.id, sort_key), links)
         conditions = [
             matching_condition(tree, hidden_albums), visible_media, _of_kind(request.media_kind),
-            _in_group_of(request.variants_of, visible_media),
+            _in_media_of(request.variants_of, visible_media),
         ]
         statement = statement.where(*conditions, _is_first_variant(links, conditions))
         if request.cursor is not None:
@@ -110,7 +111,7 @@ class SearchService:
         statement = _in_album(select(func.count(MediaItem.id)), links)
         conditions = [
             matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind),
-            _in_group_of(variants_of, visible_media),
+            _in_media_of(variants_of, visible_media),
         ]
         statement = statement.where(*conditions, _is_first_variant(links, conditions))
         with self._database.session() as session:
@@ -121,14 +122,14 @@ def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
     return true() if media_kind is None else MediaItem.media_kind == media_kind.value
 
 
-def _in_group_of(item_id: int | None, visible_media: ColumnElement[bool]) -> ColumnElement[bool]:
+def _in_media_of(item_id: int | None, visible_media: ColumnElement[bool]) -> ColumnElement[bool]:
     """Nothing for an item the user cannot see: its variants would tell that it exists."""
     if item_id is None:
         return true()
 
     # Its own look at the media_item table, not the search's row
-    group = select(MediaItem.variant_group).where(MediaItem.id == item_id, visible_media).correlate(None)
-    return or_(MediaItem.id == item_id, MediaItem.variant_group == group.scalar_subquery())
+    media_id = select(MediaItem.media_id).where(MediaItem.id == item_id, visible_media).correlate(None)
+    return MediaItem.media_id == media_id.scalar_subquery()
 
 
 def _album_links(album: str, hidden_albums: Collection[str]) -> Subquery:
@@ -152,10 +153,13 @@ def _in_album(statement: Select, links: Subquery | None) -> Select:
 def _is_first_variant(links: Subquery | None, conditions: list[ColumnElement[bool]]) -> ColumnElement[bool]:
     """The first of its variants among those that meet the conditions, in the album if there is one; so is an item
     without variants. A page's own condition is not one: a variant of an earlier page must not come again."""
-    place = func.row_number().over(partition_by=MediaItem.variant_group, order_by=MediaItem.variant_rank)
+    # Rank 0 always is the first: only media with others need a look, which are few
+    other = aliased(MediaItem)
+    with_others = select(other.media_id).where(other.rank > 0)
+    place = func.row_number().over(partition_by=MediaItem.media_id, order_by=MediaItem.rank)
     found = _in_album(select(MediaItem.id, place.label("place")), links)
-    found = found.where(MediaItem.variant_group > 0, *conditions).subquery("found_variants")  # > 0 uses the index
-    return or_(MediaItem.variant_group.is_(None), MediaItem.id.in_(select(found.c.id).where(found.c.place == 1)))
+    found = found.where(MediaItem.media_id.in_(with_others), *conditions).subquery("found_variants")
+    return or_(MediaItem.rank == 0, MediaItem.id.in_(select(found.c.id).where(found.c.place == 1)))
 
 
 def _sort_key(sort: Sort, seed: int | None, links: Subquery | None) -> ColumnElement:

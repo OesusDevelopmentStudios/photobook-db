@@ -17,7 +17,7 @@ from photobook_db import app as app_module
 from photobook_db.app import create_app
 from photobook_db.config import Config
 from photobook_db.db import DATABASE_FILE_NAME, open_database
-from photobook_db.db.models import FileMove, ImportFailure, MediaItem, Namespace
+from photobook_db.db.models import FileMove, ImportFailure, Media, MediaItem, Namespace
 from photobook_db.services.auth import Role
 from photobook_db.services.auto_tagging import FINGERPRINTS_FILE_NAME, TaggerProcess
 from photobook_db.services.auto_tagging._process import NORMAL_PRIORITY
@@ -74,6 +74,7 @@ def test_finishes_interrupted_file_moves_when_it_starts(config: Config) -> None:
     database = open_database(config.data_dir / DATABASE_FILE_NAME)
     with database.session() as session:
         image = MediaItem(
+            media=Media(),
             sha256="ab" * 32, storage_path="old/beach.jpg", original_filename="beach.jpg", mime_type="image/jpeg",
             width=1, height=1, file_size=1, taken_at=moment, taken_at_source="import_time",
             imported_at=moment, updated_at=moment,
@@ -102,6 +103,7 @@ def test_gives_older_media_their_meta_tags_when_it_starts(config: Config) -> Non
     database = open_database(config.data_dir / DATABASE_FILE_NAME)
     with database.session() as session:
         session.add(MediaItem(
+            media=Media(),
             sha256="cd" * 32, storage_path="beach.png", original_filename="beach.png", mime_type="image/png",
             width=8, height=8, file_size=1, taken_at=moment, taken_at_source="import_time",
             imported_at=moment, updated_at=moment,

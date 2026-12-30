@@ -95,7 +95,7 @@ class DuplicatesService:
         """By SHA-256"""
         columns = select(
             MediaItem.id, MediaItem.sha256, MediaItem.width, MediaItem.height, MediaItem.file_size,
-            MediaItem.variant_group,
+            MediaItem.media_id,
         )
         wanted = sorted(files)
         with self._database.session() as session:
@@ -109,7 +109,7 @@ class DuplicatesService:
 
 
 def _are_variants(first: Row, second: Row) -> bool:
-    return first.variant_group is not None and first.variant_group == second.variant_group
+    return first.media_id == second.media_id
 
 
 def _in_order(first_id: int, second_id: int) -> tuple[int, int]:

@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from photobook_db.db import DATABASE_FILE_NAME, Database, open_database
 from photobook_db.db._connection import create_sqlite_engine
 from photobook_db.db._migrations import migrate as migrate_database
-from photobook_db.db.models import Base, MediaItem, Namespace, Tag, item_tag
+from photobook_db.db.models import Base, Media, MediaItem, Namespace, Tag, item_tag
 
 
 @pytest.fixture
@@ -41,6 +41,7 @@ def add_media_with_tag(database: Database) -> int:
         general = session.scalars(select(Namespace).where(Namespace.name == "general")).one()
         tag = Tag(namespace_id=general.id, name="summer")
         image = MediaItem(
+            media=Media(),
             sha256="ab" * 32,
             storage_path="photo/_unknown/2024/beach_abababab.jpg",
             original_filename="beach.jpg",
@@ -1094,7 +1095,7 @@ def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_pa
     assert rows(database_path, "SELECT kind FROM job") == []
 
 
-RELEASE_0_5_0 = "0007_media_item"
+RELEASE_0_5_0 = "0008_media"
 # The tables that hold files or point to them, by their names in 0.4.0, with their names now
 RENAMED_TABLES = {
     "media": "media_item", "media_tag": "item_tag", "file_move": "file_move", "auto_tag_block": "auto_tag_block",
@@ -1103,7 +1104,8 @@ RENAMED_TABLES = {
 
 
 def add_0_4_0_rows(database_path: Path) -> None:
-    """Something in every renamed table and column: a video, a deleted item, variants, an album, the tagger's tag."""
+    """Something in every renamed table and column: a video, a deleted item, variants, an album, the tagger's tag.
+    Item 4 is what is left of variants: the others were taken out or deleted for good."""
     add_ratings(database_path)
     migrate(database_path, RELEASE_0_4_0)
     general, album = (f"(SELECT id FROM namespace WHERE name = '{name}')" for name in ("general", "album"))
@@ -1116,6 +1118,8 @@ def add_0_4_0_rows(database_path: Path) -> None:
         "UPDATE media SET camera_make = 'Sample', camera_model = 'One', software = 'Paint', revision = 3, "
         "imported_by_user_id = 1, taken_at_utc_offset_minutes = 60 WHERE id = 1",
         "UPDATE media SET variant_group = 7, variant_rank = 3 - id WHERE id IN (1, 3)",
+        "UPDATE media SET variant_group = 2, variant_rank = 1 WHERE id = 4",
+        "UPDATE media SET imported_at = '2023-01-01 10:00:00' WHERE id = 3",
         f"INSERT INTO tag (id, namespace_id, name) VALUES (80, {general}, 'summer'), (81, {album}, 'trip')",
         "INSERT INTO media_tag (media_id, tag_id, added_at, position, origin) VALUES "
         "(1, 80, '2026-03-01', NULL, 'auto'), (3, 81, '2026-03-02', 1024, 'user'), (1, 81, '2026-03-03', 512, 'user')",
@@ -1127,8 +1131,10 @@ def add_0_4_0_rows(database_path: Path) -> None:
 
 
 def rows_by_column(database_path: Path, table: str) -> list[dict[str, object]]:
-    """With item_id under its name in 0.4.0, so that both versions compare"""
-    columns = [str(name) for _number, name, *_ in rows(database_path, f"PRAGMA table_info({table})")]
+    """With item_id under its name in 0.4.0, so that both versions compare; without what tells an item's variants"""
+    variants = {"variant_group", "variant_rank"} | ({"media_id", "rank"} if table == "media_item" else set())
+    names = [str(name) for _number, name, *_ in rows(database_path, f"PRAGMA table_info({table})")]
+    columns = [name for name in names if name not in variants]
     found = rows(database_path, f"SELECT {', '.join(columns)} FROM {table} ORDER BY 1, 2")
     return [dict(zip(("media_id" if name == "item_id" else name for name in columns), row)) for row in found]
 
@@ -1154,7 +1160,22 @@ def test_the_update_to_0_5_0_keeps_every_row_under_the_new_names(database_path: 
     migrate(database_path, RELEASE_0_5_0)
 
     assert {old: rows_by_column(database_path, new) for old, new in RENAMED_TABLES.items()} == before
-    assert not {"media", "media_tag"} & structure(database_path).keys()
+    assert "media_tag" not in structure(database_path)
+
+
+def test_the_update_to_0_5_0_gives_every_item_a_media_with_its_variants(database_path: Path) -> None:
+    add_0_4_0_rows(database_path)
+    imported = dict(rows(database_path, "SELECT id, imported_at FROM media"))
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    items = rows(database_path, "SELECT media_id, id FROM media_item ORDER BY media_id, rank")
+    media = {media_id: [item for of, item in items if of == media_id] for media_id, _item in items}
+    assert sorted(media.values()) == [[2], [3, 1], *([item] for item in sorted(imported) if item > 3)]
+    assert not media.keys() & imported.keys()  # no media has the number of an item
+    assert dict(rows(database_path, "SELECT id, created_at FROM media")) == {
+        media_id: min(imported[item] for item in variants) for media_id, variants in media.items()
+    }
 
 
 def test_undoing_0_5_0_gives_back_the_0_4_0_database(database_path: Path, tmp_path: Path) -> None:
@@ -1168,6 +1189,9 @@ def test_undoing_0_5_0_gives_back_the_0_4_0_database(database_path: Path, tmp_pa
     migrate(fresh_0_4_0, RELEASE_0_4_0)
     assert structure(database_path) == structure(fresh_0_4_0)
     assert {old: rows_by_column(database_path, old) for old in RENAMED_TABLES} == before
+    variants = "SELECT id, variant_rank FROM media WHERE variant_rank IS NOT NULL ORDER BY variant_rank"
+    assert rows(database_path, variants) == [(3, 0), (1, 2)]  # not the one left alone
+    assert len(rows(database_path, "SELECT DISTINCT variant_group FROM media WHERE variant_group IS NOT NULL")) == 1
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:

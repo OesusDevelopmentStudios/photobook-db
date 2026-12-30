@@ -230,7 +230,7 @@ class AlbumLibrary:
         links = (
             select(
                 Tag.name, MediaItem.id, MediaItem.revision, MediaItem.taken_at, item_tag.c.added_at,
-                MediaItem.variant_group, MediaItem.variant_rank,
+                MediaItem.media_id, MediaItem.rank,
             )
             .join(item_tag, item_tag.c.item_id == MediaItem.id)
             .join(Tag, Tag.id == item_tag.c.tag_id)
@@ -276,11 +276,9 @@ def _first_variants(rows: list[Row]) -> list[Row]:
     """In the same order, with only the first of the variants among them; as the search shows an album"""
     first_ranks: dict[int, int] = {}
     for row in rows:
-        if row.variant_group is not None:
-            rank = first_ranks.get(row.variant_group, row.variant_rank)
-            first_ranks[row.variant_group] = min(rank, row.variant_rank)
+        first_ranks[row.media_id] = min(first_ranks.get(row.media_id, row.rank), row.rank)
 
-    return [row for row in rows if row.variant_group is None or first_ranks[row.variant_group] == row.variant_rank]
+    return [row for row in rows if first_ranks[row.media_id] == row.rank]
 
 
 def _with_year(details: AlbumDetails, media: AlbumMedia) -> UserAlbum:

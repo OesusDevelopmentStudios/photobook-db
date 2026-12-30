@@ -10,13 +10,13 @@ from pathlib import Path
 import pytest
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
-from sqlalchemy import event
-from sqlalchemy.orm import Session
+from sqlalchemy import Connection, event, func, select
+from sqlalchemy.orm import Mapper, Session
 
 from photobook_db.app import create_app
 from photobook_db.config import DEFAULT_HOST, DEFAULT_PORT, Config
 from photobook_db.db import DATABASE_FILE_NAME, Database, open_database
-from photobook_db.db.models import UserRestriction
+from photobook_db.db.models import Media, UserRestriction
 from photobook_db.services.auth import AuthService, _passwords
 
 from .helpers import DiskFull
@@ -37,6 +37,15 @@ def cheap_password_hashing() -> None:
     """Production-strength argon2 takes ~33 ms and 64 MiB per hash; tests only need it to work."""
     _passwords._hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
     _passwords._UNKNOWN_USER_HASH = _passwords._hasher.hash("password of a user that does not exist")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def media_ids_unlike_item_ids() -> None:
+    """In a new library both would count up from 1, and mistaking one for the other would go unnoticed."""
+
+    @event.listens_for(Media, "before_insert")
+    def number(_mapper: Mapper, connection: Connection, media: Media) -> None:
+        media.id = max(connection.scalar(select(func.max(Media.id))) or 0, 100_000) + 1
 
 
 @pytest.fixture

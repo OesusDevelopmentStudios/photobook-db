@@ -4,12 +4,14 @@
 """Media linked as variants. The red and the purple one are private: RESTRICTED does not see them."""
 
 import threading
+from collections import Counter
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
 from photobook_db.db import Database
-from photobook_db.db.models import MediaItem
+from photobook_db.db.models import Media, MediaItem
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, UserInfo
 from photobook_db.services.search import TagMatch
@@ -61,6 +63,12 @@ class Library:
             deletion_id = session.get_one(MediaItem, self.ids[colour]).deletion_id
         assert deletion_id is not None
         return deletion_id
+
+    def media_sizes(self) -> list[int]:
+        """How many items each media has, deleted ones included"""
+        with self.database.session() as session:
+            items = Counter(session.scalars(select(MediaItem.media_id)))
+            return sorted(items[media_id] for media_id in session.scalars(select(Media.id)))
 
 
 @pytest.fixture
@@ -262,6 +270,25 @@ def test_the_others_stay_linked_when_one_is_deleted_for_good(library: Library) -
     library.services.media.remove_media_record(library.ids["green"])
 
     assert library.variants_of("red") == ["red", "blue"]
+
+
+def test_no_media_is_left_without_items(library: Library) -> None:
+    assert library.media_sizes() == [1, 1, 1, 1]
+
+    library.link("red", "green")
+    library.link("blue", "yellow")
+    assert library.media_sizes() == [2, 2]
+
+    library.link("green", "blue")
+    assert library.media_sizes() == [4]
+
+    library.unlink("yellow")
+    library.delete("red")
+    assert library.media_sizes() == [1, 3]
+
+    for colour in ("yellow", "red", "green"):
+        library.services.media.remove_media_record(library.ids[colour])
+    assert library.media_sizes() == [1]
 
 
 def test_each_variant_keeps_its_own_tags(library: Library) -> None:
