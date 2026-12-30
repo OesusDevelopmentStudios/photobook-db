@@ -27,7 +27,7 @@ Changer = Literal["user", "admin", "tagger"]  # who changes an item's tags
 
 @dataclass(frozen=True)
 class TagChange:
-    media_id: int
+    item_id: int
     removed: list[TagName]
     added: dict[TagName, str]  # with their origins
     marked: dict[TagName, str]  # tags the item keeps, with a new origin
@@ -54,7 +54,7 @@ def no_check(_tags: list[TagName]) -> None:
 
 
 def tag_change(
-    media_id: int, old_tags: dict[TagName, str], additions: list[TagName], removals: set[TagName], rules: ChangeRules
+    item_id: int, old_tags: dict[TagName, str], additions: list[TagName], removals: set[TagName], rules: ChangeRules
 ) -> TagChange | None:
     """None if nothing changes. A user adding a tag the tagger gave keeps it, and taking one off blocks it. A rating can
     be replaced, not taken off: without another it stays. Raises what completed_tags_of() raises."""
@@ -86,7 +86,7 @@ def tag_change(
         ]
 
     change = TagChange(
-        media_id,
+        item_id,
         removed=[tag for tag in old_tags if tag not in new_tags],
         added={tag: origins[tag] for tag in new_tags if tag not in old_tags},
         marked={tag: origins[tag] for tag in new_tags if tag in old_tags and origins[tag] != old_tags[tag]},
@@ -97,13 +97,13 @@ def tag_change(
 
 
 def change_unless_conflicting(
-    media_id: int, old_tags: dict[TagName, str], additions: list[TagName], removals: set[TagName], rules: ChangeRules
+    item_id: int, old_tags: dict[TagName, str], additions: list[TagName], removals: set[TagName], rules: ChangeRules
 ) -> TagChange | None:
     """For changes nobody waits for an answer to: without the additions if their implications give two values of a
     single-value namespace, and no change at all if the item's own tags do (until an admin settles it)."""
     for tried in (additions, []) if additions else ([],):
         try:
-            return tag_change(media_id, old_tags, tried, removals, rules)
+            return tag_change(item_id, old_tags, tried, removals, rules)
         except Problem as problem:
             if problem.code != "implication_conflict":
                 raise

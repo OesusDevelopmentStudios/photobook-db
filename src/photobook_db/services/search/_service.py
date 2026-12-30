@@ -52,7 +52,7 @@ class SearchRequest:
 
 @dataclass(frozen=True)
 class SearchPage:
-    media_ids: list[int]
+    item_ids: list[int]
     next_cursor: str | None  # None on the last page
 
 
@@ -93,7 +93,7 @@ class SearchService:
         page_rows = rows[: request.limit]
         has_next_page = len(rows) > request.limit
         next_cursor = _cursor_after(*page_rows[-1]) if has_next_page else None
-        return SearchPage([media_id for media_id, _sort_value in page_rows], next_cursor)
+        return SearchPage([item_id for item_id, _sort_value in page_rows], next_cursor)
 
     def count(
         self,
@@ -121,14 +121,14 @@ def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
     return true() if media_kind is None else MediaItem.media_kind == media_kind.value
 
 
-def _in_group_of(media_id: int | None, visible_media: ColumnElement[bool]) -> ColumnElement[bool]:
+def _in_group_of(item_id: int | None, visible_media: ColumnElement[bool]) -> ColumnElement[bool]:
     """Nothing for an item the user cannot see: its variants would tell that it exists."""
-    if media_id is None:
+    if item_id is None:
         return true()
 
     # Its own look at the media_item table, not the search's row
-    group = select(MediaItem.variant_group).where(MediaItem.id == media_id, visible_media).correlate(None)
-    return or_(MediaItem.id == media_id, MediaItem.variant_group == group.scalar_subquery())
+    group = select(MediaItem.variant_group).where(MediaItem.id == item_id, visible_media).correlate(None)
+    return or_(MediaItem.id == item_id, MediaItem.variant_group == group.scalar_subquery())
 
 
 def _album_links(album: str, hidden_albums: Collection[str]) -> Subquery:
@@ -181,29 +181,29 @@ def _after(key: ColumnElement, last_value: datetime | int, last_id: int, descend
     return or_(key > last_value, and_(key == last_value, MediaItem.id > last_id))
 
 
-def _cursor_after(media_id: int, sort_value: datetime | int) -> str:
+def _cursor_after(item_id: int, sort_value: datetime | int) -> str:
     """{"v": <last sort value>, "id": <last id>}, as the API documents it; for album order "v" is the position in the
     album."""
     return encode_cursor({
         "v": sort_value.isoformat() if isinstance(sort_value, datetime) else sort_value,
-        "id": media_id,
+        "id": item_id,
     })
 
 
 def _page_end(cursor: str, sort: Sort) -> tuple[datetime | int, int]:
     try:
         content = decode_cursor(cursor)
-        media_id = content["id"]
+        item_id = content["id"]
         value = content["v"]
-        if not isinstance(media_id, int):
+        if not isinstance(item_id, int):
             raise ValueError
 
         if sort in (Sort.RANDOM, Sort.ALBUM):
             if not isinstance(value, int):
                 raise ValueError
 
-            return value, media_id
+            return value, item_id
 
-        return datetime.fromisoformat(value), media_id
+        return datetime.fromisoformat(value), item_id
     except (ValueError, TypeError, KeyError):
         raise validation_error("query.cursor", "Use next_cursor of the previous page, with the same sort.") from None

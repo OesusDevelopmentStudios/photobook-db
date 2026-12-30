@@ -52,11 +52,11 @@ class Library(LibraryServices):
         self._remove_meta_tags(video.id)
         return video
 
-    def _remove_meta_tags(self, media_id: int) -> None:
+    def _remove_meta_tags(self, item_id: int) -> None:
         meta_tag_ids = select(Tag.id).join(Namespace).where(Namespace.name == "meta")
         with self.database.session() as session:
             session.execute(
-                delete(item_tag).where(item_tag.c.item_id == media_id, item_tag.c.tag_id.in_(meta_tag_ids))
+                delete(item_tag).where(item_tag.c.item_id == item_id, item_tag.c.tag_id.in_(meta_tag_ids))
             )
             session.commit()
 

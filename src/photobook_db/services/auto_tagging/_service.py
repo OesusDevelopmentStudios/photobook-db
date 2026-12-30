@@ -233,12 +233,12 @@ class AutoTagging:
         hardware = self._hardware()
         return self._settings.is_on() and hardware is not None and hardware.suitability != Suitability.NOT_POSSIBLE
 
-    def _notice(self, event: MediaEvent, media_ids: list[int]) -> None:
+    def _notice(self, event: MediaEvent, item_ids: list[int]) -> None:
         with self._lock:
             if event in ("new", "file"):
-                self._new.update(media_ids)
+                self._new.update(item_ids)
             if event in ("new", "tags"):  # a new item may come with tags
-                self._changed.update(media_ids)
+                self._changed.update(item_ids)
 
         self._wake.set()
 
@@ -301,14 +301,14 @@ class AutoTagging:
         by_category = self._media.categories_of(new)
         for settings in categories:
             model = self._model_of(settings)
-            media_ids = [media_id for media_id, category in by_category.items() if category == settings.category]
-            if model is None or not media_ids or not self._has_ready_tags(settings.category):
+            item_ids = [item_id for item_id, category in by_category.items() if category == settings.category]
+            if model is None or not item_ids or not self._has_ready_tags(settings.category):
                 continue
 
             worked = True
 
             rules = self._settings.tagger_rules(settings.category)
-            items = self._readable(self._media.tagging_items(settings.category, media_ids), rules)
+            items = self._readable(self._media.tagging_items(settings.category, item_ids), rules)
             unread = self._fingerprints.missing(MODELS[model].key, [_picture(item) for item in items])
             try:
                 self._read({model: unread}, items)
@@ -354,9 +354,9 @@ class AutoTagging:
         result = self._current_tagger().learn(request)
         state.pictures, state.model = len(items), result.model
         if result.missing:
-            media_ids = {_picture(item): item.id for item in items}
+            item_ids = {_picture(item): item.id for item in items}
             to_read = {
-                model: [media_ids[picture] for picture in pictures] for model, pictures in result.missing.items()
+                model: [item_ids[picture] for picture in pictures] for model, pictures in result.missing.items()
             }
             with self._lock:
                 if self._settings_changes == settings_changes:
@@ -385,22 +385,22 @@ class AutoTagging:
         question is large. Gives whether any were left."""
         with self._lock:
             to_read = self._to_read.pop(category, {})
-            rest = {model: media_ids[READ_IN_ONE_STEP:] for model, media_ids in to_read.items()}
-            rest = {model: media_ids for model, media_ids in rest.items() if media_ids}
+            rest = {model: item_ids[READ_IN_ONE_STEP:] for model, item_ids in to_read.items()}
+            rest = {model: item_ids for model, item_ids in rest.items() if item_ids}
             if rest:
                 self._to_read[category] = rest
         if not to_read:
             return False
 
         self._state(category).unread = len(set().union(*rest.values()))
-        parts = {model: set(media_ids[:READ_IN_ONE_STEP]) for model, media_ids in to_read.items()}
+        parts = {model: set(item_ids[:READ_IN_ONE_STEP]) for model, item_ids in to_read.items()}
         # As they are now: one may have left the category, got another file or been read meanwhile
         items = self._readable(self._media.tagging_items(category, list(set().union(*parts.values()))), rules)
         missing = {
             model: self._fingerprints.missing(
-                MODELS[model].key, [_picture(item) for item in items if item.id in media_ids]
+                MODELS[model].key, [_picture(item) for item in items if item.id in item_ids]
             )
-            for model, media_ids in parts.items()
+            for model, item_ids in parts.items()
         }
         self._read(missing, items)
         return True
@@ -450,7 +450,7 @@ class AutoTagging:
     def _moved(self, changed: AutomaticChanges) -> None:
         """The tagger learns no namespace of the path template, but a tag it adds may imply a tag of one."""
         if changed.namespaces & self._storage.path_template_namespaces():
-            self._relayout(changed.media_ids)
+            self._relayout(changed.item_ids)
 
     def _learn_request(
         self, settings: CategorySettings, items: list[TaggingItem], rules: CategoryRules

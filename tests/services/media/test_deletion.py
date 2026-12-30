@@ -184,10 +184,10 @@ def test_the_history_shows_the_first_to_go_first(
 
 
 def delete_days_ago(
-    deletions: DeletionsService, database: Database, user: UserInfo, media_ids: list[int], days: float
+    deletions: DeletionsService, database: Database, user: UserInfo, item_ids: list[int], days: float
 ) -> int:
     """Gives the deletion's id."""
-    deletions.delete_media(media_ids, user, NO_RESTRICTIONS)
+    deletions.delete_media(item_ids, user, NO_RESTRICTIONS)
     with database.session() as session:
         deletion = session.scalars(select(Deletion).order_by(Deletion.id.desc())).first()
         assert deletion is not None
@@ -280,7 +280,7 @@ def test_ends_one_of_a_deletion_and_leaves_the_rest(
     assert deletions.list_deletions() == []
     assert stored_deletions(database) == [(user.id, 1), (user.id, 1)]  # the one they were in is empty and gone
     ended = deletions.expired_deletion_ids()
-    assert [deletions.media_ids_of_deletion(ended_id) for ended_id in ended] == [[first], [second]]
+    assert [deletions.item_ids_of_deletion(ended_id) for ended_id in ended] == [[first], [second]]
 
 
 def test_ends_only_the_deletion_the_admin_saw(

@@ -17,7 +17,7 @@ from photobook_db.utils.time import utc_now
 
 
 def tags_with_origins_of(
-    session: Session, media_ids: list[int] | Select[tuple[int]]
+    session: Session, item_ids: list[int] | Select[tuple[int]]
 ) -> dict[int, list[tuple[TagName, str]]]:
     """A query for the ids avoids SQLite's limit on the number of values in one statement."""
     tag_rows = session.execute(
@@ -26,19 +26,19 @@ def tags_with_origins_of(
             .join(Tag, Tag.namespace_id == Namespace.id)
             .join(item_tag, item_tag.c.tag_id == Tag.id)
         )
-        .where(item_tag.c.item_id.in_(media_ids))
+        .where(item_tag.c.item_id.in_(item_ids))
         .order_by(Namespace.name, Tag.name, Owner.name)  # SQLite sorts NULL first: a tag without owner first
     )
     tags: dict[int, list[tuple[TagName, str]]] = {}
-    for media_id, namespace, name, owner, origin in tag_rows:
-        tags.setdefault(media_id, []).append((TagName(namespace, name, owner), origin))
+    for item_id, namespace, name, owner, origin in tag_rows:
+        tags.setdefault(item_id, []).append((TagName(namespace, name, owner), origin))
 
     return tags
 
 
-def tags_of(session: Session, media_ids: list[int] | Select[tuple[int]]) -> dict[int, list[TagName]]:
+def tags_of(session: Session, item_ids: list[int] | Select[tuple[int]]) -> dict[int, list[TagName]]:
     return {
-        media_id: [tag for tag, _origin in tags] for media_id, tags in tags_with_origins_of(session, media_ids).items()
+        item_id: [tag for tag, _origin in tags] for item_id, tags in tags_with_origins_of(session, item_ids).items()
     }
 
 
@@ -59,19 +59,19 @@ def save_tag_changes(session: Session, changes: list[TagChange]) -> None:
     links = item_tag.c
     is_link = and_(links.item_id == bindparam("link_item_id"), links.tag_id == bindparam("link_tag_id"))
     removed_links = [
-        {"link_item_id": change.media_id, "link_tag_id": tag_ids[tag]} for change in changes for tag in change.removed
+        {"link_item_id": change.item_id, "link_tag_id": tag_ids[tag]} for change in changes for tag in change.removed
     ]
     if removed_links:
         session.execute(delete(item_tag).where(is_link), removed_links)
 
-    added = [(change.media_id, tag_ids[tag]) for change in changes for tag in change.added]
+    added = [(change.item_id, tag_ids[tag]) for change in changes for tag in change.added]
     if added:
         rows = new_links(session, added)
         origins = [origin for change in changes for origin in change.added.values()]
         session.execute(insert(item_tag), [{**row, "origin": origin} for row, origin in zip(rows, origins)])
 
     marked = [
-        {"link_item_id": change.media_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
+        {"link_item_id": change.item_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
         for change in changes for tag, origin in change.marked.items()
     ]
     if marked:
@@ -83,14 +83,14 @@ def save_tag_changes(session: Session, changes: list[TagChange]) -> None:
     media_columns = MediaItem.__table__.c
     session.execute(
         update(MediaItem.__table__).where(media_columns.id == bindparam("changed_id")).values(updated_at=utc_now()),
-        [{"changed_id": change.media_id} for change in changes],
+        [{"changed_id": change.item_id} for change in changes],
     )
 
 
 def _save_blocks(session: Session, changes: list[TagChange], tag_ids: dict[TagName, int]) -> None:
     table = AutoTagBlock.__table__  # the table itself: the ORM has no bulk delete with parameters
     blocks = [
-        {"item_id": change.media_id, "tag_id": tag_ids[tag], "created_at": utc_now()}
+        {"item_id": change.item_id, "tag_id": tag_ids[tag], "created_at": utc_now()}
         for change in changes for tag in change.blocked
     ]
     if blocks:
@@ -98,7 +98,7 @@ def _save_blocks(session: Session, changes: list[TagChange], tag_ids: dict[TagNa
 
     # Each was added or marked, so its id is known
     unblocked = [
-        {"block_item_id": change.media_id, "block_tag_id": tag_ids[tag]}
+        {"block_item_id": change.item_id, "block_tag_id": tag_ids[tag]}
         for change in changes for tag in change.unblocked
     ]
     if unblocked:
@@ -106,18 +106,18 @@ def _save_blocks(session: Session, changes: list[TagChange], tag_ids: dict[TagNa
         session.execute(delete(table).where(is_block), unblocked)
 
 
-def blocks_of(session: Session, media_ids: list[int] | Select[tuple[int]]) -> dict[int, set[TagName]]:
+def blocks_of(session: Session, item_ids: list[int] | Select[tuple[int]]) -> dict[int, set[TagName]]:
     table = AutoTagBlock.__table__
     rows = session.execute(
         with_owner(
             select(table.c.item_id, Namespace.name, Tag.name, Owner.name)
             .join(Tag, Tag.namespace_id == Namespace.id)
             .join(table, table.c.tag_id == Tag.id)
-        ).where(table.c.item_id.in_(media_ids))
+        ).where(table.c.item_id.in_(item_ids))
     )
     blocks: dict[int, set[TagName]] = {}
-    for media_id, namespace, name, owner in rows:
-        blocks.setdefault(media_id, set()).add(TagName(namespace, name, owner))
+    for item_id, namespace, name, owner in rows:
+        blocks.setdefault(item_id, set()).add(TagName(namespace, name, owner))
 
     return blocks
 

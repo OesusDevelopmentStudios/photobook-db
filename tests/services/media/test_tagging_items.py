@@ -19,15 +19,15 @@ from .origins_library import TAGGED, Library
 @pytest.fixture
 def events(library: Library) -> list[tuple[str, list[int]]]:
     told: list[tuple[str, list[int]]] = []
-    library.media.add_listener(lambda event, media_ids: told.append((event, media_ids)))
+    library.media.add_listener(lambda event, item_ids: told.append((event, item_ids)))
     return told
 
 
-def delete(library: Library, *media_ids: int) -> None:
+def delete(library: Library, *item_ids: int) -> None:
     with library.database.engine.begin() as connection:
         connection.execute(text("INSERT INTO deletion (id, user_id, created_at) VALUES (7, NULL, datetime('now'))"))
-        for media_id in media_ids:
-            connection.execute(text("UPDATE media_item SET deletion_id = 7 WHERE id = :id"), {"id": media_id})
+        for item_id in item_ids:
+            connection.execute(text("UPDATE media_item SET deletion_id = 7 WHERE id = :id"), {"id": item_id})
 
 
 # Events

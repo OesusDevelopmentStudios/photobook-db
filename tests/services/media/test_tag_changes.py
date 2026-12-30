@@ -26,11 +26,11 @@ NO_RESTRICTIONS = Restrictions([])
 
 class Library(LibraryServices):
 
-    def change_tags(self, media_id: int, add_tags: list[str], remove_tags: list[str]) -> MediaRecord:
-        return self.media.change_tags(media_id, add_tags, remove_tags, NO_RESTRICTIONS)
+    def change_tags(self, item_id: int, add_tags: list[str], remove_tags: list[str]) -> MediaRecord:
+        return self.media.change_tags(item_id, add_tags, remove_tags, NO_RESTRICTIONS)
 
-    def change_tags_of_many(self, media_ids: list[int], add_tags: list[str], remove_tags: list[str]) -> int:
-        return self.media.change_tags_of_many(media_ids, add_tags, remove_tags, NO_RESTRICTIONS)
+    def change_tags_of_many(self, item_ids: list[int], add_tags: list[str], remove_tags: list[str]) -> int:
+        return self.media.change_tags_of_many(item_ids, add_tags, remove_tags, NO_RESTRICTIONS)
 
     def folder_of(self, record: MediaRecord) -> str:
         return str(Path(record.storage_path).parent)
@@ -38,8 +38,8 @@ class Library(LibraryServices):
     def file_exists(self, record: MediaRecord) -> bool:
         return (self.library_dir / record.storage_path).is_file()
 
-    def added_at(self, media_id: int, tag: str) -> datetime | None:
-        return self.added_times(tag).get(media_id)
+    def added_at(self, item_id: int, tag: str) -> datetime | None:
+        return self.added_times(tag).get(item_id)
 
     def added_times(self, tag: str) -> dict[int, datetime]:
         namespace, name = tag.split(":")
@@ -52,14 +52,14 @@ class Library(LibraryServices):
         with self.database.session() as session:
             return dict(session.execute(query).all())
 
-    def backdate(self, media_id: int, tag: str, when: datetime) -> None:
+    def backdate(self, item_id: int, tag: str, when: datetime) -> None:
         """As if the image had got the tag at `when`."""
         namespace, name = tag.split(":")
         tag_id = select(Tag.id).join(Namespace).where(Namespace.name == namespace, Tag.name == name)
         with self.database.session() as session:
             session.execute(
                 update(item_tag)
-                .where(item_tag.c.item_id == media_id, item_tag.c.tag_id == tag_id.scalar_subquery())
+                .where(item_tag.c.item_id == item_id, item_tag.c.tag_id == tag_id.scalar_subquery())
                 .values(added_at=when)
             )
             session.commit()
@@ -145,13 +145,13 @@ def test_moves_the_file_when_its_folder_changes(library: Library) -> None:
 # The relayout job and a tag change may both move one file; the second finds it in place, not renamed beside itself
 def test_a_file_moved_twice_at_once_moves_once(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
     image = library.add_media("red", ("category:photo",))
-    monkeypatch.setattr(library.media, "move_files_to_layout", lambda media_ids: None)
+    monkeypatch.setattr(library.media, "move_files_to_layout", lambda item_ids: None)
     library.change_tags(image.id, add_tags=["category:artwork"], remove_tags=[])
     get_media = library.media.get_media
     other_move = threading.Thread(target=library.media.move_file_to_layout, args=(image.id,))
 
-    def read_while_the_other_moves(media_id: int) -> MediaRecord:
-        record = get_media(media_id)
+    def read_while_the_other_moves(item_id: int) -> MediaRecord:
+        record = get_media(item_id)
         if not other_move.is_alive() and other_move.ident is None:
             other_move.start()
             other_move.join(timeout=0.5)  # waits for this move to end, unless the two overlap

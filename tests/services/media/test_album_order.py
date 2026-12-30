@@ -28,7 +28,7 @@ def search(database: Database, tags: TagsService) -> SearchService:
 
 def in_album(search: SearchService, album: str) -> list[int]:
     request = SearchRequest(query="", album=album, sort=Sort.ALBUM)
-    return search.search(request, EVERYONE.visible_media_filter()).media_ids
+    return search.search(request, EVERYONE.visible_media_filter()).item_ids
 
 
 def positions(database: Database, tag: TagName) -> list[int | None]:
@@ -135,8 +135,8 @@ def test_numbers_the_album_afresh_when_a_gap_runs_out(
 ) -> None:
     a, b, c = album_of(media, search, 3)
     with database.session() as session:  # neighbours with no room between them
-        for media_id, position in ((a, 1), (b, 2), (c, 3)):
-            session.execute(update(item_tag).where(item_tag.c.item_id == media_id).values(position=position))
+        for item_id, position in ((a, 1), (b, 2), (c, 3)):
+            session.execute(update(item_tag).where(item_tag.c.item_id == item_id).values(position=position))
         session.commit()
 
     media.move_in_album("trip", [c], b, EVERYONE)

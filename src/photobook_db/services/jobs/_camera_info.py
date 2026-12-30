@@ -21,29 +21,29 @@ class CameraInfoReading:
         self._importer = importer
 
     def run(self, context: JobContext) -> dict[str, Any]:
-        media_ids = self._media.all_image_ids()
+        item_ids = self._media.all_image_ids()
         found = 0
         failed: list[dict[str, Any]] = []
-        context.report_progress(0, len(media_ids))
-        for done, media_id in enumerate(media_ids, start=1):
+        context.report_progress(0, len(item_ids))
+        for done, item_id in enumerate(item_ids, start=1):
             try:
-                found += self._read(media_id)
+                found += self._read(item_id)
             except Exception:
-                _logger.exception("Could not read the camera and software of media %s", media_id)
-                failed.append({"media_id": media_id, "code": "unreadable"})
+                _logger.exception("Could not read the camera and software of media %s", item_id)
+                failed.append({"media_id": item_id, "code": "unreadable"})
 
-            context.report_progress(done, len(media_ids))
+            context.report_progress(done, len(item_ids))
 
         return {"found": found, "failed": failed}
 
-    def _read(self, media_id: int) -> bool:
+    def _read(self, item_id: int) -> bool:
         """Whether the file names any."""
         with self._storage.changing_files():  # not while the file moves or a rotation rewrites it
-            media = self._media.get_media(media_id)
+            media = self._media.get_media(item_id)
             info = self._importer.camera_info_of(self._storage.absolute_path(media.storage_path))
 
         if info == CameraInfo():
             return False
 
-        self._media.set_camera_info(media_id, info.camera_make, info.camera_model, info.software)
+        self._media.set_camera_info(item_id, info.camera_make, info.camera_model, info.software)
         return True

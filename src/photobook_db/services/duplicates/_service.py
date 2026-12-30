@@ -19,7 +19,7 @@ _LOOKED_UP_AT_ONCE = 10_000  # files in one IN (...), as SQLite takes 32,766 val
 class DuplicateSet:
     """Photos and videos that are nearly the same. Two of them may be alike only by way of a third."""
 
-    media_ids: list[int]  # at least two, the one with the most pixels first
+    item_ids: list[int]  # at least two, the one with the most pixels first
     likeness: float  # of the two most alike, up to 1
 
 
@@ -62,20 +62,20 @@ class DuplicatesService:
             )
             for files in sets
         ]
-        return sorted(found, key=lambda one: (-one.likeness, one.media_ids))
+        return sorted(found, key=lambda one: (-one.likeness, one.item_ids))
 
-    def mark_different(self, media_id: int, others: Collection[int]) -> None:
+    def mark_different(self, item_id: int, others: Collection[int]) -> None:
         """It is no duplicate of any of these, all existing: not listed with them again."""
         now = utc_now()
-        pairs = [_in_order(media_id, other) for other in others]
+        pairs = [_in_order(item_id, other) for other in others]
         rows = [{"first_id": first, "second_id": second, "created_at": now} for first, second in pairs]
         with self._database.session() as session:
             session.execute(insert(NotDuplicate).on_conflict_do_nothing(), rows)
             session.commit()
 
-    def undo_different(self, media_id: int) -> bool:
+    def undo_different(self, item_id: int) -> bool:
         """Takes back what was last said of this one with mark_different(). Gives whether there was any."""
-        of_it = or_(NotDuplicate.first_id == media_id, NotDuplicate.second_id == media_id)
+        of_it = or_(NotDuplicate.first_id == item_id, NotDuplicate.second_id == item_id)
         last = select(func.max(NotDuplicate.created_at)).where(of_it).scalar_subquery()
         with self._database.session() as session:
             undone = session.execute(

@@ -251,7 +251,7 @@ def search_media(
         total = search.count(q, visible_media, album, media_kind, hidden_albums, variants_of)
 
     return MediaList(
-        items=_media_objects(media_service.get_media_list(page.media_ids), restrictions, variants),
+        items=_media_objects(media_service.get_media_list(page.item_ids), restrictions, variants),
         next_cursor=page.next_cursor,
         total=total,
     )

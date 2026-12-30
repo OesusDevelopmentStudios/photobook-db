@@ -68,7 +68,7 @@ def search(database: Database) -> UnrestrictedSearch:
 
 
 @pytest.fixture
-def media_ids(database: Database) -> list[int]:
+def item_ids(database: Database) -> list[int]:
     """Seven images, one a day; images 3 and 4 were taken at the same moment. Even numbers are artworks."""
     taken = [FIRST_DAY + timedelta(days=number) for number in range(7)]
     taken[4] = taken[3]
@@ -83,7 +83,7 @@ def all_pages(search: UnrestrictedSearch, request: SearchRequest) -> list[int]:
     cursor = None
     while True:
         page = search.search(SearchRequest(**{**vars(request), "cursor": cursor}))
-        found += page.media_ids
+        found += page.item_ids
         cursor = page.next_cursor
         if cursor is None:
             return found
@@ -97,21 +97,21 @@ def invalid_field(action: object) -> str:
     return raised.value.extra["errors"][0]["field"]
 
 
-def test_newest_taken_first_by_default(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_newest_taken_first_by_default(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     # 3 and 4 were taken at the same moment; the higher id comes first among equals
-    assert search.search(SearchRequest()).media_ids == [media_ids[number] for number in (6, 5, 4, 3, 2, 1, 0)]
+    assert search.search(SearchRequest()).item_ids == [item_ids[number] for number in (6, 5, 4, 3, 2, 1, 0)]
 
 
-def test_oldest_first(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_oldest_first(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     page = search.search(SearchRequest(order=Order.ASC))
 
-    assert page.media_ids == [media_ids[number] for number in (0, 1, 2, 3, 4, 5, 6)]
+    assert page.item_ids == [item_ids[number] for number in (0, 1, 2, 3, 4, 5, 6)]
 
 
-def test_by_import_time(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_by_import_time(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     page = search.search(SearchRequest(sort=Sort.IMPORTED_AT))
 
-    assert page.media_ids == media_ids  # image 0 was imported last
+    assert page.item_ids == item_ids  # image 0 was imported last
 
 
 @pytest.mark.parametrize(
@@ -125,12 +125,12 @@ def test_by_import_time(search: UnrestrictedSearch, media_ids: list[int]) -> Non
     ids=["taken, newest first", "taken, oldest first", "imported", "random"],
 )
 def test_pages_together_hold_every_item_once(
-    search: UnrestrictedSearch, media_ids: list[int], request_without_cursor: SearchRequest
+    search: UnrestrictedSearch, item_ids: list[int], request_without_cursor: SearchRequest
 ) -> None:
-    one_page = search.search(SearchRequest(**{**vars(request_without_cursor), "limit": 100})).media_ids
+    one_page = search.search(SearchRequest(**{**vars(request_without_cursor), "limit": 100})).item_ids
 
     assert all_pages(search, request_without_cursor) == one_page
-    assert sorted(one_page) == sorted(media_ids)
+    assert sorted(one_page) == sorted(item_ids)
 
 
 # In an album the database sorts them itself, where the index of the dates has equal ones in order already.
@@ -141,36 +141,36 @@ def test_items_of_the_same_moment_go_by_their_id(search: UnrestrictedSearch, dat
     assert all_pages(search, SearchRequest(album="trip", limit=2, order=Order.ASC)) == burst
 
 
-def test_last_page_has_no_cursor(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_last_page_has_no_cursor(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     assert search.search(SearchRequest(limit=7)).next_cursor is None
     assert search.search(SearchRequest(limit=6)).next_cursor is not None
 
 
 def test_new_item_does_not_shift_the_next_page(
-    search: UnrestrictedSearch, database: Database, media_ids: list[int]
+    search: UnrestrictedSearch, database: Database, item_ids: list[int]
 ) -> None:
     first_page = search.search(SearchRequest(limit=3))
     add_media(database, 99, FIRST_DAY + timedelta(days=100))  # newer than everything
 
     second_page = search.search(SearchRequest(limit=3, cursor=first_page.next_cursor))
 
-    assert second_page.media_ids == [media_ids[number] for number in (3, 2, 1)]
+    assert second_page.item_ids == [item_ids[number] for number in (3, 2, 1)]
 
 
-def test_paging_through_search_results(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_paging_through_search_results(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     request = SearchRequest(query="category:artwork", limit=2)
 
-    assert all_pages(search, request) == [media_ids[number] for number in (6, 4, 2, 0)]
+    assert all_pages(search, request) == [item_ids[number] for number in (6, 4, 2, 0)]
 
 
-def test_same_seed_gives_the_same_order(search: UnrestrictedSearch, media_ids: list[int]) -> None:
-    first = search.search(SearchRequest(sort=Sort.RANDOM, seed=7)).media_ids
+def test_same_seed_gives_the_same_order(search: UnrestrictedSearch, item_ids: list[int]) -> None:
+    first = search.search(SearchRequest(sort=Sort.RANDOM, seed=7)).item_ids
 
-    assert search.search(SearchRequest(sort=Sort.RANDOM, seed=7)).media_ids == first
-    assert search.search(SearchRequest(sort=Sort.RANDOM, seed=8)).media_ids != first
+    assert search.search(SearchRequest(sort=Sort.RANDOM, seed=7)).item_ids == first
+    assert search.search(SearchRequest(sort=Sort.RANDOM, seed=8)).item_ids != first
 
 
-def test_random_order_needs_a_seed(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_random_order_needs_a_seed(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     assert invalid_field(lambda: search.search(SearchRequest(sort=Sort.RANDOM))) == "query.seed"
 
 
@@ -191,11 +191,11 @@ def test_shuffled_position_depends_on_seed_and_item() -> None:
     ],
     ids=["not base64", "not JSON", "no id", "no date", "a huge id"],
 )
-def test_damaged_cursor_is_refused(search: UnrestrictedSearch, media_ids: list[int], cursor: str) -> None:
+def test_damaged_cursor_is_refused(search: UnrestrictedSearch, item_ids: list[int], cursor: str) -> None:
     assert invalid_field(lambda: search.search(SearchRequest(cursor=cursor))) == "query.cursor"
 
 
-def test_cursor_of_another_sort_is_refused(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_cursor_of_another_sort_is_refused(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     date_cursor = search.search(SearchRequest(limit=1)).next_cursor
 
     request = SearchRequest(sort=Sort.RANDOM, seed=1, cursor=date_cursor)
@@ -203,16 +203,16 @@ def test_cursor_of_another_sort_is_refused(search: UnrestrictedSearch, media_ids
     assert invalid_field(lambda: search.search(request)) == "query.cursor"
 
 
-def test_count_is_the_number_of_items_over_all_pages(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_count_is_the_number_of_items_over_all_pages(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     assert search.count("") == len(all_pages(search, SearchRequest(limit=2)))
     assert search.count("category:photo") == 3
 
 
-def test_count_of_nothing_found(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_count_of_nothing_found(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     assert search.count("category:refs") == 0
 
 
-def test_count_refuses_an_invalid_query(search: UnrestrictedSearch, media_ids: list[int]) -> None:
+def test_count_refuses_an_invalid_query(search: UnrestrictedSearch, item_ids: list[int]) -> None:
     with pytest.raises(Problem) as raised:
         search.count("summer,,beach")
 

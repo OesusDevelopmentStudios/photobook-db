@@ -29,7 +29,7 @@ def _configure_connection(connection: SqliteConnection, _connection_record: Any)
     connection.create_function("shuffled_position", 2, shuffled_position, deterministic=True)
 
 
-def shuffled_position(seed: int, media_id: int) -> int:
+def shuffled_position(seed: int, item_id: int) -> int:
     """Stable for a seed, so a random order survives paging; SQLite's random() takes no seed."""
-    digest = hashlib.blake2b(f"{seed}:{media_id}".encode(), digest_size=7).digest()  # fits SQLite's integers
+    digest = hashlib.blake2b(f"{seed}:{item_id}".encode(), digest_size=7).digest()  # fits SQLite's integers
     return int.from_bytes(digest)

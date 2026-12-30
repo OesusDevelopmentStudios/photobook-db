@@ -70,19 +70,19 @@ def delete_permanently(
     return RedirectResponse("/admin/recovery", status_code=303)
 
 
-@router.get("/media/{media_id}/delete", response_class=HTMLResponse)
-def confirm_delete_one(request: Request, session: AdminPage, media_id: Int64) -> HTMLResponse:
-    deletion = _deletion_of(request, media_id)
-    items = [item for item in deletion.items if item.id == media_id]
-    return _delete_question(request, session, deletion, items, f"/admin/recovery/media/{media_id}")
+@router.get("/media/{item_id}/delete", response_class=HTMLResponse)
+def confirm_delete_one(request: Request, session: AdminPage, item_id: Int64) -> HTMLResponse:
+    deletion = _deletion_of(request, item_id)
+    items = [item for item in deletion.items if item.id == item_id]
+    return _delete_question(request, session, deletion, items, f"/admin/recovery/media/{item_id}")
 
 
-@router.post("/media/{media_id}/delete")
+@router.post("/media/{item_id}/delete")
 def delete_one_permanently(
-    request: Request, _session: AdminForm, media_id: Int64, created_at: Annotated[datetime, Form()]
+    request: Request, _session: AdminForm, item_id: Int64, created_at: Annotated[datetime, Form()]
 ) -> RedirectResponse:
     try:
-        _deletions(request).end_media_deletion(media_id, created_at)
+        _deletions(request).end_media_deletion(item_id, created_at)
     except Problem as problem:
         raise PageError(problem.status, MEDIA_GONE) from None
 
@@ -90,10 +90,10 @@ def delete_one_permanently(
     return RedirectResponse("/admin/recovery", status_code=303)
 
 
-@router.post("/media/{media_id}/undo")
-def undo_one(request: Request, _session: AdminForm, media_id: Int64) -> RedirectResponse:
+@router.post("/media/{item_id}/undo")
+def undo_one(request: Request, _session: AdminForm, item_id: Int64) -> RedirectResponse:
     try:
-        _deletions(request).undo_media_deletion(media_id)
+        _deletions(request).undo_media_deletion(item_id)
     except Problem as problem:
         raise PageError(problem.status, MEDIA_GONE) from None
 
@@ -101,11 +101,11 @@ def undo_one(request: Request, _session: AdminForm, media_id: Int64) -> Redirect
 
 
 # Only for the admin's session: the API answers 404 for deleted media, to everyone.
-@router.get("/media/{media_id}", response_class=HTMLResponse)
-def deleted_media_page(request: Request, session: AdminPage, media_id: Int64) -> HTMLResponse:
-    record = _deleted_media(request, media_id)
-    deletion = _deletion_of(request, media_id)
-    index = [item.id for item in deletion.items].index(media_id)
+@router.get("/media/{item_id}", response_class=HTMLResponse)
+def deleted_media_page(request: Request, session: AdminPage, item_id: Int64) -> HTMLResponse:
+    record = _deleted_media(request, item_id)
+    deletion = _deletion_of(request, item_id)
+    index = [item.id for item in deletion.items].index(item_id)
     context = {
         "session": session,
         "media": record,
@@ -119,16 +119,16 @@ def deleted_media_page(request: Request, session: AdminPage, media_id: Int64) ->
     return templates.TemplateResponse(request, "recovery_media.html", context)
 
 
-@router.get("/media/{media_id}/file")
-def deleted_media_file(request: Request, _session: AdminPage, media_id: Int64) -> FileResponse:
-    return file_response(request, _deleted_media(request, media_id))
+@router.get("/media/{item_id}/file")
+def deleted_media_file(request: Request, _session: AdminPage, item_id: Int64) -> FileResponse:
+    return file_response(request, _deleted_media(request, item_id))
 
 
-@router.get("/media/{media_id}/thumbnail")
+@router.get("/media/{item_id}/thumbnail")
 def deleted_media_thumbnail(
-    request: Request, _session: AdminPage, media_id: Int64, size: int = THUMBNAIL_SIZES[0]
+    request: Request, _session: AdminPage, item_id: Int64, size: int = THUMBNAIL_SIZES[0]
 ) -> FileResponse:
-    return thumbnail_response(request, _deleted_media(request, media_id), size)
+    return thumbnail_response(request, _deleted_media(request, item_id), size)
 
 
 def time_left(deletion: DeletionInfo, now: datetime) -> str:
@@ -145,16 +145,16 @@ def time_left(deletion: DeletionInfo, now: datetime) -> str:
     return "1 hour left" if hours == 1 else f"{hours} hours left"
 
 
-def _deleted_media(request: Request, media_id: int) -> MediaRecord:
+def _deleted_media(request: Request, item_id: int) -> MediaRecord:
     try:
-        return _deletions(request).get_deleted_media(media_id)
+        return _deletions(request).get_deleted_media(item_id)
     except Problem as problem:
         raise PageError(problem.status, NOT_IN_RECOVERY) from None
 
 
-def _deletion_of(request: Request, media_id: int) -> DeletionInfo:
+def _deletion_of(request: Request, item_id: int) -> DeletionInfo:
     listed = _deletions(request).list_deletions()
-    deletion = next((found for found in listed if any(item.id == media_id for item in found.items)), None)
+    deletion = next((found for found in listed if any(item.id == item_id for item in found.items)), None)
     if deletion is None:
         raise PageError(404, NOT_IN_RECOVERY)
 

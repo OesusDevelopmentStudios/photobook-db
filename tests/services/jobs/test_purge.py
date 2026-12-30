@@ -130,8 +130,8 @@ def test_leaves_what_is_brought_back_while_it_runs(
     library.delete(gone, back, waiting, days_ago=8)
     remove = library.media.remove_media_record
 
-    def remove_and_change_the_days(media_id: int) -> None:
-        remove(media_id)
+    def remove_and_change_the_days(item_id: int) -> None:
+        remove(item_id)
         library.deletions.set_deletions_kept_days(30)
         library.deletions.undo_media_deletion(back.id)
 
@@ -154,9 +154,9 @@ def test_takes_what_the_admin_ends_while_it_runs(
     created_at = library.deletions.list_deletions()[0].created_at  # the expired one is not listed
     remove = library.media.remove_media_record
 
-    def remove_and_end_the_other(media_id: int) -> None:
-        remove(media_id)
-        if media_id == expired.id:
+    def remove_and_end_the_other(item_id: int) -> None:
+        remove(item_id)
+        if item_id == expired.id:
             library.deletions.end_deletion(deletion_id, created_at)
             assert library.purge.start_if_needed() is None
 

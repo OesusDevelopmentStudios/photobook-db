@@ -28,7 +28,7 @@ def album_order(session: Session, tag_id: int) -> dict[int, int]:
 
 def new_links(session: Session, links: list[tuple[int, int]]) -> list[dict[str, object]]:
     """Rows for item_tag from (media id, tag id): in an album, each new one goes to the end, in the given order."""
-    tag_ids = {tag_id for _media_id, tag_id in links}
+    tag_ids = {tag_id for _item_id, tag_id in links}
     album_tag_ids = set(session.scalars(tag_id_query(Tag.id.in_(tag_ids), Namespace.name == ALBUM_NAMESPACE)))
     last_positions = dict(
         session.execute(
@@ -38,43 +38,43 @@ def new_links(session: Session, links: list[tuple[int, int]]) -> list[dict[str, 
         ).all()
     )
     rows: list[dict[str, object]] = []
-    for media_id, tag_id in links:
+    for item_id, tag_id in links:
         position = None
         if tag_id in album_tag_ids:
             position = (last_positions.get(tag_id) or 0) + POSITION_STEP
             last_positions[tag_id] = position
 
-        rows.append({"item_id": media_id, "tag_id": tag_id, "position": position})
+        rows.append({"item_id": item_id, "tag_id": tag_id, "position": position})
 
     return rows
 
 
-def place_in_album(session: Session, tag_id: int, media_ids: list[int], kept: dict[int, int] | None) -> None:
-    """The album tag's links of media_ids get positions: the kept ones, else after its other media, in the order
+def place_in_album(session: Session, tag_id: int, item_ids: list[int], kept: dict[int, int] | None) -> None:
+    """The album tag's links of item_ids get positions: the kept ones, else after its other media, in the order
     given. Nothing for a tag that is no album."""
-    if not media_ids or not _is_album(session, tag_id):
+    if not item_ids or not _is_album(session, tag_id):
         return
 
     links = item_tag.c
     if kept is not None:
-        positions = [kept[media_id] for media_id in media_ids]
+        positions = [kept[item_id] for item_id in item_ids]
     else:
         last = session.scalar(
-            select(func.max(links.position)).where(links.tag_id == tag_id, links.item_id.not_in(media_ids))
+            select(func.max(links.position)).where(links.tag_id == tag_id, links.item_id.not_in(item_ids))
         )
-        positions = [(last or 0) + POSITION_STEP * number for number in range(1, len(media_ids) + 1)]
+        positions = [(last or 0) + POSITION_STEP * number for number in range(1, len(item_ids) + 1)]
 
     is_link = and_(links.item_id == bindparam("link_item_id"), links.tag_id == bindparam("link_tag_id"))
     session.execute(
         update(item_tag).where(is_link).values(position=bindparam("new_position")),
         [
-            {"link_item_id": media_id, "link_tag_id": tag_id, "new_position": position}
-            for media_id, position in zip(media_ids, positions, strict=True)
+            {"link_item_id": item_id, "link_tag_id": tag_id, "new_position": position}
+            for item_id, position in zip(item_ids, positions, strict=True)
         ],
     )
 
 
-def take_album_places(session: Session, media_id: int, other_ids: list[int], new_tags: list[TagName]) -> None:
+def take_album_places(session: Session, item_id: int, other_ids: list[int], new_tags: list[TagName]) -> None:
     """In each album the item was just added to: the first place one of the others has there. They keep theirs too, for
     when they come back."""
     albums = [tag for tag in new_tags if tag.namespace == ALBUM_NAMESPACE]
@@ -83,7 +83,7 @@ def take_album_places(session: Session, media_id: int, other_ids: list[int], new
         place = select(func.min(links.position)).where(links.tag_id == tag_id, links.item_id.in_(other_ids))
         session.execute(
             update(item_tag)
-            .where(links.tag_id == tag_id, links.item_id == media_id)
+            .where(links.tag_id == tag_id, links.item_id == item_id)
             .values(position=session.scalar(place))
         )
 
@@ -108,7 +108,7 @@ def _positions_between(order: list[tuple[int, int]], index: int, count: int) -> 
 
 
 def move_in_album(
-    session: Session, album: str, media_ids: list[int], before_media_id: int | None, restrictions: Restrictions
+    session: Session, album: str, item_ids: list[int], before_item_id: int | None, restrictions: Restrictions
 ) -> None:
     """As MediaService.move_in_album() says, for ids given once each. Raises 404 not_found."""
     links = item_tag.c
@@ -120,26 +120,26 @@ def move_in_album(
         .where(links.tag_id == album_tag)
         .order_by(links.position, links.item_id)
     ).all()
-    named = set(media_ids) | ({before_media_id} if before_media_id is not None else set())
+    named = set(item_ids) | ({before_item_id} if before_item_id is not None else set())
     visible = set(
         session.scalars(select(MediaItem.id).where(MediaItem.id.in_(named), restrictions.visible_media_filter()))
     )
-    if album_tag is None or not named <= {media_id for media_id, _position in order} or not named <= visible:
+    if album_tag is None or not named <= {item_id for item_id, _position in order} or not named <= visible:
         raise Problem(404, "not_found", "Not found", "A photo or video is not in this album.")
 
-    moving = set(media_ids)
-    rest = [(media_id, position) for media_id, position in order if media_id not in moving]
-    index = len(rest) if before_media_id is None else [media_id for media_id, _ in rest].index(before_media_id)
-    new_positions = _positions_between(rest, index, len(media_ids))
+    moving = set(item_ids)
+    rest = [(item_id, position) for item_id, position in order if item_id not in moving]
+    index = len(rest) if before_item_id is None else [item_id for item_id, _ in rest].index(before_item_id)
+    new_positions = _positions_between(rest, index, len(item_ids))
     if new_positions is None:  # no room left in the gap: the whole album, numbered afresh
-        before, after = [media_id for media_id, _ in rest[:index]], [media_id for media_id, _ in rest[index:]]
-        in_order = before + media_ids + after
-        placed = {media_id: POSITION_STEP * number for number, media_id in enumerate(in_order, start=1)}
+        before, after = [item_id for item_id, _ in rest[:index]], [item_id for item_id, _ in rest[index:]]
+        in_order = before + item_ids + after
+        placed = {item_id: POSITION_STEP * number for number, item_id in enumerate(in_order, start=1)}
     else:
-        placed = dict(zip(media_ids, new_positions, strict=True))
+        placed = dict(zip(item_ids, new_positions, strict=True))
 
     is_link = and_(links.item_id == bindparam("link_item_id"), links.tag_id == album_tag)
     session.execute(
         update(item_tag).where(is_link).values(position=bindparam("new_position")),
-        [{"link_item_id": media_id, "new_position": position} for media_id, position in placed.items()],
+        [{"link_item_id": item_id, "new_position": position} for item_id, position in placed.items()],
     )

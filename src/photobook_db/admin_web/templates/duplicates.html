@@ -28,16 +28,16 @@
     {% for one in sets %}
     <tr>
         <td class="thumbnails">
-            <a href="/admin/duplicates/{{ one.media_ids[0] }}" aria-label="Compare {{ one.media_ids | length }}">
-                {% for media_id in one.media_ids[:max_thumbnails] %}
-                <img src="/admin/duplicates/media/{{ media_id }}/thumbnail" alt="" loading="lazy">
+            <a href="/admin/duplicates/{{ one.item_ids[0] }}" aria-label="Compare {{ one.item_ids | length }}">
+                {% for item_id in one.item_ids[:max_thumbnails] %}
+                <img src="/admin/duplicates/media/{{ item_id }}/thumbnail" alt="" loading="lazy">
                 {% endfor %}
-                {% if one.media_ids | length > max_thumbnails %}
-                <span class="hint">+{{ one.media_ids | length - max_thumbnails }} more</span>
+                {% if one.item_ids | length > max_thumbnails %}
+                <span class="hint">+{{ one.item_ids | length - max_thumbnails }} more</span>
                 {% endif %}
             </a>
         </td>
-        <td class="number">{{ one.media_ids | length }}</td>
+        <td class="number">{{ one.item_ids | length }}</td>
         <td class="number">{{ one.likeness | likeness }}</td>
     </tr>
     {% endfor %}

@@ -17,26 +17,26 @@ class Relayout:
         self._jobs = jobs
         self._media = media
 
-    def start(self, user_id: int | None, media_ids: list[int] | None = None) -> JobInfo:
+    def start(self, user_id: int | None, item_ids: list[int] | None = None) -> JobInfo:
         """None: all media."""
-        params = {} if media_ids is None else {"media_ids": media_ids}
+        params = {} if item_ids is None else {"media_ids": item_ids}
         return self._jobs.submit(JobKind.RELAYOUT, params, user_id)
 
     def run(self, context: JobContext) -> dict[str, Any]:
-        media_ids = context.params.get("media_ids")
-        if media_ids is None:
-            media_ids = self._media.all_media_ids()
+        item_ids = context.params.get("media_ids")
+        if item_ids is None:
+            item_ids = self._media.all_item_ids()
 
         moved = 0
         failed: list[dict[str, Any]] = []
-        context.report_progress(0, len(media_ids))
-        for done, media_id in enumerate(media_ids, start=1):
+        context.report_progress(0, len(item_ids))
+        for done, item_id in enumerate(item_ids, start=1):
             try:
-                moved += self._media.move_file_to_layout(media_id)
+                moved += self._media.move_file_to_layout(item_id)
             except Exception:
-                _logger.exception("Could not move the file of media %s to the new layout", media_id)
-                failed.append({"media_id": media_id, "code": "move_failed"})
+                _logger.exception("Could not move the file of media %s to the new layout", item_id)
+                failed.append({"media_id": item_id, "code": "move_failed"})
 
-            context.report_progress(done, len(media_ids))
+            context.report_progress(done, len(item_ids))
 
-        return {"moved": moved, "unchanged": len(media_ids) - moved - len(failed), "failed": failed}
+        return {"moved": moved, "unchanged": len(item_ids) - moved - len(failed), "failed": failed}

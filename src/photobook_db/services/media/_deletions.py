@@ -83,7 +83,7 @@ class DeletionsService:
     def _kept_for(self) -> timedelta:
         return timedelta(days=self.deletions_kept_days())
 
-    def delete_media(self, media_ids: list[int], user: UserInfo, restrictions: Restrictions) -> int:
+    def delete_media(self, item_ids: list[int], user: UserInfo, restrictions: Restrictions) -> int:
         """Hides them from everyone as one deletion, which the admin can undo until it is deleted for good; their
         files, tags and album places stay meanwhile. Raises 403 delete_not_allowed without the user's delete
         permission. All or nothing: raises 404 not_found, without saying which id, for one the user cannot see, also
@@ -96,7 +96,7 @@ class DeletionsService:
                 "An admin can allow your account to delete photos and videos.",
             )
 
-        unique_ids = list(dict.fromkeys(media_ids))
+        unique_ids = list(dict.fromkeys(item_ids))
         with self._database.session() as session:
             delete_together(session, unique_ids, user, restrictions)
             session.commit()
@@ -114,12 +114,12 @@ class DeletionsService:
                 .order_by(Deletion.created_at, Deletion.id)
             ).all()
             items: dict[int, list[DeletedItem]] = {}
-            for media_id, filename, deletion_id in session.execute(
+            for item_id, filename, deletion_id in session.execute(
                 select(MediaItem.id, MediaItem.original_filename, MediaItem.deletion_id)
                 .where(MediaItem.deletion_id.is_not(None))
                 .order_by(MediaItem.id)
             ):
-                items.setdefault(deletion_id, []).append(DeletedItem(media_id, filename))
+                items.setdefault(deletion_id, []).append(DeletedItem(item_id, filename))
 
             return [
                 DeletionInfo(
@@ -129,7 +129,7 @@ class DeletionsService:
                 for deletion, username in rows
             ]
 
-    def get_deleted_media(self, media_id: int) -> MediaRecord:
+    def get_deleted_media(self, item_id: int) -> MediaRecord:
         """Only the admin's history shows deleted media. Raises 404 not_found for one that is not deleted, or whose
         deletion has expired."""
         is_listed = ~_is_over(self._kept_for(), utc_now())
@@ -137,7 +137,7 @@ class DeletionsService:
             media = session.scalar(
                 select(MediaItem)
                 .join(Deletion, MediaItem.deletion_id == Deletion.id)
-                .where(MediaItem.id == media_id, is_listed)
+                .where(MediaItem.id == item_id, is_listed)
             )
             if media is None:
                 raise Problem(404, "not_found", "Not found")
@@ -162,14 +162,14 @@ class DeletionsService:
         return len(restored_ids)
 
     def undo_media_deletion(
-        self, media_id: int, add_tags: Sequence[TagName] = (), check: TagChangeCheck | None = None
+        self, item_id: int, add_tags: Sequence[TagName] = (), check: TagChangeCheck | None = None
     ) -> None:
         """Brings back one media item of a deletion; the rest stay deleted, and the deletion goes with its last one.
         add_tags are added in the same transaction: if `check` or an implication refuses them, nothing comes back.
         Raises 404 not_found for one that is not deleted, then what change_tags() raises."""
         kept_for = self._kept_for()
         with self._database.session() as session:
-            media = session.get(MediaItem, media_id)
+            media = session.get(MediaItem, item_id)
             if media is None or media.deletion_id is None:
                 raise Problem(404, "not_found", "Not found", "This photo or video is not deleted.")
 
@@ -183,11 +183,11 @@ class DeletionsService:
                 session.delete(deletion)
 
             changed_ids = self._media.change_tags_in(
-                session, [media], [media_id], list(add_tags), set(), check or no_check, by="user"
+                session, [media], [item_id], list(add_tags), set(), check or no_check, by="user"
             )
             session.commit()
 
-        self._media.tell("new", [media_id])
+        self._media.tell("new", [item_id])
         self._media.move_files_to_layout(changed_ids)
 
     def end_deletion(self, deletion_id: int, created_at: datetime) -> None:
@@ -207,12 +207,12 @@ class DeletionsService:
             deletion.delete_now = True
             session.commit()
 
-    def end_media_deletion(self, media_id: int, created_at: datetime) -> None:
+    def end_media_deletion(self, item_id: int, created_at: datetime) -> None:
         """end_deletion() for one media item; the rest of its deletion can still be brought back. Raises 404 not_found
         for one that is not deleted, or whose deletion has expired."""
         kept_for = self._kept_for()
         with self._database.session() as session:
-            media = session.get(MediaItem, media_id)
+            media = session.get(MediaItem, item_id)
             if media is None or media.deletion_id is None:
                 raise Problem(404, "not_found", "Not found", "This photo or video is not deleted.")
 
@@ -230,18 +230,18 @@ class DeletionsService:
 
             session.commit()
 
-    def deletion_expiry(self, media_id: int) -> datetime | None:
+    def deletion_expiry(self, item_id: int) -> datetime | None:
         """When the media item's deletion can no longer be undone; None if it is not deleted (or unknown)."""
         kept_for = self._kept_for()
         with self._database.session() as session:
             deletion = session.scalar(
-                select(Deletion).join(MediaItem, MediaItem.deletion_id == Deletion.id).where(MediaItem.id == media_id)
+                select(Deletion).join(MediaItem, MediaItem.deletion_id == Deletion.id).where(MediaItem.id == item_id)
             )
             return None if deletion is None else _expiry(deletion, kept_for)
 
-    def is_deletion_over(self, media_id: int) -> bool:
+    def is_deletion_over(self, item_id: int) -> bool:
         """Deleted, and too long ago to be undone"""
-        expiry = self.deletion_expiry(media_id)
+        expiry = self.deletion_expiry(item_id)
         return expiry is not None and expiry <= utc_now()
 
     def expired_deletion_ids(self) -> list[int]:
@@ -250,7 +250,7 @@ class DeletionsService:
         with self._database.session() as session:
             return list(session.scalars(select(Deletion.id).where(expired).order_by(Deletion.created_at, Deletion.id)))
 
-    def media_ids_of_deletion(self, deletion_id: int) -> list[int]:
+    def item_ids_of_deletion(self, deletion_id: int) -> list[int]:
         with self._database.session() as session:
             ids = select(MediaItem.id).where(MediaItem.deletion_id == deletion_id).order_by(MediaItem.id)
             return list(session.scalars(ids))

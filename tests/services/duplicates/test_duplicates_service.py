@@ -42,7 +42,7 @@ class Library:
 
     def sets(self) -> list[tuple[list[str], float]]:
         names = {record.id: colour for colour, record in self.records.items()}
-        return [([names[media_id] for media_id in one.media_ids], one.likeness) for one in self.duplicates.list_sets()]
+        return [([names[item_id] for item_id in one.item_ids], one.likeness) for one in self.duplicates.list_sets()]
 
     def change(self, colour: str, **values: int) -> None:
         with self.database.session() as session:

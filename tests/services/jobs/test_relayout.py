@@ -33,7 +33,7 @@ class Library(LibraryServices):
         return sorted(str(PurePosixPath(record.storage_path).parent) for record in self.all_media())
 
     def all_media(self) -> list[MediaRecord]:
-        return self.media.get_media_list(self.media.all_media_ids())
+        return self.media.get_media_list(self.media.all_item_ids())
 
 
 # Undo must find its file where the layout says, so a deleted one moves like the rest.
@@ -82,11 +82,11 @@ def test_failed_move_is_reported_and_the_rest_moves(
     library.add_media("green", ("category:photo",))
     move_image_file = library.storage.move_media_file
 
-    def disk_error_for_one(media_id: int, to_path: PurePosixPath) -> None:
-        if media_id == stuck.id:
+    def disk_error_for_one(item_id: int, to_path: PurePosixPath) -> None:
+        if item_id == stuck.id:
             raise OSError("disk unavailable")
 
-        move_image_file(media_id, to_path)
+        move_image_file(item_id, to_path)
 
     monkeypatch.setattr(library.storage, "move_media_file", disk_error_for_one)
     library.storage.set_path_template("{year}")

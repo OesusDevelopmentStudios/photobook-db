@@ -46,27 +46,27 @@ class Library(LibraryServices):
         """As the admin does: no file moves here, the worker does not run."""
         self.tag_admin.rename_tag(self.tags.parse_tag(old_tag), new_tag, None)
 
-    def auto_tags(self, media_id: int) -> list[str]:
-        return [str(tag) for tag in self.media.get_media(media_id).auto_tags]
+    def auto_tags(self, item_id: int) -> list[str]:
+        return [str(tag) for tag in self.media.get_media(item_id).auto_tags]
 
-    def change(self, media_id: int, add: tuple[str, ...] = (), remove: tuple[str, ...] = ()) -> None:
-        self.media.change_tags(media_id, list(add), list(remove), Restrictions([]))
+    def change(self, item_id: int, add: tuple[str, ...] = (), remove: tuple[str, ...] = ()) -> None:
+        self.media.change_tags(item_id, list(add), list(remove), Restrictions([]))
 
-    def give(self, media_id: int, origin: str, *tags: str) -> None:
+    def give(self, item_id: int, origin: str, *tags: str) -> None:
         """As if the item had these tags, which it has, from `origin`."""
         with self.database.engine.begin() as connection:
             for tag in tags:
                 changed = connection.execute(
-                    text(f"UPDATE item_tag SET origin = :origin WHERE item_id = :media_id AND tag_id = ({TAG_ID})"),
-                    {"origin": origin, "media_id": media_id, **parts(tag)},
+                    text(f"UPDATE item_tag SET origin = :origin WHERE item_id = :item_id AND tag_id = ({TAG_ID})"),
+                    {"origin": origin, "item_id": item_id, **parts(tag)},
                 )
                 assert changed.rowcount == 1, tag
 
-    def block(self, media_id: int, tag: str) -> None:
+    def block(self, item_id: int, tag: str) -> None:
         with self.database.engine.begin() as connection:
             connection.execute(
-                text(f"INSERT INTO auto_tag_block (item_id, tag_id, created_at) VALUES (:media_id, ({TAG_ID}), :now)"),
-                {"media_id": media_id, "now": "2026-12-18 10:00:00", **parts(tag)},
+                text(f"INSERT INTO auto_tag_block (item_id, tag_id, created_at) VALUES (:item_id, ({TAG_ID}), :now)"),
+                {"item_id": item_id, "now": "2026-12-18 10:00:00", **parts(tag)},
             )
 
     def add_media(self, colour: str, tags: tuple[str, ...] = ()) -> MediaRecord:
@@ -76,22 +76,22 @@ class Library(LibraryServices):
 
         return super().add_media(colour, tags)
 
-    def origins(self, media_id: int) -> dict[str, str]:
+    def origins(self, item_id: int) -> dict[str, str]:
         """Without what every item gets: the meta tags, and the most open rating; and without the category."""
         with self.database.engine.connect() as connection:
             rows = connection.execute(
                 text(f"SELECT item_tag.origin, {TAG_TEXT} JOIN item_tag ON item_tag.tag_id = tag.id "
-                     "WHERE item_tag.item_id = :media_id AND namespace.name NOT IN ('meta', 'category')"),
-                {"media_id": media_id},
+                     "WHERE item_tag.item_id = :item_id AND namespace.name NOT IN ('meta', 'category')"),
+                {"item_id": item_id},
             )
             return {tag: origin for origin, tag in rows if tag != "rating:public"}
 
-    def blocks(self, media_id: int) -> set[str]:
+    def blocks(self, item_id: int) -> set[str]:
         with self.database.engine.connect() as connection:
             rows = connection.execute(
                 text(f"SELECT {TAG_TEXT} JOIN auto_tag_block ON auto_tag_block.tag_id = tag.id "
-                     "WHERE auto_tag_block.item_id = :media_id"),
-                {"media_id": media_id},
+                     "WHERE auto_tag_block.item_id = :item_id"),
+                {"item_id": item_id},
             )
             return {tag for (tag,) in rows}
 
@@ -99,14 +99,14 @@ class Library(LibraryServices):
         self.tags.add_implication(self.tags.parse_tag(tag), self.tags.parse_tag(implied))
 
     def tagger(
-        self, media_id: int, add: tuple[str, ...] = (), take_back: tuple[str, ...] = (), category: TagName = TAGGED
+        self, item_id: int, add: tuple[str, ...] = (), take_back: tuple[str, ...] = (), category: TagName = TAGGED
     ) -> list[int]:
         """The tagger's change of one item of the category, as the server makes it."""
-        return self.tagger_many([AutomaticChange(media_id, self.parsed(add), self.parsed(take_back))], category)
+        return self.tagger_many([AutomaticChange(item_id, self.parsed(add), self.parsed(take_back))], category)
 
     def tagger_many(self, changes: list[AutomaticChange], category: TagName = TAGGED) -> list[int]:
         rules = self.auto_tagging.tagger_rules(category)
-        return self.media.apply_automatic_tags(changes, self.access.restrictions_of_everyone(), rules).media_ids
+        return self.media.apply_automatic_tags(changes, self.access.restrictions_of_everyone(), rules).item_ids
 
     def parsed(self, tags: tuple[str, ...]) -> list[TagName]:
         return [self.tags.parse_tag(tag) for tag in tags]

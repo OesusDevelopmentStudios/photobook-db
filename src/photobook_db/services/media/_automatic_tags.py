@@ -35,7 +35,7 @@ class TaggingItem:
 class AutomaticChange:
     """The tagger's change of one item."""
 
-    media_id: int
+    item_id: int
     added: list[TagName] = field(default_factory=list)
     taken_back: list[TagName] = field(default_factory=list)
 
@@ -45,7 +45,7 @@ class AutomaticChanges:
     """What the tagger's changes, or their removal, changed: the files of these media may belong elsewhere now, if the
     path template names one of the namespaces."""
 
-    media_ids: list[int] = field(default_factory=list)
+    item_ids: list[int] = field(default_factory=list)
     namespaces: frozenset[str] = frozenset()  # of the tags added to them or taken off
 
 

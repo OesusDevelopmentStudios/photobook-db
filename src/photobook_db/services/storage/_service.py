@@ -78,7 +78,7 @@ class StorageService:
         return folder_path(self.path_template(), tags_by_namespace, taken_at) / file_name
 
     def move_to_layout(
-        self, media_id: int, current_path: PurePosixPath, tags: list[TagName], taken_at: datetime
+        self, item_id: int, current_path: PurePosixPath, tags: list[TagName], taken_at: datetime
     ) -> PurePosixPath:
         """Raises OSError if moving fails; the file then stays where the database says it is."""
         wanted_path = self.path_for(tags, taken_at, current_path.name)
@@ -86,7 +86,7 @@ class StorageService:
             return current_path
 
         new_path = self._free_library_path(wanted_path)
-        self.move_media_file(media_id, new_path)
+        self.move_media_file(item_id, new_path)
         return new_path
 
     def new_incoming_path(self) -> Path:
@@ -132,17 +132,17 @@ class StorageService:
 
         return candidate
 
-    def move_media_file(self, media_id: int, to_path: PurePosixPath) -> None:
+    def move_media_file(self, item_id: int, to_path: PurePosixPath) -> None:
         """Raises FileExistsError if a file is in the way, or another OSError if moving fails."""
         with self._file_lock:
-            self._move_media_file(media_id, to_path)
+            self._move_media_file(item_id, to_path)
 
-    def _move_media_file(self, media_id: int, to_path: PurePosixPath) -> None:
+    def _move_media_file(self, item_id: int, to_path: PurePosixPath) -> None:
         target = self.absolute_path(to_path)
         if target.exists():
             raise FileExistsError(errno.EEXIST, "The target file exists already", str(target))
 
-        move_id, from_path = self._record_move(media_id, to_path)
+        move_id, from_path = self._record_move(item_id, to_path)
         try:
             move_file(self.absolute_path(from_path), target)
         except OSError:
@@ -152,7 +152,7 @@ class StorageService:
 
             raise  # otherwise the complete copy is there; the next start finishes the move
 
-        self._finish_move(move_id, media_id, to_path)
+        self._finish_move(move_id, item_id, to_path)
         remove_empty_folders(self.absolute_path(from_path).parent, self.library_dir)
 
     def finish_interrupted_moves(self) -> int:
@@ -171,20 +171,20 @@ class StorageService:
 
     # The steps of a move. A crash can happen between any two of them.
 
-    def _record_move(self, media_id: int, to_path: PurePosixPath) -> tuple[int, PurePosixPath]:
+    def _record_move(self, item_id: int, to_path: PurePosixPath) -> tuple[int, PurePosixPath]:
         with self._database.session() as session:
-            from_path = session.get_one(MediaItem, media_id).storage_path
-            move = FileMove(item_id=media_id, from_path=from_path, to_path=str(to_path), created_at=utc_now())
+            from_path = session.get_one(MediaItem, item_id).storage_path
+            move = FileMove(item_id=item_id, from_path=from_path, to_path=str(to_path), created_at=utc_now())
             session.add(move)
             session.commit()
             return move.id, PurePosixPath(from_path)
 
-    def _finish_move(self, move_id: int, media_id: int, to_path: PurePosixPath | str) -> None:
+    def _finish_move(self, move_id: int, item_id: int, to_path: PurePosixPath | str) -> None:
         """The new path and the end of the move are recorded in one transaction."""
         with self._database.session() as session:
             session.execute(
                 update(MediaItem)
-                .where(MediaItem.id == media_id)
+                .where(MediaItem.id == item_id)
                 .values(storage_path=str(to_path), updated_at=utc_now())
             )
             session.execute(delete(FileMove).where(FileMove.id == move_id))

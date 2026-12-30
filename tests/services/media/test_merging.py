@@ -30,8 +30,8 @@ def differing(library: Library, kept: int, *others: int) -> dict[str, list[str]]
     return {namespace: [value.name for value in tags] for namespace, tags in values.items()}
 
 
-def tag_texts(library: Library, media_id: int) -> list[str]:
-    return [str(tag) for tag in library.media.get_media(media_id).tags]
+def tag_texts(library: Library, item_id: int) -> list[str]:
+    return [str(tag) for tag in library.media.get_media(item_id).tags]
 
 
 def album(library: Library, name: str) -> list[int]:

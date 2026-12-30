@@ -39,10 +39,10 @@ class RotationService:
         self._storage = storage
         self._previews = previews
 
-    def can_rotate(self, media_id: int, restrictions: Restrictions) -> bool:
+    def can_rotate(self, item_id: int, restrictions: Restrictions) -> bool:
         """Whether rotate() takes the file. Raises 404 not_found, also for an item the user is restricted from."""
         with self._storage.changing_files():  # not while the file moves
-            record = self._media.get_visible_media(media_id, restrictions)
+            record = self._media.get_visible_media(item_id, restrictions)
             if record.mime_type not in _ORIENTATION_TAG_TYPES | _PIXEL_TYPES.keys():
                 return False
 
@@ -58,7 +58,7 @@ class RotationService:
 
         return True
 
-    def rotate(self, media_id: int, clockwise_degrees: int, restrictions: Restrictions) -> MediaRecord:
+    def rotate(self, item_id: int, clockwise_degrees: int, restrictions: Restrictions) -> MediaRecord:
         """Clockwise from how it is shown now. Raises 404 not_found, also for an image the user is restricted from, and
         422 rotation_not_supported for a file that cannot be turned without losing something."""
         if clockwise_degrees not in ROTATIONS:
@@ -66,7 +66,7 @@ class RotationService:
 
         # Read and written under the storage's lock: another turn, or a move after a tag change, waits.
         with self._storage.changing_files():
-            record = self._media.get_visible_media(media_id, restrictions)
+            record = self._media.get_visible_media(item_id, restrictions)
             file_path = self._storage.absolute_path(record.storage_path)
             original = file_path.read_bytes()
             content = _turned_file(original, record.mime_type, clockwise_degrees)
@@ -76,7 +76,7 @@ class RotationService:
             width, height = (record.height, record.width) if quarter_turn else (record.width, record.height)
             try:
                 self._previews.create_thumbnails(file_path, record.sha256, record.revision + 1)
-                changed = self._media.record_file_change(media_id, width, height, len(content))
+                changed = self._media.record_file_change(item_id, width, height, len(content))
             except BaseException:  # the file as its record says, or turning again would turn it twice
                 self._storage.replace_library_file(record.storage_path, original)
                 self._previews.delete_thumbnails(record.sha256, record.revision + 1)

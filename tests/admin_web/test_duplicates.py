@@ -242,7 +242,7 @@ def decide(browser: TestClient, media_id: int, action: str, shown: Iterable[int]
 
 
 def sets(browser: TestClient) -> list[list[int]]:
-    return [one.media_ids for one in browser.app.state.duplicates.list_sets()]
+    return [one.item_ids for one in browser.app.state.duplicates.list_sets()]
 
 
 def variants(browser: TestClient, media_id: int) -> list[int]:

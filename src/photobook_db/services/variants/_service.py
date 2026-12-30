@@ -15,7 +15,7 @@ from photobook_db.utils.problems import Problem, validation_error
 
 @dataclass(frozen=True)
 class _Member:
-    media_id: int
+    item_id: int
     is_allowed: bool  # by the user's restrictions
     is_deleted: bool
 
@@ -32,11 +32,11 @@ class VariantsService:
     def __init__(self, database: Database) -> None:
         self._database = database
 
-    def variants_of(self, media_id: int, restrictions: Restrictions) -> list[int]:
+    def variants_of(self, item_id: int, restrictions: Restrictions) -> list[int]:
         """Those the user sees, this one included, in their order; empty if the user sees no other. Raises 404
         not_found."""
         with self._database.session() as session:
-            return _visible_variants(_group_of(session, media_id, restrictions))
+            return _visible_variants(_group_of(session, item_id, restrictions))
 
     def visible_counts(self, groups: Collection[int], restrictions: Restrictions) -> dict[int, int]:
         """How many variants the user sees of each of these groups; without groups of which they see fewer than two."""
@@ -52,11 +52,11 @@ class VariantsService:
         with self._database.session() as session:
             return dict(session.execute(counts).all())
 
-    def link(self, media_ids: list[int], restrictions: Restrictions) -> list[int]:
-        """The groups they are in become one, with all their members; the first of media_ids then is the first variant
+    def link(self, item_ids: list[int], restrictions: Restrictions) -> list[int]:
+        """The groups they are in become one, with all their members; the first of item_ids then is the first variant
         the user sees. Gives them as variants_of() does. All or nothing: raises 404 not_found, without saying which id,
         for one the user cannot see, and 422 validation_error for fewer than two."""
-        unique_ids = list(dict.fromkeys(media_ids))
+        unique_ids = list(dict.fromkeys(item_ids))
         if len(unique_ids) < 2:
             raise validation_error("body.media_ids", "At least two photos or videos")
 
@@ -64,45 +64,45 @@ class VariantsService:
             _lock(session)
             groups: list[list[_Member]] = []
             grouped: set[int] = set()
-            for media_id in unique_ids:
-                if media_id not in grouped:
-                    group = _group_of(session, media_id, restrictions)
+            for item_id in unique_ids:
+                if item_id not in grouped:
+                    group = _group_of(session, item_id, restrictions)
                     groups.append(group)
-                    grouped.update(member.media_id for member in group)
+                    grouped.update(member.item_id for member in group)
 
             linked = _save_with_first(session, groups, unique_ids[0])
             session.commit()
 
         return _visible_variants(linked)
 
-    def take_places(self, media_id: int, other_ids: list[int], groups: list[list[int]]) -> None:
+    def take_places(self, item_id: int, other_ids: list[int], groups: list[list[int]]) -> None:
         """For the admin, once an item stands for others that are deleted: it joins their variants, and is the first
         if one of them was. groups: variants_of() each of them and the item, from before."""
         everything = Restrictions([])
-        left = [one for group in groups for one in group if one != media_id and one not in other_ids]
+        left = [one for group in groups for one in group if one != item_id and one not in other_ids]
         if left:
             first = next(group[0] for group in groups if group)
-            self.link([media_id if first in other_ids else first, media_id, *left], everything)
+            self.link([item_id if first in other_ids else first, item_id, *left], everything)
 
-    def put_first(self, media_id: int, restrictions: Restrictions) -> list[int]:
+    def put_first(self, item_id: int, restrictions: Restrictions) -> list[int]:
         """Ahead of all variants the user sees. Gives them as variants_of() does; nothing changes if there is no other.
         Raises 404 not_found."""
         with self._database.session() as session:
             _lock(session)
-            group = _group_of(session, media_id, restrictions)
+            group = _group_of(session, item_id, restrictions)
             if _visible_variants(group):
-                group = _save_with_first(session, [group], media_id)
+                group = _save_with_first(session, [group], item_id)
                 session.commit()
 
         return _visible_variants(group)
 
-    def unlink(self, media_id: int, restrictions: Restrictions) -> None:
+    def unlink(self, item_id: int, restrictions: Restrictions) -> None:
         """Takes it out of its group; the others stay linked. Nothing changes if the user sees no other variant, as they
         do not know of the group. Raises 404 not_found."""
         with self._database.session() as session:
             _lock(session)
-            if _visible_variants(_group_of(session, media_id, restrictions)):
-                alone = update(MediaItem).where(MediaItem.id == media_id)
+            if _visible_variants(_group_of(session, item_id, restrictions)):
+                alone = update(MediaItem).where(MediaItem.id == item_id)
                 session.execute(alone.values(variant_group=None, variant_rank=None))
                 session.commit()
 
@@ -112,22 +112,22 @@ def _lock(session: Session) -> None:
     session.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
 
-def _group_of(session: Session, media_id: int, restrictions: Restrictions) -> list[_Member]:
+def _group_of(session: Session, item_id: int, restrictions: Restrictions) -> list[_Member]:
     """In its order, with those the user cannot see; only the item itself if it is in no group. Raises 404 not_found."""
-    visible = select(MediaItem.variant_group).where(MediaItem.id == media_id, restrictions.visible_media_filter())
+    visible = select(MediaItem.variant_group).where(MediaItem.id == item_id, restrictions.visible_media_filter())
     found = session.execute(visible).one_or_none()
     if found is None:
         raise Problem(404, "not_found", "Not found", "A photo or video does not exist.")
 
     group = found.variant_group
-    in_group = MediaItem.id == media_id if group is None else MediaItem.variant_group == group
+    in_group = MediaItem.id == item_id if group is None else MediaItem.variant_group == group
     members = select(MediaItem.id, restrictions.allowed_media_filter(), ~NOT_DELETED).where(in_group)
     rows = session.execute(members.order_by(MediaItem.variant_rank))
     return [_Member(member_id, bool(is_allowed), bool(is_deleted)) for member_id, is_allowed, is_deleted in rows]
 
 
 def _visible_variants(group: list[_Member]) -> list[int]:
-    visible_ids = [member.media_id for member in group if member.is_visible]
+    visible_ids = [member.item_id for member in group if member.is_visible]
     return visible_ids if len(visible_ids) > 1 else []
 
 
@@ -137,7 +137,7 @@ def _save_with_first(session: Session, groups: list[list[_Member]], first_id: in
     one does not, as the choice is newer."""
     unseen = [member for group in groups for member in _ahead_unseen(group)]
     others = [member for group in groups for member in group if member not in unseen]
-    first = next(member for member in others if member.media_id == first_id)
+    first = next(member for member in others if member.item_id == first_id)
     in_order = [*unseen, first, *(member for member in others if member is not first)]
 
     new_group = (session.scalar(select(func.max(MediaItem.variant_group))) or 0) + 1
@@ -146,7 +146,7 @@ def _save_with_first(session: Session, groups: list[list[_Member]], first_id: in
         update(table)
         .where(table.c.id == bindparam("member_id"))
         .values(variant_group=new_group, variant_rank=bindparam("new_rank")),
-        [{"member_id": member.media_id, "new_rank": rank} for rank, member in enumerate(in_order)],
+        [{"member_id": member.item_id, "new_rank": rank} for rank, member in enumerate(in_order)],
     )
     return in_order
 

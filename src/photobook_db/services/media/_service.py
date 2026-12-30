@@ -109,54 +109,54 @@ class MediaService:
         not for the tagger's own changes. It must return at once."""
         self._listeners.append(listener)
 
-    def tell(self, event: MediaEvent, media_ids: list[int]) -> None:
-        if media_ids:
+    def tell(self, event: MediaEvent, item_ids: list[int]) -> None:
+        if item_ids:
             for listener in self._listeners:
-                listener(event, media_ids)
+                listener(event, item_ids)
 
-    def get_media(self, media_id: int) -> MediaRecord:
+    def get_media(self, item_id: int) -> MediaRecord:
         with self._database.session() as session:
-            media = session.get(MediaItem, media_id)
+            media = session.get(MediaItem, item_id)
             if media is None:
                 raise Problem(404, "not_found", "Not found")
 
             return record_of(session, media)
 
-    def get_visible_media(self, media_id: int, restrictions: Restrictions) -> MediaRecord:
+    def get_visible_media(self, item_id: int, restrictions: Restrictions) -> MediaRecord:
         """404 not_found also for a media item the user is restricted from: it behaves as if it did not exist."""
-        if not self.is_visible(media_id, restrictions):
+        if not self.is_visible(item_id, restrictions):
             raise Problem(404, "not_found", "Not found")
 
-        return self.get_media(media_id)
+        return self.get_media(item_id)
 
-    def is_visible(self, media_id: int, restrictions: Restrictions) -> bool:
+    def is_visible(self, item_id: int, restrictions: Restrictions) -> bool:
         with self._database.session() as session:
-            statement = select(MediaItem.id).where(MediaItem.id == media_id, restrictions.visible_media_filter())
+            statement = select(MediaItem.id).where(MediaItem.id == item_id, restrictions.visible_media_filter())
             return session.scalar(statement) is not None
 
-    def get_media_list(self, media_ids: list[int]) -> list[MediaRecord]:
-        """In the order of `media_ids`; ids that do not exist are left out."""
+    def get_media_list(self, item_ids: list[int]) -> list[MediaRecord]:
+        """In the order of `item_ids`; ids that do not exist are left out."""
         with self._database.session() as session:
-            wanted = select(MediaItem).where(MediaItem.id.in_(media_ids))
-            media_rows = {media.id: media for media in session.scalars(wanted)}
-            tags = tags_with_origins_of(session, list(media_rows))
+            wanted = select(MediaItem).where(MediaItem.id.in_(item_ids))
+            item_rows = {media.id: media for media in session.scalars(wanted)}
+            tags = tags_with_origins_of(session, list(item_rows))
             return [
-                record_with_tags(media_rows[media_id], tags.get(media_id, []))
-                for media_id in media_ids
-                if media_id in media_rows
+                record_with_tags(item_rows[item_id], tags.get(item_id, []))
+                for item_id in item_ids
+                if item_id in item_rows
             ]
 
     def change_tags(
-        self, media_id: int, add_tags: list[str], remove_tags: list[str], restrictions: Restrictions
+        self, item_id: int, add_tags: list[str], remove_tags: list[str], restrictions: Restrictions
     ) -> MediaRecord:
         """Removes, then adds tags (unknown tags are created). In a single-value namespace an added tag replaces
         the media item's current one. If its folder changes, the file is moved before this returns.
         Raises 404 not_found or 422 invalid_tag."""
-        self.change_tags_of_many([media_id], add_tags, remove_tags, restrictions)
-        return self.get_media(media_id)
+        self.change_tags_of_many([item_id], add_tags, remove_tags, restrictions)
+        return self.get_media(item_id)
 
     def change_tags_of_many(
-        self, media_ids: list[int], add_tags: list[str], remove_tags: list[str], restrictions: Restrictions
+        self, item_ids: list[int], add_tags: list[str], remove_tags: list[str], restrictions: Restrictions
     ) -> int:
         """One transaction: if anything fails, nothing changes; files are moved after the commit. Media the user is
         restricted from count as unknown. Raises 404 not_found without saying which id, 422 invalid_tag (also if a media
@@ -166,34 +166,34 @@ class MediaService:
         self._tags.check_user_editable(removals)
         restrictions.check_tags_given(additions)
         removals = set(restrictions.visible_tags(removals))  # a hidden album keeps its media, and nothing tells
-        unique_ids = list(dict.fromkeys(media_ids))
+        unique_ids = list(dict.fromkeys(item_ids))
         with self._database.session() as session:
-            media_rows = session.scalars(
+            item_rows = session.scalars(
                 select(MediaItem).where(MediaItem.id.in_(unique_ids), restrictions.visible_media_filter())
             ).all()
-            if len(media_rows) != len(unique_ids):
+            if len(item_rows) != len(unique_ids):
                 raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
 
             changed_ids = self.change_tags_in(
-                session, media_rows, unique_ids, additions, removals, restrictions.check_tags_allowed, by="user"
+                session, item_rows, unique_ids, additions, removals, restrictions.check_tags_allowed, by="user"
             )
             session.commit()
 
         self.move_files_to_layout(changed_ids)
         return len(unique_ids)
 
-    def set_meta_tags(self, media_id: int, meta_tags: list[TagName]) -> None:
+    def set_meta_tags(self, item_id: int, meta_tags: list[TagName]) -> None:
         """The file's; its year stays. No restrictions apply: they describe the file, and no user asked for them. Raises
         404 not_found."""
         with self._database.session() as session:
-            media = session.get(MediaItem, media_id)
+            media = session.get(MediaItem, item_id)
             if media is None:
                 raise Problem(404, "not_found", "Not found")
 
             meta_tags = [*meta_tags, year_tag(media.taken_at)]
-            current = tags_of(session, [media_id]).get(media_id, [])
+            current = tags_of(session, [item_id]).get(item_id, [])
             outdated = {tag for tag in current if tag.namespace == META_NAMESPACE and tag not in meta_tags}
-            self.change_tags_in(session, [media], [media_id], meta_tags, outdated, no_check)
+            self.change_tags_in(session, [media], [item_id], meta_tags, outdated, no_check)
             session.commit()
 
     def ids_without_meta_tags(self) -> list[int]:
@@ -231,7 +231,7 @@ class MediaService:
             keep_level(session, old_tag_id, new_tag_ids)
             # The media of the new tag too: it may imply more now.
             tagged_ids = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_([old_tag_id, *new_tag_ids]))
-            media_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
+            item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
             added_times = added_times_of(session, old_tag_id)
             had_new_tag = set(added_times_of(session, new_tag_ids[0])) if new_tag_ids else set()
             old_order = album_order(session, old_tag_id)
@@ -242,18 +242,18 @@ class MediaService:
                 move_blocks(session, old_tag_id, new_tag_ids[0])
             merged = None if new_tag is None else (old_tag, new_tag)
             changed_ids = self.change_tags_in(
-                session, media_rows, tagged_ids, additions, {old_tag}, no_check, merged=merged
+                session, item_rows, tagged_ids, additions, {old_tag}, no_check, merged=merged
             )
             if new_tag is not None:
                 changed_ids += self._settle_blocks(session, new_tag, new_tag_ids[0])
             if new_tag_ids:
                 kept = [
-                    {"link_item_id": media_id, "link_tag_id": new_tag_ids[0], "kept_added_at": added_at}
-                    for media_id, added_at in added_times.items()
-                    if media_id not in had_new_tag
+                    {"link_item_id": item_id, "link_tag_id": new_tag_ids[0], "kept_added_at": added_at}
+                    for item_id, added_at in added_times.items()
+                    if item_id not in had_new_tag
                 ]
                 set_added_times(session, kept)
-                moved = [media_id for media_id in old_order if media_id not in had_new_tag]
+                moved = [item_id for item_id in old_order if item_id not in had_new_tag]
                 # A rename keeps the positions; a merge puts the media after the other album's.
                 place_in_album(session, new_tag_ids[0], moved, kept=None if had_new_tag else old_order)
 
@@ -281,8 +281,8 @@ class MediaService:
         blocked = select(table.c.item_id).where(table.c.tag_id == tag_id)
         # Where it is still blocked, only the tagger gave the tag: those blocks where a human did went just above
         automatic = select(links.item_id).where(links.tag_id == tag_id, links.item_id.in_(blocked))
-        media_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(automatic))).all()
-        return self.change_tags_in(session, media_rows, automatic, [], {tag}, no_check)
+        item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(automatic))).all()
+        return self.change_tags_in(session, item_rows, automatic, [], {tag}, no_check)
 
     def delete_namespace_tags(self, namespace: str) -> list[int]:
         """In one transaction. Returns the ids of the changed media."""
@@ -295,23 +295,23 @@ class MediaService:
             rows = session.execute(namespace_tags).all()
             tag_ids = [tag_id for tag_id, _name, _owner in rows]
             tagged_ids = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_(tag_ids)).distinct()
-            media_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
+            item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
             removals = {TagName(namespace, name, owner) for _tag_id, name, owner in rows}
             delete_implications(session, tag_ids)
-            changed_ids = self.change_tags_in(session, media_rows, tagged_ids, [], removals, no_check)
+            changed_ids = self.change_tags_in(session, item_rows, tagged_ids, [], removals, no_check)
             session.execute(delete(Tag).where(Tag.id.in_(tag_ids)))
             session.commit()
 
         return changed_ids
 
-    def differing_values(self, media_id: int, other_ids: list[int]) -> dict[str, list[TagName]]:
+    def differing_values(self, item_id: int, other_ids: list[int]) -> dict[str, list[TagName]]:
         """What merge_duplicates() needs a choice for: by namespace with one value per item, the values these have, if
         there are several, the suggested one first."""
         with self._database.session() as session:
-            return self._differing_values(tags_with_origins_of(session, [media_id, *other_ids]), media_id, other_ids)
+            return self._differing_values(tags_with_origins_of(session, [item_id, *other_ids]), item_id, other_ids)
 
     def merge_duplicates(
-        self, media_id: int, other_ids: list[int], chosen: dict[str, TagName], user: UserInfo
+        self, item_id: int, other_ids: list[int], chosen: dict[str, TagName], user: UserInfo
     ) -> None:
         """For the admin: the item gets the others' tags, as brought_tags() says, and their places in the albums it is
         not in; the others are deleted as one deletion. All or nothing: raises 404 not_found for one that does not
@@ -320,61 +320,61 @@ class MediaService:
         everything = Restrictions([])
         with self._database.session() as session:
             delete_together(session, other_ids, user, everything)  # first, for the write lock
-            media = session.scalar(select(MediaItem).where(MediaItem.id == media_id, NOT_DELETED))
+            media = session.scalar(select(MediaItem).where(MediaItem.id == item_id, NOT_DELETED))
             if media is None:
                 raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
 
-            tags = tags_with_origins_of(session, [media_id, *other_ids])
-            differing = self._differing_values(tags, media_id, other_ids)
+            tags = tags_with_origins_of(session, [item_id, *other_ids])
+            differing = self._differing_values(tags, item_id, other_ids)
             if any(chosen.get(namespace) not in values for namespace, values in differing.items()):
                 raise Problem(409, "value_not_chosen", "Their tags differ", "Choose the value to keep.")
 
-            kept = dict(tags.get(media_id, []))
+            kept = dict(tags.get(item_id, []))
             brought = brought_tags(
                 kept,
                 [dict(tags.get(other, [])) for other in other_ids],
                 {namespace: chosen[namespace] for namespace in differing},
-                blocks_of(session, [media_id]).get(media_id, set()),
+                blocks_of(session, [item_id]).get(item_id, set()),
             )
             changed_ids = self.change_tags_in(
-                session, [media], [media_id], list(brought), set(), no_check, brought=brought
+                session, [media], [item_id], list(brought), set(), no_check, brought=brought
             )
-            _check_kept(tags_of(session, [media_id])[media_id], [chosen[namespace] for namespace in differing])
-            take_album_places(session, media_id, other_ids, [tag for tag in brought if tag not in kept])
+            _check_kept(tags_of(session, [item_id])[item_id], [chosen[namespace] for namespace in differing])
+            take_album_places(session, item_id, other_ids, [tag for tag in brought if tag not in kept])
             session.commit()
 
         self.move_files_to_layout(changed_ids)
 
     def _differing_values(
-        self, tags: dict[int, list[tuple[TagName, str]]], media_id: int, other_ids: list[int]
+        self, tags: dict[int, list[tuple[TagName, str]]], item_id: int, other_ids: list[int]
     ) -> dict[str, list[TagName]]:
-        kept, *others = (dict(tags.get(one, [])) for one in (media_id, *other_ids))
+        kept, *others = (dict(tags.get(one, [])) for one in (item_id, *other_ids))
         return differing_values(kept, others, self._tags.single_value_namespace_names(), self._tags.ratings())
 
     def move_in_album(
-        self, album: str, media_ids: list[int], before_media_id: int | None, restrictions: Restrictions
+        self, album: str, item_ids: list[int], before_item_id: int | None, restrictions: Restrictions
     ) -> None:
-        """Puts media_ids, in this order, just before before_media_id, or at the album's end for None. Media the user
+        """Puts item_ids, in this order, just before before_item_id, or at the album's end for None. Media the user
         cannot see keep their places, between the same neighbours. Raises 404 not_found, without saying which, for an
         id that is not in the album or that the user cannot see; 422 validation_error for an id given twice, or
-        before_media_id among the moved ones."""
-        if len(set(media_ids)) != len(media_ids):
+        before_item_id among the moved ones."""
+        if len(set(item_ids)) != len(item_ids):
             raise validation_error("body.media_ids", "Each photo or video once")
 
-        if before_media_id in media_ids:
+        if before_item_id in item_ids:
             raise validation_error("body.before_media_id", "Not one of the photos and videos that move")
 
         if normalized_tag_name(album) in restrictions.hidden_albums:
             raise Problem(404, "not_found", "Not found", "A photo or video is not in this album.")
 
         with self._database.session() as session:
-            move_in_album(session, album, media_ids, before_media_id, restrictions)
+            move_in_album(session, album, item_ids, before_item_id, restrictions)
             session.commit()
 
-    def remove_media_record(self, media_id: int) -> None:
+    def remove_media_record(self, item_id: int) -> None:
         """For good, with its tag links and file moves; its file and previews are the caller's."""
         with self._database.session() as session:
-            session.execute(delete(MediaItem).where(MediaItem.id == media_id))
+            session.execute(delete(MediaItem).where(MediaItem.id == item_id))
             session.commit()
 
     def library_size(self) -> dict[str, KindSize]:
@@ -385,7 +385,7 @@ class MediaService:
 
         return dict.fromkeys(MEDIA_KINDS, KindSize(0, 0)) | {kind: KindSize(count, size) for kind, count, size in rows}
 
-    def all_media_ids(self) -> list[int]:
+    def all_item_ids(self) -> list[int]:
         with self._database.session() as session:
             return list(session.scalars(select(MediaItem.id).order_by(MediaItem.id)))
 
@@ -396,12 +396,12 @@ class MediaService:
             return list(session.scalars(images))
 
     def set_camera_info(
-        self, media_id: int, camera_make: str | None, camera_model: str | None, software: str | None
+        self, item_id: int, camera_make: str | None, camera_model: str | None, software: str | None
     ) -> None:
         """What was in the file all along: the item does not count as changed."""
         values = {"camera_make": camera_make, "camera_model": camera_model, "software": software}
         with self._database.session() as session:
-            session.execute(update(MediaItem).where(MediaItem.id == media_id).values(values))
+            session.execute(update(MediaItem).where(MediaItem.id == item_id).values(values))
             session.commit()
 
     def all_sha256(self) -> list[str]:
@@ -409,20 +409,20 @@ class MediaService:
         with self._database.session() as session:
             return list(session.scalars(select(MediaItem.sha256)))
 
-    def move_file_to_layout(self, media_id: int) -> bool:
+    def move_file_to_layout(self, item_id: int) -> bool:
         """False if the file was there already. Raises 404 not_found, or OSError if moving fails; the file then stays
         where the database says."""
         with self._storage.changing_files():  # read where the file is under the lock: another move may be running
-            record = self.get_media(media_id)
+            record = self.get_media(item_id)
             current_path = PurePosixPath(record.storage_path)
             return self._storage.move_to_layout(record.id, current_path, record.tags, record.taken_at) != current_path
 
-    def record_file_change(self, media_id: int, width: int, height: int, file_size: int) -> MediaRecord:
+    def record_file_change(self, item_id: int, width: int, height: int, file_size: int) -> MediaRecord:
         """The sha256 stays the uploaded file's."""
         with self._database.session() as session:
             session.execute(
                 update(MediaItem)
-                .where(MediaItem.id == media_id)
+                .where(MediaItem.id == item_id)
                 .values(
                     width=width,
                     height=height,
@@ -433,8 +433,8 @@ class MediaService:
             )
             session.commit()
 
-        self.tell("file", [media_id])
-        return self.get_media(media_id)
+        self.tell("file", [item_id])
+        return self.get_media(item_id)
 
     def find_id_by_sha256(self, sha256: str) -> int | None:
         with self._database.session() as session:
@@ -451,11 +451,11 @@ class MediaService:
                 session.flush()
             except IntegrityError:
                 session.rollback()
-                existing_media_id = self.find_id_by_sha256(new_media.sha256)
-                if existing_media_id is None:
+                existing_item_id = self.find_id_by_sha256(new_media.sha256)
+                if existing_item_id is None:
                     raise  # not a duplicate media item: the storage path is taken, a mistake of the caller
 
-                raise duplicate_media(new_media.sha256, existing_media_id) from None
+                raise duplicate_media(new_media.sha256, existing_item_id) from None
 
             completed = self.completed_tags(tags)
             if completed:
@@ -472,8 +472,8 @@ class MediaService:
     def change_tags_in(
         self,
         session: Session,
-        media_rows: Sequence[MediaItem],
-        media_ids: list[int] | Select[tuple[int]],
+        item_rows: Sequence[MediaItem],
+        item_ids: list[int] | Select[tuple[int]],
         additions: list[TagName],
         removals: set[TagName],
         check: TagChangeCheck,
@@ -484,24 +484,24 @@ class MediaService:
         """Does not commit. Returns the ids of the media whose tags changed. merged: (old tag, new tag), the new one
         replacing the old one, with the stronger origin of the two. brought: additions that keep these origins."""
         rules = replace(self._rules(session, check, by, merged), brought=brought or {})
-        current_tags = tags_with_origins_of(session, media_ids)
+        current_tags = tags_with_origins_of(session, item_ids)
         changes = [
             change
-            for media in media_rows
+            for media in item_rows
             if (change := tag_change(media.id, dict(current_tags.get(media.id, [])), additions, removals, rules))
         ]
         save_tag_changes(session, changes)
-        changed_ids = [change.media_id for change in changes]
+        changed_ids = [change.item_id for change in changes]
         self.tell("tags", changed_ids)  # a user's or an admin's: the tagger's own go another way
         return changed_ids
 
-    def tagging_items(self, category: TagName, media_ids: Collection[int] | None = None) -> list[TaggingItem]:
-        """The category's items that are not deleted, all or those of `media_ids`, in the order they were imported."""
+    def tagging_items(self, category: TagName, item_ids: Collection[int] | None = None) -> list[TaggingItem]:
+        """The category's items that are not deleted, all or those of `item_ids`, in the order they were imported."""
         of_category = select(MediaItem.id).where(MediaItem.id.in_(_media_of_category(category)), NOT_DELETED)
-        if media_ids is None:
+        if item_ids is None:
             queries = [of_category]
         else:
-            queries = [of_category.where(MediaItem.id.in_(chunk)) for chunk in _chunks(media_ids)]
+            queries = [of_category.where(MediaItem.id.in_(chunk)) for chunk in _chunks(item_ids)]
 
         rows: list[MediaItem] = []
         tags: dict[int, list[tuple[TagName, str]]] = {}
@@ -526,7 +526,7 @@ class MediaService:
             for media in rows
         ]
 
-    def categories_of(self, media_ids: Collection[int]) -> dict[int, TagName]:
+    def categories_of(self, item_ids: Collection[int]) -> dict[int, TagName]:
         """Of those of the media that have a category and are not deleted."""
         query = (
             select(item_tag.c.item_id, Tag.name)
@@ -537,9 +537,9 @@ class MediaService:
         )
         with self._database.session() as session:
             return {
-                media_id: TagName(CATEGORY_NAMESPACE, name)
-                for chunk in _chunks(media_ids)
-                for media_id, name in session.execute(query.where(item_tag.c.item_id.in_(chunk)))
+                item_id: TagName(CATEGORY_NAMESPACE, name)
+                for chunk in _chunks(item_ids)
+                for item_id, name in session.execute(query.where(item_tag.c.item_id.in_(chunk)))
             }
 
     def _rules(
@@ -579,21 +579,21 @@ class MediaService:
         self, session: Session, batch: Sequence[AutomaticChange], restrictions: Restrictions, category: CategoryRules
     ) -> list[TagChange]:
         rules = self._rules(session, no_check, "tagger")
-        media_ids = [wanted.media_id for wanted in batch]
+        item_ids = [wanted.item_id for wanted in batch]
         present = set(session.scalars(
             select(MediaItem.id).where(
-                MediaItem.id.in_(media_ids), MediaItem.id.in_(_media_of_category(category.category)), NOT_DELETED
+                MediaItem.id.in_(item_ids), MediaItem.id.in_(_media_of_category(category.category)), NOT_DELETED
             )
         ))
-        current_tags = tags_with_origins_of(session, media_ids)
-        blocks = blocks_of(session, media_ids)
+        current_tags = tags_with_origins_of(session, item_ids)
+        blocks = blocks_of(session, item_ids)
         changes: list[TagChange] = []
         for wanted in batch:
-            old_tags = dict(current_tags.get(wanted.media_id, []))
-            if wanted.media_id not in present or not category.skip.is_visible(old_tags):
+            old_tags = dict(current_tags.get(wanted.item_id, []))
+            if wanted.item_id not in present or not category.skip.is_visible(old_tags):
                 continue
 
-            blocked = blocks.get(wanted.media_id, set())
+            blocked = blocks.get(wanted.item_id, set())
             added = [
                 tag for tag in wanted.added
                 if may_add(
@@ -608,7 +608,7 @@ class MediaService:
                 )
             ]
             taken_back = {tag for tag in wanted.taken_back if may_take_back(tag, old_tags, restrictions)}
-            change = change_unless_conflicting(wanted.media_id, old_tags, added, taken_back, rules)
+            change = change_unless_conflicting(wanted.item_id, old_tags, added, taken_back, rules)
             if change is not None:
                 changes.append(change)
 
@@ -620,19 +620,19 @@ class MediaService:
         auto tagging was turned off. Tags a human kept stay, and so do the blocks. In short transactions; files are not
         moved: returns what changed, for a relayout."""
         with self._database.session() as session:
-            media_ids = list(session.scalars(_with_automatic_tags(category).order_by(item_tag.c.item_id)))
+            item_ids = list(session.scalars(_with_automatic_tags(category).order_by(item_tag.c.item_id)))
 
         saved: list[TagChange] = []
-        for start in range(0, len(media_ids), _TAGGER_BATCH):
-            batch = media_ids[start:start + _TAGGER_BATCH]
+        for start in range(0, len(item_ids), _TAGGER_BATCH):
+            batch = item_ids[start:start + _TAGGER_BATCH]
             with self._database.session() as session:
                 rules = self._rules(session, no_check, "admin")
                 current_tags = tags_with_origins_of(session, batch)
                 changes: list[TagChange] = []
-                for media_id in batch:
-                    old_tags = dict(current_tags.get(media_id, []))
+                for item_id in batch:
+                    old_tags = dict(current_tags.get(item_id, []))
                     automatic = {tag for tag, origin in old_tags.items() if origin == "auto"}
-                    change = change_unless_conflicting(media_id, old_tags, [], automatic, rules)
+                    change = change_unless_conflicting(item_id, old_tags, [], automatic, rules)
                     if change is not None:
                         changes.append(change)
 
@@ -676,8 +676,8 @@ class MediaService:
         with self._database.session() as session:
             tag_id = tag_id_query(is_tag(tag)).scalar_subquery()
             tagged_ids = select(item_tag.c.item_id).where(item_tag.c.tag_id == tag_id)
-            media_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
-            changed_ids = self.change_tags_in(session, media_rows, tagged_ids, [], set(), no_check)
+            item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
+            changed_ids = self.change_tags_in(session, item_rows, tagged_ids, [], set(), no_check)
             session.commit()
 
         return changed_ids
@@ -689,10 +689,10 @@ class MediaService:
         new_tag: TagName,
         old_tag_id: int,
         new_tag_id: int,
-        media_ids: Select[tuple[int]],
+        item_ids: Select[tuple[int]],
     ) -> None:
         """The old tag's implications become the new tag's, as merged_implications() says. Does not commit."""
-        merged = self._merge_plan(session, old_tag, new_tag, media_ids)
+        merged = self._merge_plan(session, old_tag, new_tag, item_ids)
         table = TagImplication.__table__
         for tag, implied in merged.dropped:
             tag_id, implied_id = tag_ids_of(session, [tag, implied])
@@ -705,44 +705,44 @@ class MediaService:
         """The implications replace_tag(old_tag, new_tag) would leave, and those it would drop; changes nothing."""
         with self._database.session() as session:
             tag_ids = tag_id_query(or_(is_tag(old_tag), is_tag(new_tag)))
-            media_ids = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_(tag_ids))
-            return self._merge_plan(session, old_tag, new_tag, media_ids)
+            item_ids = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_(tag_ids))
+            return self._merge_plan(session, old_tag, new_tag, item_ids)
 
     def _merge_plan(
-        self, session: Session, old_tag: TagName, new_tag: TagName, media_ids: Select[tuple[int]]
+        self, session: Session, old_tag: TagName, new_tag: TagName, item_ids: Select[tuple[int]]
     ) -> MergedImplications:
-        items = list(tags_of(session, media_ids).values())
+        items = list(tags_of(session, item_ids).values())
         return merged_implications(
             stored_implications(session), old_tag, new_tag, self._tags.single_value_namespace_names(), items
         )
 
-    def move_files_to_layout(self, media_ids: list[int]) -> None:
+    def move_files_to_layout(self, item_ids: list[int]) -> None:
         """A failed move is logged; the file stays where the database says, and the tag change stays."""
-        for media_id in media_ids:
+        for item_id in item_ids:
             try:
-                self.move_file_to_layout(media_id)
+                self.move_file_to_layout(item_id)
             except OSError as error:
-                _logger.error("Could not move the file of media %s after a tag change: %s", media_id, error)
+                _logger.error("Could not move the file of media %s after a tag change: %s", item_id, error)
 
 
-def delete_together(session: Session, media_ids: list[int], user: UserInfo, restrictions: Restrictions) -> None:
+def delete_together(session: Session, item_ids: list[int], user: UserInfo, restrictions: Restrictions) -> None:
     """As one deletion; does not commit. Raises 404 not_found for one the user cannot see."""
     deletion = Deletion(user_id=user.id, created_at=utc_now())
     session.add(deletion)
     session.flush()  # for its id, and the write lock: no one else deletes them between the check and the change
     deleted = session.execute(
         update(MediaItem)
-        .where(MediaItem.id.in_(media_ids), restrictions.visible_media_filter())
+        .where(MediaItem.id.in_(item_ids), restrictions.visible_media_filter())
         .values(deletion_id=deletion.id)
     ).rowcount
-    if deleted != len(media_ids):
+    if deleted != len(item_ids):
         raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
 
 
-def duplicate_media(sha256: str, existing_media_id: int | None) -> Problem:
+def duplicate_media(sha256: str, existing_item_id: int | None) -> Problem:
     extra: dict[str, object] = {"sha256": sha256}
-    if existing_media_id is not None:
-        extra["existing_media_id"] = existing_media_id
+    if existing_item_id is not None:
+        extra["existing_media_id"] = existing_item_id
 
     return Problem(
         409, "duplicate_media", "Already in the library", "A file with this SHA-256 is already in the library.",
@@ -766,15 +766,15 @@ def _media_of_category(category: TagName) -> Select[tuple[int]]:
     return select(item_tag.c.item_id).where(item_tag.c.tag_id == category_id)
 
 
-def _chunks(media_ids: Collection[int]) -> list[list[int]]:
+def _chunks(item_ids: Collection[int]) -> list[list[int]]:
     """So many that each fits into one statement."""
-    ordered = sorted(media_ids)
+    ordered = sorted(item_ids)
     return [ordered[start:start + _IDS_AT_ONCE] for start in range(0, len(ordered), _IDS_AT_ONCE)]
 
 
 def _automatic_changes(changes: list[TagChange]) -> AutomaticChanges:
     namespaces = {tag.namespace for change in changes for tag in (*change.removed, *change.added)}
-    return AutomaticChanges([change.media_id for change in changes], frozenset(namespaces))
+    return AutomaticChanges([change.item_id for change in changes], frozenset(namespaces))
 
 
 def _check_kept(tags: list[TagName], chosen: list[TagName]) -> None:

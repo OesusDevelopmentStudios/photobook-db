@@ -24,12 +24,12 @@ def restricted_user(library: Library, *tags: str) -> int:
     return user.id
 
 
-def delete(library: Library, media_id: int) -> None:
+def delete(library: Library, item_id: int) -> None:
     with library.database.engine.begin() as connection:
         connection.execute(text("INSERT INTO deletion (user_id, created_at) VALUES (NULL, datetime('now'))"))
         connection.execute(
             text("UPDATE media_item SET deletion_id = (SELECT max(id) FROM deletion) WHERE id = :item"),
-            {"item": media_id},
+            {"item": item_id},
         )
 
 
@@ -168,7 +168,7 @@ def test_more_items_than_one_transaction_takes_are_all_changed_both_ways(
     assert all(library.origins(item) == {"general:house": "auto"} for item in items)
 
     removed = library.media.remove_automatic_tags()
-    assert removed.media_ids == items
+    assert removed.item_ids == items
     assert all(library.origins(item) == {} for item in items)
 
 
@@ -344,7 +344,7 @@ def test_a_categorys_automatic_tags_are_counted_and_removed_without_the_others(l
 
     changed = library.media.remove_automatic_tags(artwork)
 
-    assert sorted(changed.media_ids) == sorted([drawing, deleted])  # a deleted item may come back
+    assert sorted(changed.item_ids) == sorted([drawing, deleted])  # a deleted item may come back
     assert [library.origins(item).get("general:house") for item in (drawing, other, deleted, kept)] == [
         None, "auto", None, "kept"
     ]

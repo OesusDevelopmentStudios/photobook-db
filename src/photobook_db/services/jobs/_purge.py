@@ -43,37 +43,37 @@ class Purge:
         total = done = removed = 0
         failed: list[dict[str, Any]] = []
         context.report_progress(done, total)
-        while work := [(deletion_id, self._deletions.media_ids_of_deletion(deletion_id))
+        while work := [(deletion_id, self._deletions.item_ids_of_deletion(deletion_id))
                        for deletion_id in self._deletions.expired_deletion_ids()]:
-            total += sum(len(media_ids) for _deletion_id, media_ids in work)
-            for deletion_id, media_ids in work:
-                for media_id in media_ids:
-                    if self._deletions.is_deletion_over(media_id):
-                        if not self._remove(media_id):
-                            failed.append({"media_id": media_id, "code": "file_not_removed"})
+            total += sum(len(item_ids) for _deletion_id, item_ids in work)
+            for deletion_id, item_ids in work:
+                for item_id in item_ids:
+                    if self._deletions.is_deletion_over(item_id):
+                        if not self._remove(item_id):
+                            failed.append({"media_id": item_id, "code": "file_not_removed"})
 
                         removed += 1
 
                     done += 1
                     context.report_progress(done, total)
 
-                if not self._deletions.media_ids_of_deletion(deletion_id):
+                if not self._deletions.item_ids_of_deletion(deletion_id):
                     self._deletions.remove_deletion(deletion_id)
 
         return {"removed": removed, "failed": failed}
 
-    def _remove(self, media_id: int) -> bool:
+    def _remove(self, item_id: int) -> bool:
         """The record goes either way; False if its file stayed (logged)."""
         with self._storage.changing_files():  # not while a file moves
-            record = self._media.get_media(media_id)
+            record = self._media.get_media(item_id)
             file_removed = True
             try:
                 self._storage.delete_library_file(record.storage_path)
             except OSError:
-                _logger.exception("Could not delete the file %s of media %s for good", record.storage_path, media_id)
+                _logger.exception("Could not delete the file %s of media %s for good", record.storage_path, item_id)
                 file_removed = False
 
             self._previews.delete_previews(record.sha256, record.revision)
-            self._media.remove_media_record(media_id)
+            self._media.remove_media_record(item_id)
 
         return file_removed

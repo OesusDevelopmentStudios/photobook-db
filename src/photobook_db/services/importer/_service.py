@@ -59,9 +59,9 @@ def local_now() -> datetime:
 class _DeletedCopy(Exception):
     """The upload is the file of a deleted media item, which it brings back instead of storing it again."""
 
-    def __init__(self, media_id: int) -> None:
-        super().__init__(media_id)
-        self.media_id = media_id
+    def __init__(self, item_id: int) -> None:
+        super().__init__(item_id)
+        self.item_id = item_id
 
 
 class ImporterService:
@@ -118,7 +118,7 @@ class ImporterService:
         try:
             sha256, given_tags, tags, facts, taken_at = self._checked_upload(incoming, metadata, restrictions)
         except _DeletedCopy as deleted:
-            return self._bring_back(deleted.media_id, metadata, restrictions)
+            return self._bring_back(deleted.item_id, metadata, restrictions)
 
         library_path = self._storage.path_for(
             tags, taken_at.time, file_name(metadata.original_filename, sha256, facts.type.extension)
@@ -202,11 +202,11 @@ class ImporterService:
 
     def _check_not_duplicate(self, sha256: str, restrictions: Restrictions) -> None:
         """Raises _DeletedCopy for a deleted media item the user could see: the upload brings it back."""
-        existing_media_id = self._media.find_id_by_sha256(sha256)
-        if existing_media_id is None:
+        existing_item_id = self._media.find_id_by_sha256(sha256)
+        if existing_item_id is None:
             return
 
-        expiry = self._deletions.deletion_expiry(existing_media_id)
+        expiry = self._deletions.deletion_expiry(existing_item_id)
         if expiry is not None:
             if expiry <= utc_now():  # the cleanup takes it any moment: not brought back halfway through
                 raise Problem(
@@ -214,22 +214,22 @@ class ImporterService:
                     "This file was deleted earlier and is being removed now; upload it again in a few minutes.",
                 )
 
-            existing = self._media.get_media(existing_media_id)
+            existing = self._media.get_media(existing_item_id)
             if restrictions.is_visible(existing.tags):
-                raise _DeletedCopy(existing_media_id)
+                raise _DeletedCopy(existing_item_id)
 
             raise duplicate_media(sha256, None)
 
         # The user has the file already; confirming a copy exists reveals little, but not which one.
-        visible = self._media.is_visible(existing_media_id, restrictions)
-        raise duplicate_media(sha256, existing_media_id if visible else None)
+        visible = self._media.is_visible(existing_item_id, restrictions)
+        raise duplicate_media(sha256, existing_item_id if visible else None)
 
-    def _bring_back(self, media_id: int, metadata: UploadMetadata, restrictions: Restrictions) -> MediaRecord:
+    def _bring_back(self, item_id: int, metadata: UploadMetadata, restrictions: Restrictions) -> MediaRecord:
         """As the admin's Bring Back, plus the upload's tags, in one change: a refused tag changes nothing."""
         additions = self._tags.resolve_tags(list(metadata.tags))
         restrictions.check_tags_given(additions)
-        self._deletions.undo_media_deletion(media_id, additions, restrictions.check_tags_allowed)
-        return self._media.get_media(media_id)
+        self._deletions.undo_media_deletion(item_id, additions, restrictions.check_tags_allowed)
+        return self._media.get_media(item_id)
 
     def _new_media(
         self,

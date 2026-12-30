@@ -38,9 +38,9 @@ class Library:
             tags = ("rating:private",) if colour in PRIVATE_COLOURS else ()
             self.ids[colour] = self.services.add_media(colour, tags).id
 
-    def colours(self, media_ids: list[int]) -> list[str]:
-        names = {media_id: colour for colour, media_id in self.ids.items()}
-        return [names[media_id] for media_id in media_ids]
+    def colours(self, item_ids: list[int]) -> list[str]:
+        names = {item_id: colour for colour, item_id in self.ids.items()}
+        return [names[item_id] for item_id in item_ids]
 
     def link(self, *colours: str, restrictions: Restrictions = EVERYTHING) -> list[str]:
         return self.colours(self.variants.link([self.ids[colour] for colour in colours], restrictions))

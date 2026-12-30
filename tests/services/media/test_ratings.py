@@ -26,8 +26,8 @@ def library(database: Database, tmp_path: Path) -> Library:
     return library
 
 
-def rating_of(library: Library, media_id: int) -> str:
-    [rating] = [tag.name for tag in library.media.get_media(media_id).tags if tag.namespace == "rating"]
+def rating_of(library: Library, item_id: int) -> str:
+    [rating] = [tag.name for tag in library.media.get_media(item_id).tags if tag.namespace == "rating"]
     return rating
 
 
