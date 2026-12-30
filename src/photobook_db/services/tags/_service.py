@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Media, Namespace, Tag, TagImplication, media_tag
+from photobook_db.db.models import NOT_DELETED, MediaItem, Namespace, Tag, TagImplication, item_tag
 from photobook_db.services.tags._names import (
     TagName,
     normalized_name_prefix,
@@ -88,12 +88,12 @@ def year_tag(taken_at: datetime) -> TagName:
 # How many media have each tag, but not deleted ones. All its links, which SQLite counts in the index alone, less those
 # of the few deleted media: looking up every linked media item instead takes ten times as long.
 _DELETED_LINKS = (
-    select(media_tag.c.tag_id, func.count().label("media_count"))
-    .where(media_tag.c.media_id.in_(select(Media.id).where(Media.deletion_id.is_not(None))))
-    .group_by(media_tag.c.tag_id)
+    select(item_tag.c.tag_id, func.count().label("media_count"))
+    .where(item_tag.c.item_id.in_(select(MediaItem.id).where(MediaItem.deletion_id.is_not(None))))
+    .group_by(item_tag.c.tag_id)
     .subquery("deleted_links")
 )
-_LINK_COUNT = select(func.count()).select_from(media_tag).where(media_tag.c.tag_id == Tag.id).correlate(Tag)
+_LINK_COUNT = select(func.count()).select_from(item_tag).where(item_tag.c.tag_id == Tag.id).correlate(Tag)
 _MEDIA_COUNT = (_LINK_COUNT.scalar_subquery() - func.coalesce(_DELETED_LINKS.c.media_count, 0)).label("media_count")
 
 
@@ -454,9 +454,9 @@ class TagsService:
 
             counts = {
                 tag: session.scalar(
-                    select(func.count(media_tag.c.media_id.distinct()))
-                    .join(Media, Media.id == media_tag.c.media_id)
-                    .where(media_tag.c.tag_id.in_(ids), NOT_DELETED)
+                    select(func.count(item_tag.c.item_id.distinct()))
+                    .join(MediaItem, MediaItem.id == item_tag.c.item_id)
+                    .where(item_tag.c.tag_id.in_(ids), NOT_DELETED)
                 ) or 0
                 for tag, ids in tag_ids.items()
             }
@@ -544,9 +544,9 @@ class TagsService:
     def namespace_usage(self, name: str) -> tuple[int, int]:
         tag_ids = tag_id_query(Namespace.name == name)
         media_count = (
-            select(func.count(media_tag.c.media_id.distinct()))
-            .join(Media, Media.id == media_tag.c.media_id)
-            .where(media_tag.c.tag_id.in_(tag_ids), NOT_DELETED)
+            select(func.count(item_tag.c.item_id.distinct()))
+            .join(MediaItem, MediaItem.id == item_tag.c.item_id)
+            .where(item_tag.c.tag_id.in_(tag_ids), NOT_DELETED)
         )
         with self._database.session() as session:
             tag_count = session.scalar(select(func.count()).select_from(tag_ids.subquery())) or 0

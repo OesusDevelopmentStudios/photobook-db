@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import update
 
-from photobook_db.db.models import Media
+from photobook_db.db.models import MediaItem
 from photobook_db.services.auth import Role, UserLimits
 
 from ...helpers import PASSWORD, jpeg_bytes, upload, upload_jpeg
@@ -176,7 +176,7 @@ def test_its_year_is_that_of_the_photos_the_user_sees(setup: Setup) -> None:
     """Else the year of a stricter photo would show."""
     with setup.client.app.state.database.session() as session:
         for media_id, year in ((setup.private, 2001), (setup.beach, 2015)):
-            session.execute(update(Media).where(Media.id == media_id).values(taken_at=datetime(year, 5, 1)))
+            session.execute(update(MediaItem).where(MediaItem.id == media_id).values(taken_at=datetime(year, 5, 1)))
         session.commit()
     setup.client.app.state.albums.change("surprise", rating="public")
 

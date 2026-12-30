@@ -16,7 +16,7 @@ from PIL import Image
 from sqlalchemy import update
 
 from photobook_db.admin_web.recovery import time_left
-from photobook_db.db.models import Deletion, Media
+from photobook_db.db.models import Deletion, MediaItem
 from photobook_db.services.auth import Role
 from photobook_db.services.media import DeletionInfo
 
@@ -192,7 +192,7 @@ def test_a_file_browsers_do_not_show_has_a_large_thumbnail(
 ) -> None:
     deleted = upload_to_trip(admin_browser, app_user, "green")
     with admin_browser.app.state.database.session() as session:
-        session.execute(update(Media).where(Media.id == deleted).values(mime_type=mime_type))
+        session.execute(update(MediaItem).where(MediaItem.id == deleted).values(mime_type=mime_type))
         session.commit()
     delete(admin_browser, app_user, [deleted])
 

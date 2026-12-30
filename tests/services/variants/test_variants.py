@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media
+from photobook_db.db.models import MediaItem
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, UserInfo
 from photobook_db.services.search import TagMatch
@@ -58,7 +58,7 @@ class Library:
         """Returns the deletion's id."""
         self.services.deletions.delete_media([self.ids[colour]], self.user, EVERYTHING)
         with self.database.session() as session:
-            deletion_id = session.get_one(Media, self.ids[colour]).deletion_id
+            deletion_id = session.get_one(MediaItem, self.ids[colour]).deletion_id
         assert deletion_id is not None
         return deletion_id
 

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import update
 
-from photobook_db.db.models import Media
+from photobook_db.db.models import MediaItem
 
 from ...helpers import upload_jpeg
 
@@ -44,7 +44,7 @@ def photos(client: TestClient, admin_headers: dict[str, str]) -> dict[str, int]:
     ids = {colour: upload_jpeg(client, admin_headers, colour, [f"album:{tag}"]) for colour, (tag, _) in tags.items()}
     with client.app.state.database.session() as session:
         for colour, (_, taken_at) in tags.items():
-            session.execute(update(Media).where(Media.id == ids[colour]).values(taken_at=taken_at))
+            session.execute(update(MediaItem).where(MediaItem.id == ids[colour]).values(taken_at=taken_at))
         session.commit()
 
     client.app.state.albums.change("trip_2015", add_tags=["category:comic", "summer"])

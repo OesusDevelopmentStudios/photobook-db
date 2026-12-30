@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 """Database tables. Schema changes are made only through migrations (db/migrations/versions/).
-Times are UTC without a time zone, except Media.taken_at; paths are relative to the library folder."""
+Times are UTC without a time zone, except MediaItem.taken_at; paths are relative to the library folder."""
 
 from datetime import datetime
 from typing import Any
@@ -150,8 +150,10 @@ album_tag_link = Table(
 )
 
 
-class Media(Base):
-    __tablename__ = "media"
+class MediaItem(Base):
+    """One photo or video: its file and what is known of it."""
+
+    __tablename__ = "media_item"
     __table_args__ = (
         CheckConstraint(f"taken_at_source IN ({_TAKEN_AT_SOURCES_SQL})", name="taken_at_source"),
         CheckConstraint(f"media_kind IN ({_MEDIA_KINDS_SQL})", name="media_kind"),
@@ -196,21 +198,21 @@ class Media(Base):
 
 
 # Every query that shows or counts media leaves out deleted ones (Restrictions.visible_media_filter() includes it).
-NOT_DELETED = Media.deletion_id.is_(None)
+NOT_DELETED = MediaItem.deletion_id.is_(None)
 
 
-media_tag = Table(
-    "media_tag",
+item_tag = Table(
+    "item_tag",
     Base.metadata,
-    Column("media_id", ForeignKey("media.id", ondelete="CASCADE"), primary_key=True),
+    Column("item_id", ForeignKey("media_item.id", ondelete="CASCADE"), primary_key=True),
     Column("tag_id", ForeignKey("tag.id"), primary_key=True),
     Column("added_at", DateTime, nullable=False, default=utc_now),  # an album changed last when one was added
     # Only for album tags: the media's order in the album, with gaps so that a move mostly changes one row
     Column("position", Integer, nullable=True),
     Column("origin", String, nullable=False, server_default="user"),
     CheckConstraint(f"origin IN ({_TAG_ORIGINS_SQL})", name="origin"),
-    Index(None, "tag_id", "media_id"),  # finds the media with a tag
-    Index(None, "tag_id", "added_at", "media_id"),
+    Index(None, "tag_id", "item_id"),  # finds the media with a tag
+    Index(None, "tag_id", "added_at", "item_id"),
     Index(None, "tag_id", "position"),  # an album's media, in their order
 )
 
@@ -221,8 +223,10 @@ class NotDuplicate(Base):
     __tablename__ = "not_duplicate"
     __table_args__ = (CheckConstraint("first_id < second_id", name="order"),)
 
-    first_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
-    second_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True, index=True)
+    first_id: Mapped[int] = mapped_column(ForeignKey("media_item.id", ondelete="CASCADE"), primary_key=True)
+    second_id: Mapped[int] = mapped_column(
+        ForeignKey("media_item.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
     created_at: Mapped[datetime]
 
 
@@ -231,7 +235,7 @@ class AutoTagBlock(Base):
 
     __tablename__ = "auto_tag_block"
 
-    media_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("media_item.id", ondelete="CASCADE"), primary_key=True)
     tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True, index=True)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
@@ -335,7 +339,7 @@ class FileMove(Base):
     __tablename__ = "file_move"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    media_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"))
+    item_id: Mapped[int] = mapped_column(ForeignKey("media_item.id", ondelete="CASCADE"))
     from_path: Mapped[str]
     to_path: Mapped[str]
     created_at: Mapped[datetime]

@@ -685,7 +685,7 @@ def test_a_new_item_read_before_is_not_read_again(setup: Setup) -> None:
     item = learned_once(setup)
     with setup.library.database.engine.begin() as connection:
         connection.exec_driver_sql("INSERT INTO deletion (id, user_id, created_at) VALUES (1, NULL, datetime('now'))")
-        connection.exec_driver_sql(f"UPDATE media SET deletion_id = 1 WHERE id = {item}")
+        connection.exec_driver_sql(f"UPDATE media_item SET deletion_id = 1 WHERE id = {item}")
     setup.tagger.read_requests.clear()
 
     setup.library.deletions.undo_deletion(1)  # new to the tagger
@@ -791,7 +791,7 @@ def test_at_its_start_it_drops_what_belongs_to_files_and_categories_that_went(se
     in_trash = setup.library.add_media("blue")  # deleted, but it may come back
     with setup.library.database.engine.begin() as connection:
         connection.execute(text("INSERT INTO deletion (id, user_id, created_at) VALUES (7, NULL, datetime('now'))"))
-        connection.execute(text("UPDATE media SET deletion_id = 7 WHERE id = :id"), {"id": in_trash.id})
+        connection.execute(text("UPDATE media_item SET deletion_id = 7 WHERE id = :id"), {"id": in_trash.id})
     pictures = [Picture(kept.sha256, 0), Picture(in_trash.sha256, 0), Picture("c3" * 32, 0)]
     save(setup.fingerprints, "drawings", pictures)
     for category in (str(TAGGED), "category:gone-while-it-did-not-run"):

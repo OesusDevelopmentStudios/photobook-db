@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import select
 
 from photobook_db.db import Database, SettingsStore
-from photobook_db.db.models import FileMove, Media
+from photobook_db.db.models import FileMove, MediaItem
 from photobook_db.services.storage import StorageService
 from photobook_db.services.storage import _files, _service
 
@@ -51,7 +51,7 @@ def media_id(database: Database, library_dir: Path) -> int:
     file_path.parent.mkdir(parents=True)
     file_path.write_bytes(CONTENT)
     moment = datetime(2026, 11, 12, 12, 0)
-    image = Media(
+    image = MediaItem(
         sha256="3fa2b1c9".ljust(64, "0"),
         storage_path=str(OLD_PATH),
         original_filename="beach.jpg",
@@ -72,7 +72,7 @@ def media_id(database: Database, library_dir: Path) -> int:
 
 def stored_path(database: Database, media_id: int) -> str:
     with database.session() as session:
-        return session.get_one(Media, media_id).storage_path
+        return session.get_one(MediaItem, media_id).storage_path
 
 
 def journal(database: Database) -> list[tuple[str, str]]:

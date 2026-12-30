@@ -14,7 +14,7 @@ from PIL import Image
 from sqlalchemy import func, select, update
 
 from photobook_db.db import Database
-from photobook_db.db.models import Deletion, media_tag
+from photobook_db.db.models import Deletion, item_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.importer import UploadMetadata
@@ -103,7 +103,7 @@ def test_deletes_for_good_what_expired(library: Library, worker: None) -> None:
     assert library.is_stored(fresh) and library.file_of(fresh).exists()
     assert library.is_stored(kept) and library.file_of(kept).exists()
     assert library.deletion_count() == 1  # the fresh one
-    links = select(func.count()).select_from(media_tag).where(media_tag.c.media_id == expired.id)
+    links = select(func.count()).select_from(item_tag).where(item_tag.c.item_id == expired.id)
     with library.database.session() as session:
         assert session.scalar(links) == 0
 

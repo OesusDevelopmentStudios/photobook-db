@@ -17,7 +17,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 
 from photobook_db.config import Config
-from photobook_db.db.models import Media as MediaModel
+from photobook_db.db.models import MediaItem as MediaModel
 from photobook_db.services.access import Restrictions
 from photobook_db.utils.exif_orientation import read_orientation
 from photobook_db.utils.png_chunks import png_file
@@ -391,7 +391,7 @@ def test_a_failed_turn_leaves_the_file_as_it_was(
     client: TestClient, user_headers: dict[str, str], uploaded: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def locked(*_arguments: object) -> None:
-        raise OperationalError("UPDATE media", {}, Exception("database is locked"))
+        raise OperationalError("UPDATE media_item", {}, Exception("database is locked"))
 
     monkeypatch.setattr(client.app.state.media, "record_file_change", locked)
 

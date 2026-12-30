@@ -13,7 +13,7 @@ from PIL import Image
 from sqlalchemy import delete, insert, select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Namespace, Tag, media_tag
+from photobook_db.db.models import Namespace, Tag, item_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.media import MediaRecord
@@ -56,7 +56,7 @@ class Library(LibraryServices):
         meta_tag_ids = select(Tag.id).join(Namespace).where(Namespace.name == "meta")
         with self.database.session() as session:
             session.execute(
-                delete(media_tag).where(media_tag.c.media_id == media_id, media_tag.c.tag_id.in_(meta_tag_ids))
+                delete(item_tag).where(item_tag.c.item_id == media_id, item_tag.c.tag_id.in_(meta_tag_ids))
             )
             session.commit()
 
@@ -115,7 +115,7 @@ def test_a_year_alone_does_not_mean_the_file_was_read(library: Library) -> None:
     image = library.add_older_media("red")
     with library.database.session() as session:
         year_id = stored_tag_id(session, year_tag(image.taken_at))
-        session.execute(insert(media_tag), {"media_id": image.id, "tag_id": year_id})
+        session.execute(insert(item_tag), {"item_id": image.id, "tag_id": year_id})
         session.commit()
 
     assert library.meta_tagging.start_if_needed() is not None

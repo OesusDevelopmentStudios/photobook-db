@@ -115,7 +115,7 @@ def test_a_tag_given_with_a_restored_item_keeps_the_taggers_tag(library: Library
     library.give(item, "auto", "general:house")
     with database.engine.begin() as connection:
         connection.execute(text("INSERT INTO deletion (id, user_id, created_at) VALUES (1, NULL, datetime('now'))"))
-        connection.execute(text("UPDATE media SET deletion_id = 1 WHERE id = :item"), {"item": item})
+        connection.execute(text("UPDATE media_item SET deletion_id = 1 WHERE id = :item"), {"item": item})
 
     library.deletions.undo_media_deletion(item, [TagName("general", "house")])
 

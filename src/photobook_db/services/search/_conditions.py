@@ -6,7 +6,7 @@ from datetime import datetime, time, timedelta
 
 from sqlalchemy import ColumnElement, and_, not_, or_, select, true
 
-from photobook_db.db.models import Media, Namespace, Tag, media_tag
+from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
 from photobook_db.services.search._parser import All, DateMatch, Node, Not, TagMatch
 from photobook_db.services.tags import ALBUM_NAMESPACE, name_starts_with, owned_through, tag_id_query
 
@@ -43,11 +43,11 @@ def _has_tag(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[b
     if match.owner is not None:
         matching_tags = matching_tags.where(owned_through(match.owner))
 
-    media_with_tag = select(media_tag.c.media_id).where(media_tag.c.tag_id.in_(matching_tags))
-    return Media.id.in_(media_with_tag)
+    media_with_tag = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_(matching_tags))
+    return MediaItem.id.in_(media_with_tag)
 
 
 def _taken_within(match: DateMatch) -> ColumnElement[bool]:
     start = datetime.combine(match.first, time.min)
     end = datetime.combine(match.last + timedelta(days=1), time.min)
-    return and_(Media.taken_at >= start, Media.taken_at < end)
+    return and_(MediaItem.taken_at >= start, MediaItem.taken_at < end)

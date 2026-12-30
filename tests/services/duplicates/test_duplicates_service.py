@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import update
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media
+from photobook_db.db.models import MediaItem
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService
 from photobook_db.services.auto_tagging import FINGERPRINTS_FILE_NAME, Fingerprints
@@ -46,7 +46,7 @@ class Library:
 
     def change(self, colour: str, **values: int) -> None:
         with self.database.session() as session:
-            session.execute(update(Media).where(Media.id == self.records[colour].id).values(**values))
+            session.execute(update(MediaItem).where(MediaItem.id == self.records[colour].id).values(**values))
             session.commit()
 
 

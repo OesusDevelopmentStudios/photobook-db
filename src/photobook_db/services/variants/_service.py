@@ -8,7 +8,7 @@ from sqlalchemy import bindparam, func, select, update
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Media
+from photobook_db.db.models import NOT_DELETED, MediaItem
 from photobook_db.services.access import Restrictions
 from photobook_db.utils.problems import Problem, validation_error
 
@@ -44,9 +44,9 @@ class VariantsService:
             return {}
 
         counts = (
-            select(Media.variant_group, func.count())
-            .where(Media.variant_group.in_(groups), restrictions.visible_media_filter())
-            .group_by(Media.variant_group)
+            select(MediaItem.variant_group, func.count())
+            .where(MediaItem.variant_group.in_(groups), restrictions.visible_media_filter())
+            .group_by(MediaItem.variant_group)
             .having(func.count() > 1)
         )
         with self._database.session() as session:
@@ -102,7 +102,7 @@ class VariantsService:
         with self._database.session() as session:
             _lock(session)
             if _visible_variants(_group_of(session, media_id, restrictions)):
-                alone = update(Media).where(Media.id == media_id)
+                alone = update(MediaItem).where(MediaItem.id == media_id)
                 session.execute(alone.values(variant_group=None, variant_rank=None))
                 session.commit()
 
@@ -114,14 +114,15 @@ def _lock(session: Session) -> None:
 
 def _group_of(session: Session, media_id: int, restrictions: Restrictions) -> list[_Member]:
     """In its order, with those the user cannot see; only the item itself if it is in no group. Raises 404 not_found."""
-    visible = select(Media.variant_group).where(Media.id == media_id, restrictions.visible_media_filter())
+    visible = select(MediaItem.variant_group).where(MediaItem.id == media_id, restrictions.visible_media_filter())
     found = session.execute(visible).one_or_none()
     if found is None:
         raise Problem(404, "not_found", "Not found", "A photo or video does not exist.")
 
-    in_group = Media.id == media_id if found.variant_group is None else Media.variant_group == found.variant_group
-    members = select(Media.id, restrictions.allowed_media_filter(), ~NOT_DELETED).where(in_group)
-    rows = session.execute(members.order_by(Media.variant_rank))
+    group = found.variant_group
+    in_group = MediaItem.id == media_id if group is None else MediaItem.variant_group == group
+    members = select(MediaItem.id, restrictions.allowed_media_filter(), ~NOT_DELETED).where(in_group)
+    rows = session.execute(members.order_by(MediaItem.variant_rank))
     return [_Member(member_id, bool(is_allowed), bool(is_deleted)) for member_id, is_allowed, is_deleted in rows]
 
 
@@ -139,8 +140,8 @@ def _save_with_first(session: Session, groups: list[list[_Member]], first_id: in
     first = next(member for member in others if member.media_id == first_id)
     in_order = [*unseen, first, *(member for member in others if member is not first)]
 
-    new_group = (session.scalar(select(func.max(Media.variant_group))) or 0) + 1
-    table = Media.__table__
+    new_group = (session.scalar(select(func.max(MediaItem.variant_group))) or 0) + 1
+    table = MediaItem.__table__
     session.execute(
         update(table)
         .where(table.c.id == bindparam("member_id"))

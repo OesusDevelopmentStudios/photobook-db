@@ -9,7 +9,7 @@ from sqlalchemy import Select, and_, bindparam, delete, insert, or_, select, upd
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from photobook_db.db.models import AutoTagBlock, Media, Namespace, Tag, TagImplication, media_tag
+from photobook_db.db.models import AutoTagBlock, MediaItem, Namespace, Tag, TagImplication, item_tag
 from photobook_db.services.media._album_order import new_links
 from photobook_db.services.media._tag_rules import TagChange
 from photobook_db.services.tags import Owner, TagName, stored_tag_id, with_owner
@@ -22,11 +22,11 @@ def tags_with_origins_of(
     """A query for the ids avoids SQLite's limit on the number of values in one statement."""
     tag_rows = session.execute(
         with_owner(
-            select(media_tag.c.media_id, Namespace.name, Tag.name, Owner.name, media_tag.c.origin)
+            select(item_tag.c.item_id, Namespace.name, Tag.name, Owner.name, item_tag.c.origin)
             .join(Tag, Tag.namespace_id == Namespace.id)
-            .join(media_tag, media_tag.c.tag_id == Tag.id)
+            .join(item_tag, item_tag.c.tag_id == Tag.id)
         )
-        .where(media_tag.c.media_id.in_(media_ids))
+        .where(item_tag.c.item_id.in_(media_ids))
         .order_by(Namespace.name, Tag.name, Owner.name)  # SQLite sorts NULL first: a tag without owner first
     )
     tags: dict[int, list[tuple[TagName, str]]] = {}
@@ -56,33 +56,33 @@ def save_tag_changes(session: Session, changes: list[TagChange]) -> None:
         tag for change in changes for tag in [*change.removed, *change.added, *change.marked, *change.blocked]
     ))
     tag_ids = dict(zip(tags, tag_ids_of(session, tags)))
-    links = media_tag.c
-    is_link = and_(links.media_id == bindparam("link_media_id"), links.tag_id == bindparam("link_tag_id"))
+    links = item_tag.c
+    is_link = and_(links.item_id == bindparam("link_item_id"), links.tag_id == bindparam("link_tag_id"))
     removed_links = [
-        {"link_media_id": change.media_id, "link_tag_id": tag_ids[tag]} for change in changes for tag in change.removed
+        {"link_item_id": change.media_id, "link_tag_id": tag_ids[tag]} for change in changes for tag in change.removed
     ]
     if removed_links:
-        session.execute(delete(media_tag).where(is_link), removed_links)
+        session.execute(delete(item_tag).where(is_link), removed_links)
 
     added = [(change.media_id, tag_ids[tag]) for change in changes for tag in change.added]
     if added:
         rows = new_links(session, added)
         origins = [origin for change in changes for origin in change.added.values()]
-        session.execute(insert(media_tag), [{**row, "origin": origin} for row, origin in zip(rows, origins)])
+        session.execute(insert(item_tag), [{**row, "origin": origin} for row, origin in zip(rows, origins)])
 
     marked = [
-        {"link_media_id": change.media_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
+        {"link_item_id": change.media_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
         for change in changes for tag, origin in change.marked.items()
     ]
     if marked:
-        session.execute(update(media_tag).where(is_link).values(origin=bindparam("new_origin")), marked)
+        session.execute(update(item_tag).where(is_link).values(origin=bindparam("new_origin")), marked)
 
     _save_blocks(session, changes, tag_ids)
 
-    # The media table itself, not the Media class: an ORM update would check every loaded Media object.
-    media_columns = Media.__table__.c
+    # The table itself, not the MediaItem class: an ORM update would check every loaded MediaItem object.
+    media_columns = MediaItem.__table__.c
     session.execute(
-        update(Media.__table__).where(media_columns.id == bindparam("changed_id")).values(updated_at=utc_now()),
+        update(MediaItem.__table__).where(media_columns.id == bindparam("changed_id")).values(updated_at=utc_now()),
         [{"changed_id": change.media_id} for change in changes],
     )
 
@@ -90,7 +90,7 @@ def save_tag_changes(session: Session, changes: list[TagChange]) -> None:
 def _save_blocks(session: Session, changes: list[TagChange], tag_ids: dict[TagName, int]) -> None:
     table = AutoTagBlock.__table__  # the table itself: the ORM has no bulk delete with parameters
     blocks = [
-        {"media_id": change.media_id, "tag_id": tag_ids[tag], "created_at": utc_now()}
+        {"item_id": change.media_id, "tag_id": tag_ids[tag], "created_at": utc_now()}
         for change in changes for tag in change.blocked
     ]
     if blocks:
@@ -98,11 +98,11 @@ def _save_blocks(session: Session, changes: list[TagChange], tag_ids: dict[TagNa
 
     # Each was added or marked, so its id is known
     unblocked = [
-        {"block_media_id": change.media_id, "block_tag_id": tag_ids[tag]}
+        {"block_item_id": change.media_id, "block_tag_id": tag_ids[tag]}
         for change in changes for tag in change.unblocked
     ]
     if unblocked:
-        is_block = and_(table.c.media_id == bindparam("block_media_id"), table.c.tag_id == bindparam("block_tag_id"))
+        is_block = and_(table.c.item_id == bindparam("block_item_id"), table.c.tag_id == bindparam("block_tag_id"))
         session.execute(delete(table).where(is_block), unblocked)
 
 
@@ -110,10 +110,10 @@ def blocks_of(session: Session, media_ids: list[int] | Select[tuple[int]]) -> di
     table = AutoTagBlock.__table__
     rows = session.execute(
         with_owner(
-            select(table.c.media_id, Namespace.name, Tag.name, Owner.name)
+            select(table.c.item_id, Namespace.name, Tag.name, Owner.name)
             .join(Tag, Tag.namespace_id == Namespace.id)
             .join(table, table.c.tag_id == Tag.id)
-        ).where(table.c.media_id.in_(media_ids))
+        ).where(table.c.item_id.in_(media_ids))
     )
     blocks: dict[int, set[TagName]] = {}
     for media_id, namespace, name, owner in rows:
@@ -143,13 +143,13 @@ def delete_implications(session: Session, tag_ids: list[int]) -> None:
 
 
 def added_times_of(session: Session, tag_id: int) -> dict[int, datetime]:
-    links = media_tag.c
-    return dict(session.execute(select(links.media_id, links.added_at).where(links.tag_id == tag_id)).all())
+    links = item_tag.c
+    return dict(session.execute(select(links.item_id, links.added_at).where(links.tag_id == tag_id)).all())
 
 
 def set_added_times(session: Session, times: list[dict[str, object]]) -> None:
-    """Rows of link_media_id, link_tag_id and kept_added_at."""
+    """Rows of link_item_id, link_tag_id and kept_added_at."""
     if times:
-        links = media_tag.c
-        is_link = and_(links.media_id == bindparam("link_media_id"), links.tag_id == bindparam("link_tag_id"))
-        session.execute(update(media_tag).where(is_link).values(added_at=bindparam("kept_added_at")), times)
+        links = item_tag.c
+        is_link = and_(links.item_id == bindparam("link_item_id"), links.tag_id == bindparam("link_tag_id"))
+        session.execute(update(item_tag).where(is_link).values(added_at=bindparam("kept_added_at")), times)

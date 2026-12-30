@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select, update
 
-from photobook_db.db.models import Namespace, Tag, media_tag
+from photobook_db.db.models import Namespace, Tag, item_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.search import TagMatch
 from photobook_db.services.media import MediaRecord
@@ -44,8 +44,8 @@ class Library(LibraryServices):
     def added_times(self, tag: str) -> dict[int, datetime]:
         namespace, name = tag.split(":")
         query = (
-            select(media_tag.c.media_id, media_tag.c.added_at)
-            .join(Tag, Tag.id == media_tag.c.tag_id)
+            select(item_tag.c.item_id, item_tag.c.added_at)
+            .join(Tag, Tag.id == item_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
             .where(Namespace.name == namespace, Tag.name == name)
         )
@@ -58,8 +58,8 @@ class Library(LibraryServices):
         tag_id = select(Tag.id).join(Namespace).where(Namespace.name == namespace, Tag.name == name)
         with self.database.session() as session:
             session.execute(
-                update(media_tag)
-                .where(media_tag.c.media_id == media_id, media_tag.c.tag_id == tag_id.scalar_subquery())
+                update(item_tag)
+                .where(item_tag.c.item_id == media_id, item_tag.c.tag_id == tag_id.scalar_subquery())
                 .values(added_at=when)
             )
             session.commit()

@@ -12,7 +12,7 @@ from PIL import ExifTags, Image
 from sqlalchemy import func, select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media as MediaRow
+from photobook_db.db.models import MediaItem as MediaRow
 from photobook_db.db.models import User
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord

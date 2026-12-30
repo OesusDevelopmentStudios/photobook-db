@@ -8,7 +8,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from photobook_db.db.models import Media
+from photobook_db.db.models import MediaItem
 from photobook_db.services.media._stored_tags import tags_with_origins_of
 from photobook_db.services.tags import COPYRIGHT_NAMESPACE, META_NAMESPACE, TagName
 
@@ -68,11 +68,11 @@ class MediaRecord:
     variant_group: int | None = None  # not for users: VariantsService says which variants they see
 
 
-def record_of(session: Session, media: Media) -> MediaRecord:
+def record_of(session: Session, media: MediaItem) -> MediaRecord:
     return record_with_tags(media, tags_with_origins_of(session, [media.id]).get(media.id, []))
 
 
-def record_with_tags(media: Media, tags_with_origins: list[tuple[TagName, str]]) -> MediaRecord:
+def record_with_tags(media: MediaItem, tags_with_origins: list[tuple[TagName, str]]) -> MediaRecord:
     tags = [tag for tag, _origin in tags_with_origins]
     return MediaRecord(
         id=media.id,

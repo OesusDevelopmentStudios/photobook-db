@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, Namespace, Tag, media_tag
+from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
 from photobook_db.services.search import TagMatch, matching_condition, parse_query, tag_matches
 from photobook_db.services.tags import TagName
 
@@ -42,7 +42,7 @@ def library(database: Database) -> Database:
         existing = session.execute(select(Namespace.name, Tag.name, Tag.id).join(Tag, Tag.namespace_id == Namespace.id))
         tag_ids = {f"{namespace}:{name}": tag_id for namespace, name, tag_id in existing}  # e.g. the ratings
         for number, (name, (tags, taken_at)) in enumerate(LIBRARY.items()):
-            image = Media(
+            image = MediaItem(
                 sha256=f"{number:064x}",
                 storage_path=f"{name}.jpg",
                 original_filename=f"{name}.jpg",
@@ -65,7 +65,7 @@ def library(database: Database) -> Database:
                     session.flush()
                     tag_ids[tag_text] = tag.id
 
-                session.execute(media_tag.insert().values(media_id=image.id, tag_id=tag_ids[tag_text]))
+                session.execute(item_tag.insert().values(item_id=image.id, tag_id=tag_ids[tag_text]))
 
         session.commit()
 
@@ -75,7 +75,7 @@ def library(database: Database) -> Database:
 def found(database: Database, query: str) -> set[str]:
     condition = matching_condition(parse_query(query, NAMESPACES))
     with database.session() as session:
-        file_names = session.scalars(select(Media.original_filename).where(condition))
+        file_names = session.scalars(select(MediaItem.original_filename).where(condition))
         return {file_name.removesuffix(".jpg") for file_name in file_names}
 
 

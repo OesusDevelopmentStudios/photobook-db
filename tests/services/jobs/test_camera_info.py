@@ -11,7 +11,7 @@ from PIL import ExifTags, Image
 from sqlalchemy import update
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media
+from photobook_db.db.models import MediaItem
 from photobook_db.services.access import Restrictions
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.jobs import CameraInfoReading, JobKind
@@ -68,7 +68,7 @@ def test_an_unreadable_file_is_reported_and_the_rest_read(library: Library) -> N
 def test_leaves_videos_out(library: Library) -> None:
     video = library.add_older_media("red", "Camera 1")
     with library.database.session() as session:
-        session.execute(update(Media).where(Media.id == video.id).values(media_kind="video"))
+        session.execute(update(MediaItem).where(MediaItem.id == video.id).values(media_kind="video"))
         session.commit()
 
     assert library.run_job() == {"found": 0, "failed": []}

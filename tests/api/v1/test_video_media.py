@@ -18,7 +18,7 @@ from httpx2 import Response
 from PIL import Image
 from sqlalchemy import update
 
-from photobook_db.db.models import Media as MediaModel
+from photobook_db.db.models import MediaItem as MediaModel
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.utils.time import utc_now
 

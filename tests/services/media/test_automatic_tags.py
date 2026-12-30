@@ -28,7 +28,8 @@ def delete(library: Library, media_id: int) -> None:
     with library.database.engine.begin() as connection:
         connection.execute(text("INSERT INTO deletion (user_id, created_at) VALUES (NULL, datetime('now'))"))
         connection.execute(
-            text("UPDATE media SET deletion_id = (SELECT max(id) FROM deletion) WHERE id = :item"), {"item": media_id}
+            text("UPDATE media_item SET deletion_id = (SELECT max(id) FROM deletion) WHERE id = :item"),
+            {"item": media_id},
         )
 
 

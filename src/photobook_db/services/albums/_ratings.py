@@ -6,7 +6,7 @@
 from sqlalchemy import Subquery, func, select
 from sqlalchemy.orm import Session, aliased
 
-from photobook_db.db.models import NOT_DELETED, Album, Media, Tag, media_tag
+from photobook_db.db.models import NOT_DELETED, Album, MediaItem, Tag, item_tag
 
 _Chosen = aliased(Tag, name="chosen_rating")
 
@@ -43,13 +43,13 @@ def media_level(session: Session, tag_id: int) -> int | None:
 
 
 def _strictest_of_media(tag_id: int | None) -> Subquery:
-    in_album, rated = media_tag.alias("in_album"), media_tag.alias("rated")
+    in_album, rated = item_tag.alias("in_album"), item_tag.alias("rated")
     rating = aliased(Tag, name="media_rating")
     wanted = in_album.c.tag_id.in_(select(Album.tag_id)) if tag_id is None else in_album.c.tag_id == tag_id
     return (
         select(in_album.c.tag_id, func.max(rating.level).label("level"))
-        .join(Media, Media.id == in_album.c.media_id)
-        .join(rated, rated.c.media_id == in_album.c.media_id)
+        .join(MediaItem, MediaItem.id == in_album.c.item_id)
+        .join(rated, rated.c.item_id == in_album.c.item_id)
         .join(rating, rating.id == rated.c.tag_id)
         .where(wanted, rating.level.is_not(None), NOT_DELETED)
         .group_by(in_album.c.tag_id)

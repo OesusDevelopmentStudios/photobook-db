@@ -57,7 +57,7 @@ class Library(LibraryServices):
         with self.database.engine.begin() as connection:
             for tag in tags:
                 changed = connection.execute(
-                    text(f"UPDATE media_tag SET origin = :origin WHERE media_id = :media_id AND tag_id = ({TAG_ID})"),
+                    text(f"UPDATE item_tag SET origin = :origin WHERE item_id = :media_id AND tag_id = ({TAG_ID})"),
                     {"origin": origin, "media_id": media_id, **parts(tag)},
                 )
                 assert changed.rowcount == 1, tag
@@ -65,7 +65,7 @@ class Library(LibraryServices):
     def block(self, media_id: int, tag: str) -> None:
         with self.database.engine.begin() as connection:
             connection.execute(
-                text(f"INSERT INTO auto_tag_block (media_id, tag_id, created_at) VALUES (:media_id, ({TAG_ID}), :now)"),
+                text(f"INSERT INTO auto_tag_block (item_id, tag_id, created_at) VALUES (:media_id, ({TAG_ID}), :now)"),
                 {"media_id": media_id, "now": "2026-12-18 10:00:00", **parts(tag)},
             )
 
@@ -80,8 +80,8 @@ class Library(LibraryServices):
         """Without what every item gets: the meta tags, and the most open rating; and without the category."""
         with self.database.engine.connect() as connection:
             rows = connection.execute(
-                text(f"SELECT media_tag.origin, {TAG_TEXT} JOIN media_tag ON media_tag.tag_id = tag.id "
-                     "WHERE media_tag.media_id = :media_id AND namespace.name NOT IN ('meta', 'category')"),
+                text(f"SELECT item_tag.origin, {TAG_TEXT} JOIN item_tag ON item_tag.tag_id = tag.id "
+                     "WHERE item_tag.item_id = :media_id AND namespace.name NOT IN ('meta', 'category')"),
                 {"media_id": media_id},
             )
             return {tag: origin for origin, tag in rows if tag != "rating:public"}
@@ -90,7 +90,7 @@ class Library(LibraryServices):
         with self.database.engine.connect() as connection:
             rows = connection.execute(
                 text(f"SELECT {TAG_TEXT} JOIN auto_tag_block ON auto_tag_block.tag_id = tag.id "
-                     "WHERE auto_tag_block.media_id = :media_id"),
+                     "WHERE auto_tag_block.item_id = :media_id"),
                 {"media_id": media_id},
             )
             return {tag for (tag,) in rows}

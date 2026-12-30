@@ -9,7 +9,7 @@ from enum import StrEnum
 from sqlalchemy import ColumnElement, Select, Subquery, and_, func, or_, select, true
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, Namespace, Tag, media_tag
+from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
 from photobook_db.services.search._conditions import matching_condition
 from photobook_db.services.search._parser import parse_query
 from photobook_db.services.tags import ALBUM_NAMESPACE, normalized_tag_name
@@ -74,7 +74,7 @@ class SearchService:
         links = None if request.album is None else _album_links(request.album, hidden_albums)
         sort_key = _sort_key(request.sort, request.seed, links)
         descending = request.sort not in (Sort.RANDOM, Sort.ALBUM) and request.order == Order.DESC
-        statement = _in_album(select(Media.id, sort_key), links)
+        statement = _in_album(select(MediaItem.id, sort_key), links)
         conditions = [
             matching_condition(tree, hidden_albums), visible_media, _of_kind(request.media_kind),
             _in_group_of(request.variants_of, visible_media),
@@ -84,7 +84,7 @@ class SearchService:
             last_value, last_id = _page_end(request.cursor, request.sort)
             statement = statement.where(_after(sort_key, last_value, last_id, descending))
 
-        directed = [key.desc() if descending else key.asc() for key in (sort_key, Media.id)]
+        directed = [key.desc() if descending else key.asc() for key in (sort_key, MediaItem.id)]
         statement = statement.order_by(*directed).limit(request.limit + 1)
 
         with self._database.session() as session:
@@ -107,7 +107,7 @@ class SearchService:
         """Raises 400 invalid_query or 422 invalid_tag."""
         tree = parse_query(query, self._namespace_names())
         links = None if album is None else _album_links(album, hidden_albums)
-        statement = _in_album(select(func.count(Media.id)), links)
+        statement = _in_album(select(func.count(MediaItem.id)), links)
         conditions = [
             matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind),
             _in_group_of(variants_of, visible_media),
@@ -118,7 +118,7 @@ class SearchService:
 
 
 def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
-    return true() if media_kind is None else Media.media_kind == media_kind.value
+    return true() if media_kind is None else MediaItem.media_kind == media_kind.value
 
 
 def _in_group_of(media_id: int | None, visible_media: ColumnElement[bool]) -> ColumnElement[bool]:
@@ -126,15 +126,15 @@ def _in_group_of(media_id: int | None, visible_media: ColumnElement[bool]) -> Co
     if media_id is None:
         return true()
 
-    # Its own look at the media table, not the search's row
-    group = select(Media.variant_group).where(Media.id == media_id, visible_media).correlate(None).scalar_subquery()
-    return or_(Media.id == media_id, Media.variant_group == group)
+    # Its own look at the media_item table, not the search's row
+    group = select(MediaItem.variant_group).where(MediaItem.id == media_id, visible_media).correlate(None)
+    return or_(MediaItem.id == media_id, MediaItem.variant_group == group.scalar_subquery())
 
 
 def _album_links(album: str, hidden_albums: Collection[str]) -> Subquery:
     return (
-        select(media_tag.c.media_id, media_tag.c.position)
-        .join(Tag, Tag.id == media_tag.c.tag_id)
+        select(item_tag.c.item_id, item_tag.c.position)
+        .join(Tag, Tag.id == item_tag.c.tag_id)
         .join(Namespace, Namespace.id == Tag.namespace_id)
         .where(
             Namespace.name == ALBUM_NAMESPACE,
@@ -146,16 +146,16 @@ def _album_links(album: str, hidden_albums: Collection[str]) -> Subquery:
 
 
 def _in_album(statement: Select, links: Subquery | None) -> Select:
-    return statement if links is None else statement.join(links, links.c.media_id == Media.id)
+    return statement if links is None else statement.join(links, links.c.item_id == MediaItem.id)
 
 
 def _is_first_variant(links: Subquery | None, conditions: list[ColumnElement[bool]]) -> ColumnElement[bool]:
     """The first of its variants among those that meet the conditions, in the album if there is one; so is an item
     without variants. A page's own condition is not one: a variant of an earlier page must not come again."""
-    place = func.row_number().over(partition_by=Media.variant_group, order_by=Media.variant_rank)
-    found = _in_album(select(Media.id, place.label("place")), links)
-    found = found.where(Media.variant_group > 0, *conditions).subquery("found_variants")  # > 0 uses the index
-    return or_(Media.variant_group.is_(None), Media.id.in_(select(found.c.id).where(found.c.place == 1)))
+    place = func.row_number().over(partition_by=MediaItem.variant_group, order_by=MediaItem.variant_rank)
+    found = _in_album(select(MediaItem.id, place.label("place")), links)
+    found = found.where(MediaItem.variant_group > 0, *conditions).subquery("found_variants")  # > 0 uses the index
+    return or_(MediaItem.variant_group.is_(None), MediaItem.id.in_(select(found.c.id).where(found.c.place == 1)))
 
 
 def _sort_key(sort: Sort, seed: int | None, links: Subquery | None) -> ColumnElement:
@@ -169,16 +169,16 @@ def _sort_key(sort: Sort, seed: int | None, links: Subquery | None) -> ColumnEle
         if seed is None:
             raise validation_error("query.seed", "Required for sort=random; the same seed gives the same order.")
 
-        return func.shuffled_position(seed, Media.id)  # registered on every database connection
+        return func.shuffled_position(seed, MediaItem.id)  # registered on every database connection
 
-    return Media.taken_at if sort == Sort.TAKEN_AT else Media.imported_at
+    return MediaItem.taken_at if sort == Sort.TAKEN_AT else MediaItem.imported_at
 
 
 def _after(key: ColumnElement, last_value: datetime | int, last_id: int, descending: bool) -> ColumnElement[bool]:
     if descending:
-        return or_(key < last_value, and_(key == last_value, Media.id < last_id))
+        return or_(key < last_value, and_(key == last_value, MediaItem.id < last_id))
 
-    return or_(key > last_value, and_(key == last_value, Media.id > last_id))
+    return or_(key > last_value, and_(key == last_value, MediaItem.id > last_id))
 
 
 def _cursor_after(media_id: int, sort_value: datetime | int) -> str:

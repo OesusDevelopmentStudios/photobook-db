@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select, update
 
 from photobook_db.db import Database
-from photobook_db.db.models import Namespace, Tag, media_tag
+from photobook_db.db.models import Namespace, Tag, item_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaService
 from photobook_db.services.search import SearchRequest, SearchService, Sort, parse_query
@@ -33,10 +33,10 @@ def in_album(search: SearchService, album: str) -> list[int]:
 
 def positions(database: Database, tag: TagName) -> list[int | None]:
     tag_id = select(Tag.id).join(Namespace).where(Namespace.name == tag.namespace, Tag.name == tag.name)
-    links = media_tag.c
+    links = item_tag.c
     with database.session() as session:
         return list(session.scalars(
-            select(links.position).where(links.tag_id == tag_id.scalar_subquery()).order_by(links.media_id)
+            select(links.position).where(links.tag_id == tag_id.scalar_subquery()).order_by(links.item_id)
         ))
 
 
@@ -63,7 +63,7 @@ def test_taken_out_and_put_back_it_goes_to_the_end(media: MediaService, search: 
 def test_the_order_is_the_stored_one(media: MediaService, search: SearchService, database: Database) -> None:
     first, second, third = add(media, 1, [TRIP]), add(media, 2, [TRIP]), add(media, 3, [TRIP])
     with database.session() as session:
-        session.execute(update(media_tag).where(media_tag.c.media_id == first).values(position=4000))
+        session.execute(update(item_tag).where(item_tag.c.item_id == first).values(position=4000))
         session.commit()
 
     assert in_album(search, "trip") == [second, third, first]
@@ -72,7 +72,7 @@ def test_the_order_is_the_stored_one(media: MediaService, search: SearchService,
 def test_a_renamed_album_keeps_its_order(media: MediaService, search: SearchService, database: Database) -> None:
     first, second = add(media, 1, [TRIP]), add(media, 2, [TRIP])
     with database.session() as session:  # moved by the user: second first
-        session.execute(update(media_tag).where(media_tag.c.media_id == second).values(position=512))
+        session.execute(update(item_tag).where(item_tag.c.item_id == second).values(position=512))
         session.commit()
 
     media.replace_tag(TRIP, TagName("album", "journey"))
@@ -136,7 +136,7 @@ def test_numbers_the_album_afresh_when_a_gap_runs_out(
     a, b, c = album_of(media, search, 3)
     with database.session() as session:  # neighbours with no room between them
         for media_id, position in ((a, 1), (b, 2), (c, 3)):
-            session.execute(update(media_tag).where(media_tag.c.media_id == media_id).values(position=position))
+            session.execute(update(item_tag).where(item_tag.c.item_id == media_id).values(position=position))
         session.commit()
 
     media.move_in_album("trip", [c], b, EVERYONE)

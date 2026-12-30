@@ -16,7 +16,7 @@ from httpx2 import Response
 from PIL import Image
 from sqlalchemy import Engine, event, update
 
-from photobook_db.db.models import Media as MediaModel
+from photobook_db.db.models import MediaItem as MediaModel
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService
 from photobook_db.services.tags import TagsService

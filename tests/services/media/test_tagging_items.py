@@ -27,7 +27,7 @@ def delete(library: Library, *media_ids: int) -> None:
     with library.database.engine.begin() as connection:
         connection.execute(text("INSERT INTO deletion (id, user_id, created_at) VALUES (7, NULL, datetime('now'))"))
         for media_id in media_ids:
-            connection.execute(text("UPDATE media SET deletion_id = 7 WHERE id = :id"), {"id": media_id})
+            connection.execute(text("UPDATE media_item SET deletion_id = 7 WHERE id = :id"), {"id": media_id})
 
 
 # Events
@@ -109,7 +109,7 @@ def test_a_video_is_seen_through_its_poster_frame(library: Library) -> None:
     item = library.add_media("red").id
     with library.database.engine.begin() as connection:
         connection.execute(
-            text("UPDATE media SET media_kind = 'video', duration_ms = 2000 WHERE id = :id"), {"id": item}
+            text("UPDATE media_item SET media_kind = 'video', duration_ms = 2000 WHERE id = :id"), {"id": item}
         )
 
     assert library.media.tagging_items(TAGGED)[0].video_duration_ms == 2000
@@ -132,9 +132,9 @@ def test_more_items_than_sqlite_takes_values_in_one_statement(
     """SQLite takes 32,766 values in one statement unless built with more: here 8, for a category of 12."""
     first, *items = [library.add_media(f"#{number * 20:02x}8040").id for number in range(12)]
     items.append(first)
-    later = "(SELECT datetime(max(imported_at), '+1 day') FROM media)"
+    later = "(SELECT datetime(max(imported_at), '+1 day') FROM media_item)"
     with library.database.engine.begin() as connection:  # imported again: the import order is not the ids' order
-        connection.execute(text(f"UPDATE media SET imported_at = {later} WHERE id = :id"), {"id": first})
+        connection.execute(text(f"UPDATE media_item SET imported_at = {later} WHERE id = :id"), {"id": first})
     monkeypatch.setattr(_service, "_IDS_AT_ONCE", 3)
     engine = library.database.engine
     event.listen(

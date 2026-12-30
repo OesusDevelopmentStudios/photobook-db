@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from photobook_db.db import DATABASE_FILE_NAME, Database, open_database
 from photobook_db.db._connection import create_sqlite_engine
 from photobook_db.db._migrations import migrate as migrate_database
-from photobook_db.db.models import Base, Media, Namespace, Tag, media_tag
+from photobook_db.db.models import Base, MediaItem, Namespace, Tag, item_tag
 
 
 @pytest.fixture
@@ -40,7 +40,7 @@ def add_media_with_tag(database: Database) -> int:
     with database.session() as session:
         general = session.scalars(select(Namespace).where(Namespace.name == "general")).one()
         tag = Tag(namespace_id=general.id, name="summer")
-        image = Media(
+        image = MediaItem(
             sha256="ab" * 32,
             storage_path="photo/_unknown/2024/beach_abababab.jpg",
             original_filename="beach.jpg",
@@ -55,7 +55,7 @@ def add_media_with_tag(database: Database) -> int:
         )
         session.add_all([tag, image])
         session.flush()
-        session.execute(media_tag.insert().values(media_id=image.id, tag_id=tag.id))
+        session.execute(item_tag.insert().values(item_id=image.id, tag_id=tag.id))
         session.commit()
         return image.id
 
@@ -63,7 +63,7 @@ def add_media_with_tag(database: Database) -> int:
 def test_creates_tables_in_empty_database(database: Database) -> None:
     table_names = set(inspect(database.engine).get_table_names())
 
-    assert {"namespace", "tag", "media", "media_tag"} <= table_names
+    assert {"namespace", "tag", "media_item", "item_tag"} <= table_names
 
 
 def test_adds_builtin_namespaces(database: Database) -> None:
@@ -90,7 +90,7 @@ def test_opening_again_keeps_data(database_path: Path) -> None:
 
     second_opening = open_database(database_path)
     with second_opening.session() as session:
-        image_count = len(session.scalars(select(Media)).all())
+        image_count = len(session.scalars(select(MediaItem)).all())
         namespace_count = len(session.scalars(select(Namespace)).all())
     second_opening.close()
 
@@ -109,19 +109,19 @@ def test_models_match_migrations(database: Database) -> None:
 
 def test_migrations_can_be_undone_and_redone(database: Database) -> None:
     migrate_database(database.engine, "base", downgrade=True)
-    assert "media" not in inspect(database.engine).get_table_names()
+    assert "media_item" not in inspect(database.engine).get_table_names()
 
     migrate_database(database.engine, "head")
-    assert "media" in inspect(database.engine).get_table_names()
+    assert "media_item" in inspect(database.engine).get_table_names()
 
 
 def test_deleting_media_removes_its_tag_links(database: Database) -> None:
     media_id = add_media_with_tag(database)
 
     with database.session() as session:
-        session.execute(delete(Media).where(Media.id == media_id))
+        session.execute(delete(MediaItem).where(MediaItem.id == media_id))
         session.commit()
-        remaining_links = session.execute(select(media_tag)).all()
+        remaining_links = session.execute(select(item_tag)).all()
 
     assert remaining_links == []
 
@@ -155,7 +155,7 @@ def test_a_tag_is_unique_by_name_and_owner(database: Database) -> None:
 def test_takes_videos_with_their_own_date(database: Database) -> None:
     media_id = add_media_with_tag(database)
     with database.session() as session:
-        video = session.get(Media, media_id)
+        video = session.get(MediaItem, media_id)
         video.media_kind = "video"
         video.taken_at_source = "container"
         video.duration_ms = 222400
@@ -163,14 +163,14 @@ def test_takes_videos_with_their_own_date(database: Database) -> None:
         session.commit()
 
     with database.session() as session:
-        stored = session.get(Media, media_id)
+        stored = session.get(MediaItem, media_id)
         assert (stored.media_kind, stored.taken_at_source, stored.frame_rate) == ("video", "container", 29.97)
 
 
 def test_refuses_an_unknown_kind(database: Database) -> None:
     media_id = add_media_with_tag(database)
     with database.session() as session, pytest.raises(IntegrityError):
-        session.get(Media, media_id).media_kind = "sound"
+        session.get(MediaItem, media_id).media_kind = "sound"
         session.commit()
 
 
@@ -205,31 +205,31 @@ def test_no_name_in_the_schema_says_image(database: Database, database_path: Pat
 
 
 def test_constraints_are_named_as_the_models_name_them(database: Database, database_path: Path) -> None:
-    [media_sql] = [sql for kind, name, sql in schema(database_path) if name == "media"]
+    [item_sql] = [sql for kind, name, sql in schema(database_path) if name == "media_item"]
 
-    assert "CONSTRAINT ck_media_taken_at_source CHECK" in media_sql
-    assert "CONSTRAINT ck_media_media_kind CHECK" in media_sql
-    [link_sql] = [sql for kind, name, sql in schema(database_path) if name == "media_tag"]
-    assert "CONSTRAINT ck_media_tag_origin CHECK" in link_sql
+    assert "CONSTRAINT ck_media_item_taken_at_source CHECK" in item_sql
+    assert "CONSTRAINT ck_media_item_media_kind CHECK" in item_sql
+    [link_sql] = [sql for kind, name, sql in schema(database_path) if name == "item_tag"]
+    assert "CONSTRAINT ck_item_tag_origin CHECK" in link_sql
 
 
-def add_block(database_path: Path, media_id: int) -> None:
-    """The tagger never gives the item its tag summer again."""
-    execute(database_path, "INSERT INTO auto_tag_block (media_id, tag_id, created_at) "
+def add_block(database_path: Path, media_id: int, item_column: str = "item_id") -> None:
+    """The tagger never gives the item its tag summer again. item_column: media_id up to 0.4.0"""
+    execute(database_path, f"INSERT INTO auto_tag_block ({item_column}, tag_id, created_at) "
                            f"SELECT {media_id}, id, '2026-12-18 10:00:00' FROM tag WHERE name = 'summer'")
 
 
 def test_deleting_media_removes_what_refers_to_it(database: Database, database_path: Path) -> None:
     media_id = add_media_with_tag(database)
-    execute(database_path, "INSERT INTO file_move (media_id, from_path, to_path, created_at) "
+    execute(database_path, "INSERT INTO file_move (item_id, from_path, to_path, created_at) "
                            f"VALUES ({media_id}, 'a.jpg', 'b.jpg', '2025-01-01 00:00:00')")
     add_block(database_path, media_id)
 
     with database.session() as session:
-        session.execute(delete(Media).where(Media.id == media_id))
+        session.execute(delete(MediaItem).where(MediaItem.id == media_id))
         session.commit()
 
-    assert rows(database_path, "SELECT COUNT(*) FROM media_tag") == [(0,)]
+    assert rows(database_path, "SELECT COUNT(*) FROM item_tag") == [(0,)]
     assert rows(database_path, "SELECT COUNT(*) FROM file_move") == [(0,)]
     assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_block") == [(0,)]
 
@@ -238,7 +238,7 @@ def test_deleting_a_tag_removes_its_blocks(database: Database, database_path: Pa
     media_id = add_media_with_tag(database)
     add_block(database_path, media_id)
 
-    execute(database_path, "DELETE FROM media_tag", "DELETE FROM tag WHERE name = 'summer'")
+    execute(database_path, "DELETE FROM item_tag", "DELETE FROM tag WHERE name = 'summer'")
 
     assert rows(database_path, "SELECT COUNT(*) FROM auto_tag_block") == [(0,)]
 
@@ -246,14 +246,14 @@ def test_deleting_a_tag_removes_its_blocks(database: Database, database_path: Pa
 def test_a_tag_of_an_item_is_a_humans_unless_told_otherwise(database: Database, database_path: Path) -> None:
     add_media_with_tag(database)
 
-    assert rows(database_path, "SELECT origin FROM media_tag") == [("user",)]
+    assert rows(database_path, "SELECT origin FROM item_tag") == [("user",)]
 
 
 def test_refuses_an_unknown_origin(database: Database) -> None:
     add_media_with_tag(database)
 
     with pytest.raises(IntegrityError), database.engine.begin() as connection:
-        connection.execute(text("UPDATE media_tag SET origin = 'robot'"))
+        connection.execute(text("UPDATE item_tag SET origin = 'robot'"))
 
 
 def test_without_stored_ratings_the_defaults_become_tags(database_path: Path) -> None:
@@ -409,7 +409,7 @@ def test_undoing_0_2_0_drops_meta_and_the_values_no_photo_has(database: Database
             )
             session.add(found)
             session.flush()
-            session.execute(media_tag.insert().values(media_id=media_id, tag_id=found.id, added_at=now()))
+            session.execute(item_tag.insert().values(item_id=media_id, tag_id=found.id, added_at=now()))
         session.commit()
     database.close()
 
@@ -429,14 +429,14 @@ def test_undoing_0_2_0_drops_meta_and_the_values_no_photo_has(database: Database
 def test_undoing_0_2_0_refuses_while_videos_are_stored(database: Database, database_path: Path) -> None:
     media_id = add_media_with_tag(database)
     with database.session() as session:
-        session.get(Media, media_id).media_kind = "video"
+        session.get(MediaItem, media_id).media_kind = "video"
         session.commit()
     database.close()
 
     with pytest.raises(RuntimeError, match="videos are stored"):
         migrate(database_path, RELEASE_0_1_0, downgrade=True)
 
-    assert rows(database_path, "SELECT COUNT(*) FROM media") == [(1,)]
+    assert rows(database_path, "SELECT COUNT(*) FROM media_item") == [(1,)]
 
 
 RELEASE_0_3_0 = "0003_release_0_3_0"
@@ -760,7 +760,7 @@ def test_undoing_0_3_3_forgets_the_taggers_settings_and_keeps_its_tags_as_ordina
     add_0_2_0_rows(database_path)
     migrate(database_path, RELEASE_0_3_3)
     execute(database_path, "UPDATE media_tag SET origin = 'auto' WHERE media_id = 4 AND tag_id = 41")
-    add_block(database_path, 2)
+    add_block(database_path, 2, "media_id")
     add_category_settings(database_path)
     links = "SELECT media_id, tag_id, added_at, position FROM media_tag ORDER BY tag_id, media_id"
     before = rows(database_path, links)
@@ -1092,6 +1092,82 @@ def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_pa
     assert rows(database_path, LINKS) == copyright_before  # without the one a human set, which 0.3.3 cannot keep
     assert rows(database_path, "SELECT user_editable FROM namespace WHERE name = 'copyright'") == [(0,)]
     assert rows(database_path, "SELECT kind FROM job") == []
+
+
+RELEASE_0_5_0 = "0007_media_item"
+# The tables that hold files or point to them, by their names in 0.4.0, with their names now
+RENAMED_TABLES = {
+    "media": "media_item", "media_tag": "item_tag", "file_move": "file_move", "auto_tag_block": "auto_tag_block",
+    "not_duplicate": "not_duplicate",
+}
+
+
+def add_0_4_0_rows(database_path: Path) -> None:
+    """Something in every renamed table and column: a video, a deleted item, variants, an album, the tagger's tag."""
+    add_ratings(database_path)
+    migrate(database_path, RELEASE_0_4_0)
+    general, album = (f"(SELECT id FROM namespace WHERE name = '{name}')" for name in ("general", "album"))
+    execute(
+        database_path,
+        "INSERT INTO user (id, username, password_hash, role, created_at) "
+        "VALUES (1, 'kid', 'x', 'user', '2026-01-01')",
+        "UPDATE media SET media_kind = 'video', duration_ms = 1500, video_codec = 'h264', audio_codec = 'aac', "
+        "bitrate = 900, frame_rate = 29.97 WHERE id = 2",
+        "UPDATE media SET camera_make = 'Sample', camera_model = 'One', software = 'Paint', revision = 3, "
+        "imported_by_user_id = 1, taken_at_utc_offset_minutes = 60 WHERE id = 1",
+        "UPDATE media SET variant_group = 7, variant_rank = 3 - id WHERE id IN (1, 3)",
+        f"INSERT INTO tag (id, namespace_id, name) VALUES (80, {general}, 'summer'), (81, {album}, 'trip')",
+        "INSERT INTO media_tag (media_id, tag_id, added_at, position, origin) VALUES "
+        "(1, 80, '2026-03-01', NULL, 'auto'), (3, 81, '2026-03-02', 1024, 'user'), (1, 81, '2026-03-03', 512, 'user')",
+        "INSERT INTO file_move (id, media_id, from_path, to_path, created_at) "
+        "VALUES (4, 3, 'a.jpg', 'b.jpg', '2026-03-04')",
+        "INSERT INTO auto_tag_block (media_id, tag_id, created_at) VALUES (3, 80, '2026-03-05')",
+        "INSERT INTO not_duplicate (first_id, second_id, created_at) VALUES (1, 2, '2026-03-06')",
+    )
+
+
+def rows_by_column(database_path: Path, table: str) -> list[dict[str, object]]:
+    """With item_id under its name in 0.4.0, so that both versions compare"""
+    columns = [str(name) for _number, name, *_ in rows(database_path, f"PRAGMA table_info({table})")]
+    found = rows(database_path, f"SELECT {', '.join(columns)} FROM {table} ORDER BY 1, 2")
+    return [dict(zip(("media_id" if name == "item_id" else name for name in columns), row)) for row in found]
+
+
+def structure(database_path: Path) -> dict[str, tuple[object, ...]]:
+    """By table: its columns, foreign keys, indexes and constraint names, without their order"""
+    found: dict[str, tuple[object, ...]] = {}
+    for kind, name, sql in schema(database_path):
+        if kind == "table":
+            columns = {row[1:] for row in rows(database_path, f"PRAGMA table_info({name})")}
+            keys = {row[2:] for row in rows(database_path, f"PRAGMA foreign_key_list({name})")}
+            found[name] = (columns, keys, set(re.findall(r"CONSTRAINT (\w+)", sql)))
+        else:
+            found[name] = (sql.replace('"', ""),)
+    return found
+
+
+def test_the_update_to_0_5_0_keeps_every_row_under_the_new_names(database_path: Path) -> None:
+    add_0_4_0_rows(database_path)
+    before = {old: rows_by_column(database_path, old) for old in RENAMED_TABLES}
+    assert all(before.values())
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    assert {old: rows_by_column(database_path, new) for old, new in RENAMED_TABLES.items()} == before
+    assert not {"media", "media_tag"} & structure(database_path).keys()
+
+
+def test_undoing_0_5_0_gives_back_the_0_4_0_database(database_path: Path, tmp_path: Path) -> None:
+    add_0_4_0_rows(database_path)
+    before = {old: rows_by_column(database_path, old) for old in RENAMED_TABLES}
+    migrate(database_path, RELEASE_0_5_0)
+
+    migrate(database_path, RELEASE_0_4_0, downgrade=True)
+
+    fresh_0_4_0 = tmp_path / "fresh.sqlite3"
+    migrate(fresh_0_4_0, RELEASE_0_4_0)
+    assert structure(database_path) == structure(fresh_0_4_0)
+    assert {old: rows_by_column(database_path, old) for old in RENAMED_TABLES} == before
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:

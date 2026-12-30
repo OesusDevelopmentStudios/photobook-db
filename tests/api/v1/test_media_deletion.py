@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import func, select, update
 
-from photobook_db.db.models import Deletion, Media
+from photobook_db.db.models import Deletion, MediaItem
 from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.tags import TagName
 from photobook_db.utils.time import utc_now
@@ -45,9 +45,9 @@ def exists(client: TestClient, headers: dict[str, str], media_id: int) -> bool:
 def deletions(client: TestClient) -> list[int]:
     """How many of each deletion's media are still deleted"""
     query = (
-        select(func.count(Media.id))
+        select(func.count(MediaItem.id))
         .select_from(Deletion)
-        .outerjoin(Media, Media.deletion_id == Deletion.id)
+        .outerjoin(MediaItem, MediaItem.deletion_id == Deletion.id)
         .group_by(Deletion.id)
         .order_by(Deletion.id)
     )

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import ColumnElement, delete, func, or_, select, update
 
 from photobook_db.db import Database, SettingsStore
-from photobook_db.db.models import Deletion, Media, User
+from photobook_db.db.models import Deletion, MediaItem, User
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
 from photobook_db.services.media._records import MediaRecord, record_of
@@ -73,8 +73,8 @@ class DeletionsService:
         _check_deletions_kept_days(days)
         now = utc_now()
         query = (
-            select(func.count(Media.id))
-            .join(Deletion, Media.deletion_id == Deletion.id)
+            select(func.count(MediaItem.id))
+            .join(Deletion, MediaItem.deletion_id == Deletion.id)
             .where(Deletion.created_at <= now - timedelta(days=days), ~_is_over(self._kept_for(), now))
         )
         with self._database.session() as session:
@@ -115,9 +115,9 @@ class DeletionsService:
             ).all()
             items: dict[int, list[DeletedItem]] = {}
             for media_id, filename, deletion_id in session.execute(
-                select(Media.id, Media.original_filename, Media.deletion_id)
-                .where(Media.deletion_id.is_not(None))
-                .order_by(Media.id)
+                select(MediaItem.id, MediaItem.original_filename, MediaItem.deletion_id)
+                .where(MediaItem.deletion_id.is_not(None))
+                .order_by(MediaItem.id)
             ):
                 items.setdefault(deletion_id, []).append(DeletedItem(media_id, filename))
 
@@ -135,7 +135,9 @@ class DeletionsService:
         is_listed = ~_is_over(self._kept_for(), utc_now())
         with self._database.session() as session:
             media = session.scalar(
-                select(Media).join(Deletion, Media.deletion_id == Deletion.id).where(Media.id == media_id, is_listed)
+                select(MediaItem)
+                .join(Deletion, MediaItem.deletion_id == Deletion.id)
+                .where(MediaItem.id == media_id, is_listed)
             )
             if media is None:
                 raise Problem(404, "not_found", "Not found")
@@ -151,8 +153,8 @@ class DeletionsService:
             if deletion is None or _expiry(deletion, kept_for) <= utc_now():
                 raise Problem(404, "not_found", "Not found", "This deletion was undone or is deleted for good.")
 
-            restored_ids = list(session.scalars(select(Media.id).where(Media.deletion_id == deletion_id)))
-            session.execute(update(Media).where(Media.deletion_id == deletion_id).values(deletion_id=None))
+            restored_ids = list(session.scalars(select(MediaItem.id).where(MediaItem.deletion_id == deletion_id)))
+            session.execute(update(MediaItem).where(MediaItem.deletion_id == deletion_id).values(deletion_id=None))
             session.delete(deletion)
             session.commit()
 
@@ -167,7 +169,7 @@ class DeletionsService:
         Raises 404 not_found for one that is not deleted, then what change_tags() raises."""
         kept_for = self._kept_for()
         with self._database.session() as session:
-            media = session.get(Media, media_id)
+            media = session.get(MediaItem, media_id)
             if media is None or media.deletion_id is None:
                 raise Problem(404, "not_found", "Not found", "This photo or video is not deleted.")
 
@@ -177,7 +179,7 @@ class DeletionsService:
 
             media.deletion_id = None
             session.flush()  # holds the write lock, so the count below cannot change before the commit
-            if not session.scalar(select(func.count()).where(Media.deletion_id == deletion.id)):
+            if not session.scalar(select(func.count()).where(MediaItem.deletion_id == deletion.id)):
                 session.delete(deletion)
 
             changed_ids = self._media.change_tags_in(
@@ -210,7 +212,7 @@ class DeletionsService:
         for one that is not deleted, or whose deletion has expired."""
         kept_for = self._kept_for()
         with self._database.session() as session:
-            media = session.get(Media, media_id)
+            media = session.get(MediaItem, media_id)
             if media is None or media.deletion_id is None:
                 raise Problem(404, "not_found", "Not found", "This photo or video is not deleted.")
 
@@ -223,7 +225,7 @@ class DeletionsService:
             session.flush()
             media.deletion_id = own_deletion.id
             session.flush()
-            if not session.scalar(select(func.count()).where(Media.deletion_id == deletion.id)):
+            if not session.scalar(select(func.count()).where(MediaItem.deletion_id == deletion.id)):
                 session.delete(deletion)
 
             session.commit()
@@ -233,7 +235,7 @@ class DeletionsService:
         kept_for = self._kept_for()
         with self._database.session() as session:
             deletion = session.scalar(
-                select(Deletion).join(Media, Media.deletion_id == Deletion.id).where(Media.id == media_id)
+                select(Deletion).join(MediaItem, MediaItem.deletion_id == Deletion.id).where(MediaItem.id == media_id)
             )
             return None if deletion is None else _expiry(deletion, kept_for)
 
@@ -250,7 +252,8 @@ class DeletionsService:
 
     def media_ids_of_deletion(self, deletion_id: int) -> list[int]:
         with self._database.session() as session:
-            return list(session.scalars(select(Media.id).where(Media.deletion_id == deletion_id).order_by(Media.id)))
+            ids = select(MediaItem.id).where(MediaItem.deletion_id == deletion_id).order_by(MediaItem.id)
+            return list(session.scalars(ids))
 
     def remove_deletion(self, deletion_id: int) -> None:
         """Once its media are gone; the database refuses while any still point to it."""

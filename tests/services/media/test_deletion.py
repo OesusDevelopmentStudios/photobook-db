@@ -12,7 +12,7 @@ from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database, SettingsStore
-from photobook_db.db.models import Deletion, Media, User, media_tag
+from photobook_db.db.models import Deletion, MediaItem, User, item_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, UserInfo
 from photobook_db.services.media import DeletionsService, KindSize, MediaService
@@ -41,8 +41,8 @@ def user(database: Database) -> UserInfo:
 def stored_deletions(database: Database) -> list[tuple[int | None, int]]:
     """Each deletion's user and how many of its media are still deleted"""
     query = (
-        select(Deletion.user_id, func.count(Media.id))
-        .outerjoin(Media, Media.deletion_id == Deletion.id)
+        select(Deletion.user_id, func.count(MediaItem.id))
+        .outerjoin(MediaItem, MediaItem.deletion_id == Deletion.id)
         .group_by(Deletion.id)
         .order_by(Deletion.id)
     )
@@ -104,7 +104,7 @@ def test_tags_and_file_stay_so_that_it_can_come_back(
 
     assert media.get_media(deleted).storage_path == "photo/1.jpg"
     with database.session() as session:
-        assert session.scalar(select(func.count()).select_from(media_tag)) == 2  # with its rating
+        assert session.scalar(select(func.count()).select_from(item_tag)) == 2  # with its rating
 
 
 def test_one_unknown_id_deletes_nothing(

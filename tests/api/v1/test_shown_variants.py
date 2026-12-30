@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 
-from photobook_db.db.models import Media
+from photobook_db.db.models import MediaItem
 
 from ...helpers import PASSWORD, change_tags, delete_media, jpeg_bytes, make_video, restrict, upload, upload_jpeg
 from .conftest import token_headers
@@ -34,7 +34,7 @@ class Library:
         self.ids = {colour: upload_jpeg(client, admin, colour, tags) for colour, tags in TAGS.items()}
         with client.app.state.database.session() as session:
             for year, media_id in enumerate(self.ids.values(), start=2001):
-                taken = update(Media).where(Media.id == media_id)
+                taken = update(MediaItem).where(MediaItem.id == media_id)
                 session.execute(taken.values(taken_at=datetime(year, 6, 1), imported_at=datetime(year, 7, 1)))
             session.commit()
         self.link("red", "green", "blue")

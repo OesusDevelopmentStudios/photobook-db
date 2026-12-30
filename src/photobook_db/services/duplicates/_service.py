@@ -8,7 +8,7 @@ from sqlalchemy import Row, delete, func, or_, select
 from sqlalchemy.dialects.sqlite import insert
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Media, NotDuplicate
+from photobook_db.db.models import NOT_DELETED, MediaItem, NotDuplicate
 from photobook_db.services.auto_tagging import Fingerprints
 from photobook_db.utils.time import utc_now
 
@@ -93,14 +93,17 @@ class DuplicatesService:
 
     def _existing(self, files: set[str]) -> dict[str, Row]:
         """By SHA-256"""
-        columns = select(Media.id, Media.sha256, Media.width, Media.height, Media.file_size, Media.variant_group)
+        columns = select(
+            MediaItem.id, MediaItem.sha256, MediaItem.width, MediaItem.height, MediaItem.file_size,
+            MediaItem.variant_group,
+        )
         wanted = sorted(files)
         with self._database.session() as session:
             return {
                 row.sha256: row
                 for start in range(0, len(wanted), _LOOKED_UP_AT_ONCE)
                 for row in session.execute(
-                    columns.where(Media.sha256.in_(wanted[start:start + _LOOKED_UP_AT_ONCE]), NOT_DELETED)
+                    columns.where(MediaItem.sha256.in_(wanted[start:start + _LOOKED_UP_AT_ONCE]), NOT_DELETED)
                 )
             }
 

@@ -12,7 +12,7 @@ from httpx2 import Response
 from sqlalchemy import update
 
 from photobook_db.admin_web import duplicates
-from photobook_db.db.models import Media
+from photobook_db.db.models import MediaItem
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import Role
 from photobook_db.services.auto_tagging import Fingerprints
@@ -50,7 +50,7 @@ def find(client: TestClient, *pairs: tuple[int, int, float]) -> None:
     )
     with state.database.session() as session:
         for media_id in sha256:
-            session.execute(update(Media).where(Media.id == media_id).values(width=1000 - media_id, height=500))
+            session.execute(update(MediaItem).where(MediaItem.id == media_id).values(width=1000 - media_id, height=500))
         session.commit()
 
 
@@ -187,7 +187,7 @@ def test_what_browsers_do_not_show_has_a_large_thumbnail(edition: Edition, media
     first, second = media_ids[:2]
     find(edition.browser, (first, second, 0.99))
     with edition.browser.app.state.database.session() as session:
-        session.execute(update(Media).where(Media.id == first).values(mime_type="image/tiff"))
+        session.execute(update(MediaItem).where(MediaItem.id == first).values(mime_type="image/tiff"))
         session.commit()
 
     page = edition.browser.get(f"/admin/duplicates/{first}").text

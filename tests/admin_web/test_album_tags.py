@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 
-from photobook_db.db.models import Media
+from photobook_db.db.models import MediaItem
 from photobook_db.services.albums import AlbumNamespaceInfo, AlbumsService
 
 from ..helpers import upload_jpeg
@@ -260,7 +260,7 @@ def test_shows_the_years_of_the_albums(admin_browser: TestClient, albums: Albums
     ids = {colour: upload_jpeg(admin_browser, user, colour, [f"album:{tag}"]) for colour, (tag, _) in photos.items()}
     with admin_browser.app.state.database.session() as session:
         for colour, (_tag, year) in photos.items():
-            session.execute(update(Media).where(Media.id == ids[colour]).values(taken_at=datetime(year, 5, 1)))
+            session.execute(update(MediaItem).where(MediaItem.id == ids[colour]).values(taken_at=datetime(year, 5, 1)))
         session.commit()
 
     assert listed(admin_browser, name="meta") == [("2001", 1), ("2015", 1)]

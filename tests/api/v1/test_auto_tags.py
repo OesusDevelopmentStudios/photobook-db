@@ -25,7 +25,7 @@ def set_origin(client: TestClient, media_id: int, origin: str, *tags: str) -> No
             namespace, rest = tag.split(":")
             name, _, owner = rest.partition("@")
             changed = connection.exec_driver_sql(
-                f"UPDATE media_tag SET origin = ? WHERE media_id = ? AND tag_id = ({TAG_ROW})",
+                f"UPDATE item_tag SET origin = ? WHERE item_id = ? AND tag_id = ({TAG_ROW})",
                 (origin, media_id, namespace, name, owner or None),
             )
             assert changed.rowcount == 1, tag
@@ -124,7 +124,7 @@ def test_the_app_keeps_a_tag_by_adding_it_and_blocks_one_by_taking_it_off(
     assert item(client, user_headers, media_id)["auto_tags"] == []
     with client.app.state.database.engine.connect() as connection:
         blocked = connection.exec_driver_sql(
-            "SELECT tag.name FROM auto_tag_block JOIN tag ON tag.id = auto_tag_block.tag_id WHERE media_id = ?",
+            "SELECT tag.name FROM auto_tag_block JOIN tag ON tag.id = auto_tag_block.tag_id WHERE item_id = ?",
             (media_id,),
         ).all()
     assert blocked == [("house",)]

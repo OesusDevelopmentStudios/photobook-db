@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Album, AlbumNamespace, AlbumTag, Media, album_tag_link, media_tag
+from photobook_db.db.models import NOT_DELETED, Album, AlbumNamespace, AlbumTag, MediaItem, album_tag_link, item_tag
 from photobook_db.services.albums._service import AlbumNamespaceInfo, AlbumsService
 from photobook_db.services.tags import (
     META_NAMESPACE,
@@ -197,10 +197,10 @@ class AlbumTagAdmin:
 
 def _years() -> Select[tuple[str, int]]:
     """The albums' meta tags are not stored: each has the year of its oldest media."""
-    links = media_tag.c
+    links = item_tag.c
     oldest = (
-        select(func.min(Media.taken_at).label("taken_at"))
-        .join(media_tag, links.media_id == Media.id)
+        select(func.min(MediaItem.taken_at).label("taken_at"))
+        .join(item_tag, links.item_id == MediaItem.id)
         .where(links.tag_id.in_(select(Album.tag_id)), NOT_DELETED)
         .group_by(links.tag_id)
         .subquery()

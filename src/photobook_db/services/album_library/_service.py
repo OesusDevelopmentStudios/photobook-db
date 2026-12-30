@@ -11,7 +11,7 @@ from itertools import groupby
 from sqlalchemy import Row, select
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Media, Namespace, Tag, media_tag
+from photobook_db.db.models import NOT_DELETED, MediaItem, Namespace, Tag, item_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.album_library._filter import album_matches, parse_album_query
 from photobook_db.services.albums import AUTOMATIC_RATING, AlbumDetails, AlbumsService, album_exists
@@ -229,14 +229,14 @@ class AlbumLibrary:
         """Of one album, or of all; by the name of the album: tag"""
         links = (
             select(
-                Tag.name, Media.id, Media.revision, Media.taken_at, media_tag.c.added_at, Media.variant_group,
-                Media.variant_rank,
+                Tag.name, MediaItem.id, MediaItem.revision, MediaItem.taken_at, item_tag.c.added_at,
+                MediaItem.variant_group, MediaItem.variant_rank,
             )
-            .join(media_tag, media_tag.c.media_id == Media.id)
-            .join(Tag, Tag.id == media_tag.c.tag_id)
+            .join(item_tag, item_tag.c.item_id == MediaItem.id)
+            .join(Tag, Tag.id == item_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
             .where(Namespace.name == ALBUM_NAMESPACE, restrictions.visible_media_filter())
-            .order_by(Tag.name, media_tag.c.position, Media.id)
+            .order_by(Tag.name, item_tag.c.position, MediaItem.id)
         )
         if tag is None:
             links = links.where(Tag.name.not_in(restrictions.hidden_albums))
@@ -261,9 +261,9 @@ class AlbumLibrary:
     def _has_media(self, tag: str) -> bool:
         """Also ones the user cannot see, but no deleted ones"""
         media = (
-            select(Media.id)
-            .join(media_tag, media_tag.c.media_id == Media.id)
-            .join(Tag, Tag.id == media_tag.c.tag_id)
+            select(MediaItem.id)
+            .join(item_tag, item_tag.c.item_id == MediaItem.id)
+            .join(Tag, Tag.id == item_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
             .where(Namespace.name == ALBUM_NAMESPACE, Tag.name == tag, NOT_DELETED)
             .limit(1)
