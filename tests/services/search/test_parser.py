@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from photobook_db.services.search import All, AnyOf, DateMatch, Node, Not, TagMatch, parse_query
+from photobook_db.services.search import All, AnyOf, DateMatch, Node, Not, QuotedMatch, TagMatch, parse_query
 from photobook_db.utils.problems import Problem
 
 from ...helpers import NAMESPACES
@@ -98,10 +98,45 @@ def parsed(text: str) -> All:
         ),
         ("character:Hero@Sample_Studio", query(TagMatch("character", "hero", owner="sample_studio"))),
         ("hero@studio_a|hero", query(AnyOf((TagMatch("general", "hero", owner="studio_a"), tag("general", "hero"))))),
+        ('album:"Summer trip"', query(QuotedMatch("album", "Summer trip"))),
+        (
+            '"summer trip"*  beach',
+            query(QuotedMatch("general", "summer trip", any_ending=True), tag("general", "beach")),
+        ),
+        (
+            '-album:"a b"|"c  d",e "f g"',
+            query(
+                Not(AnyOf((QuotedMatch("album", "a b"), All((QuotedMatch("album", "c  d"), tag("album", "e")))))),
+                QuotedMatch("general", "f g"),
+            ),
+        ),
+        (
+            '(album:"a b",-"c d")|x y',
+            query(
+                AnyOf((All((QuotedMatch("album", "a b"), Not(QuotedMatch("general", "c d")))), tag("general", "x"))),
+                tag("general", "y"),
+            ),
+        ),
+        pytest.param(
+            'album:" (a|b), -c* rating:x@y "', query(QuotedMatch("album", "(a|b), -c* rating:x@y")),
+            id="no_operators_in_quotes",
+        ),
+        pytest.param('album:"the ""big"" one"', query(QuotedMatch("album", 'the "big" one')), id="two_quotes_are_one"),
+        pytest.param('5"_disc a"b', query(*general('5"_disc', 'a"b')), id="a_quote_inside_a_value_is_a_character"),
+        pytest.param('album:"Cafe\u0301 x"', query(QuotedMatch("album", "Caf\u00e9 x")), id="quoted_text_is_composed"),
     ],
 )
 def test_examples(text: str, expected: All) -> None:
     assert parsed(text) == expected
+
+
+def test_without_quotes_they_are_part_of_a_name() -> None:
+    """As a stored restriction has them"""
+    assert parse_query('general:"hero"', NAMESPACES, quotes=False) == query(tag("general", '"hero"'))
+
+
+def test_quoted_text_as_a_tag() -> None:
+    assert QuotedMatch("general", "Summer  Trip", any_ending=True).as_tag() == starting("general", "summer_trip")
 
 
 @pytest.mark.parametrize(
@@ -122,6 +157,12 @@ def test_dates(text: str, first: date, last: date) -> None:
     ("text", "position", "detail"),
     [
         ("(a,b", 4, "Expected ')'"),
+        ('x album:"a b', 8, "Expected a closing '\"'"),
+        ('album:"  " x', 6, "Expected a value"),
+        ('"a b"c d', 5, "Unexpected 'c'"),
+        ('"a b"@c', 5, "Unexpected '@'"),
+        ('("a b" c)', 6, "Expected ')'; a space ends a term, so a group cannot contain spaces"),
+        ('year:"2025"', 5, "Expected a year like 2025"),
         ("a)", 1, "Unexpected ')'"),
         ("a,,b", 2, "Expected a value"),
         ("|a", 0, "Expected a value"),

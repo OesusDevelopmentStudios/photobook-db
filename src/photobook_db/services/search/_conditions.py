@@ -4,10 +4,10 @@
 from collections.abc import Collection
 from datetime import datetime, time, timedelta
 
-from sqlalchemy import ColumnElement, and_, false, not_, or_, select, true
+from sqlalchemy import ColumnElement, and_, false, func, not_, or_, select, true
 
-from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
-from photobook_db.services.search._parser import All, DateMatch, Node, Not, TagMatch
+from photobook_db.db.models import Album, MediaItem, Namespace, Tag, item_tag
+from photobook_db.services.search._parser import All, DateMatch, Node, Not, QuotedMatch, TagMatch
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
     SHARED_NAMES,
@@ -22,6 +22,10 @@ def matching_condition(node: Node, hidden_albums: Collection[str] = ()) -> Colum
     """hidden_albums: tags no media have, for a user the albums do not exist for."""
     if isinstance(node, TagMatch):
         return _has_tag(node, hidden_albums)
+
+    if isinstance(node, QuotedMatch):
+        is_album = node.namespace == ALBUM_NAMESPACE
+        return _in_album_called(node, hidden_albums) if is_album else _has_tag(node.as_tag(), hidden_albums)
 
     if isinstance(node, DateMatch):
         return _taken_within(node)
@@ -65,6 +69,13 @@ def _has_shared_name(match: TagMatch, hidden_albums: Collection[str]) -> ColumnE
         conditions.append(name.not_in(hidden_albums))
 
     return MediaItem.media_id.in_(media_with_names(match.namespace, *conditions))
+
+
+def _in_album_called(match: QuotedMatch, hidden_albums: Collection[str]) -> ColumnElement[bool]:
+    """Albums may share a name: in any of them"""
+    name = func.casefold(Album.name)  # registered on every database connection
+    is_called = name_starts_with(match.folded, name) if match.any_ending else name == match.folded
+    return MediaItem.media_id.in_(media_with_names(ALBUM_NAMESPACE, is_called, Album.tag.not_in(hidden_albums)))
 
 
 def _taken_within(match: DateMatch) -> ColumnElement[bool]:

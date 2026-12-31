@@ -86,6 +86,14 @@ def test_an_album_says_all_about_itself(request_albums: Request, photos: dict[st
         ("ip_20", {"trip_2015"}),  # a part of the tag
         ("trip 2015", {"trip_2015"}),
         ("general:days", set()),  # a tag only
+        ('"NY days"', {"beach"}),  # a part of the name, with a space
+        ('"p 2015"', {"trip_2015"}),
+        ('"days sunny"', set()),
+        ('"ip_20"', {"trip_2015"}),
+        ('-"ny days" "Summer"', {"trip_2015"}),
+        ('category:"Comic"', {"trip_2015"}),
+        ('category:"com"*', {"trip_2015"}),
+        ('category:"sunny days"', set()),
         ("zoo|days", {"beach", "zoo"}),
         ("zoo@sample_artist", set()),
         ("year:2015", {"trip_2015"}),

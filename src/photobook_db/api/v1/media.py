@@ -43,7 +43,14 @@ router = APIRouter(prefix="/media", tags=["media"])
 # A thumbnail never changes for a given SHA-256 and revision, so clients may keep it for good.
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
-SearchText = Annotated[str, Query(max_length=2000, description="Search query, e.g. category:artwork -rating:private")]
+SearchText = Annotated[
+    str,
+    Query(
+        max_length=2000,
+        description="Search query, e.g. category:artwork -rating:private. Text in quotes may have spaces, and names an "
+        'album as people call it: album:"Summer trip"',
+    ),
+]
 AlbumName = Annotated[
     str | None, Query(max_length=200, description="Only this album's media: the name of an album: tag, e.g. trip")
 ]

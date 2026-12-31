@@ -233,3 +233,12 @@ def test_hides_restricted_tags_from_autocomplete(
     user_restrictions = restrictions(access, auth, users["restricted_user"], ["character:*"], "public")
 
     assert user_restrictions.is_tag_hidden(tags(tag)[0]) is hidden
+
+
+def test_a_quote_is_part_of_a_restricted_tags_name(access: AccessService) -> None:
+    """Not a text in quotes, as in a search: the restriction would be from another tag."""
+    assert access.checked_terms(['"hero"', 'Hero"s'], "body.restricted_tags") == ['general:"hero"', 'general:hero"s']
+    restrictions = access.matching(['general:"hero"'])
+
+    assert restrictions.is_tag_hidden(TagName("general", '"hero"'))
+    assert not restrictions.is_tag_hidden(TagName("general", "hero"))

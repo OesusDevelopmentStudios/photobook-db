@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The search language for albums. A word without namespace is a general tag, or a part of the album's name or tag;
-rating: is the album's rating, as the album list gives it."""
+"""The search language for albums. A word, or a text in quotes, without namespace is a general tag, or a part of the
+album's name or tag; rating: is the album's rating, as the album list gives it."""
 
 from collections.abc import Collection
 from datetime import date
 
 from photobook_db.services.albums import AlbumDetails
-from photobook_db.services.search import All, DateMatch, Node, Not, TagMatch, parse_query, tag_matches
+from photobook_db.services.search import All, DateMatch, Node, Not, QuotedMatch, TagMatch, parse_query, tag_matches
 from photobook_db.services.tags import GENERAL_NAMESPACE, RATING_NAMESPACE, TagName
 
 _ANY_TEXT = ""  # no namespace has this name
@@ -23,6 +23,12 @@ def album_matches(node: Node, album: AlbumDetails, first_day: date, last_day: da
     """The days are those of its oldest and newest media."""
     if isinstance(node, TagMatch):
         return _has_text(node, album) if node.namespace == _ANY_TEXT else _has_tag(node, album)
+
+    if isinstance(node, QuotedMatch):
+        if node.namespace != _ANY_TEXT:
+            return _has_tag(node.as_tag(), album)
+
+        return node.folded in album.name.casefold() or _has_text(node.as_tag(), album)
 
     if isinstance(node, DateMatch):
         return node.first <= last_day and first_day <= node.last

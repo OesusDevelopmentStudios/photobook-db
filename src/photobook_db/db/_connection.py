@@ -27,6 +27,7 @@ def _configure_connection(connection: SqliteConnection, _connection_record: Any)
     cursor.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MILLISECONDS}")
     cursor.close()
     connection.create_function("shuffled_position", 2, shuffled_position, deterministic=True)
+    connection.create_function("casefold", 1, str.casefold, deterministic=True)  # SQLite's lower() knows ASCII only
 
 
 def shuffled_position(seed: int, item_id: int) -> int:

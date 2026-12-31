@@ -36,7 +36,9 @@ def is_tag(tag: TagName) -> ColumnElement[bool]:
     return and_(Namespace.name == tag.namespace, Tag.name == tag.name, owned_by(tag.owner))
 
 
-def name_starts_with(prefix: str, name: InstrumentedAttribute[str] = Tag.name) -> ColumnElement[bool]:
+def name_starts_with(
+    prefix: str, name: ColumnElement[str] | InstrumentedAttribute[str] = Tag.name
+) -> ColumnElement[bool]:
     """A range, which uses the index. Not LIKE: '_' is in many tag names and would be a wildcard there."""
     return and_(name >= prefix, name < prefix + _LAST_CHARACTER)
 

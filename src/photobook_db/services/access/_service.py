@@ -319,7 +319,7 @@ def _parsed(tag: str, namespace_names: Collection[str]) -> TagMatch:
     if len(tag) > TERM_MAX_LENGTH:
         raise ValueError(tag)
 
-    [match] = parse_query(tag, namespace_names).operands
+    [match] = parse_query(tag, namespace_names, quotes=False).operands
     if not isinstance(match, TagMatch):
         raise ValueError(tag)
 

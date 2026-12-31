@@ -4,16 +4,19 @@
 """The search query language, parsed into a tree.
 
     query    := term ( WHITESPACE term )*                   terms are ANDed
-    term     := [ "-" ] [ prefix ":" ] or_expr              no whitespace inside a term
+    term     := [ "-" ] [ prefix ":" ] or_expr              no whitespace inside a term, except in quotes
     or_expr  := and_expr ( "|" and_expr )*
     and_expr := operand ( "," operand )*
     operand  := [ "-" ] [ prefix ":" ] ( "(" or_expr ")" | value )
-    value    := name [ "*" ] | name "@" owner | date [ ".." date ]
+    value    := name [ "*" ] | name "@" owner | date [ ".." date ] | quoted [ "*" ]
+    quoted   := '"' any text, with '""' for a quote in it '"'
     prefix   := an existing namespace, or one of the date fields year, month, date
 
 A value belongs to the nearest prefix to its left that encloses it, else to "general". A '-' at the start of
 a term negates the whole term; inside a term, the operand right after it. A name without owner matches the tags of
 that name with any owner or none; with "@owner", only that owner's.
+Quoted text has no operators, and may be the name of an album as people call it: album:"Summer trip". A quote that does
+not start a value is a character like any other.
 """
 
 import re
@@ -34,6 +37,7 @@ _DATE_PATTERNS = {
     "date": re.compile(r"\d{4}-\d{2}-\d{2}"),
 }
 _DATE_EXAMPLES = {"year": "2025", "month": "2025-07", "date": "2025-07-14"}
+_QUOTED = re.compile(r'"((?:[^"]|"")*)"')
 _SPACE_IN_GROUP = "a space ends a term, so a group cannot contain spaces"
 
 
@@ -46,6 +50,24 @@ class TagMatch:
     name: str
     any_name_starting: bool = False
     owner: str | None = None
+
+
+@dataclass(frozen=True)
+class QuotedMatch:
+    """A name as typed in quotes, with spaces, or with `any_ending` how it starts."""
+
+    namespace: str
+    text: str
+    any_ending: bool = False
+
+    @property
+    def folded(self) -> str:
+        """To compare with a folded name"""
+        return self.text.casefold()
+
+    def as_tag(self) -> TagMatch:
+        """Written as the tag rules write what someone types"""
+        return TagMatch(self.namespace, re.sub(" +", "_", _normalized(self.text)), self.any_ending)
 
 
 @dataclass(frozen=True)
@@ -71,29 +93,57 @@ class AnyOf:
     operands: tuple["Node", ...]
 
 
-Node = TagMatch | DateMatch | Not | All | AnyOf
+Node = TagMatch | QuotedMatch | DateMatch | Not | All | AnyOf
 
 
-def parse_query(query: str, namespace_names: Collection[str], default_namespace: str = GENERAL_NAMESPACE) -> All:
-    """default_namespace: that of a value without prefix. Raises 400 invalid_query with the 0-based `position` of the
-    problem."""
-    terms = [
-        _TermParser(query, match.start(), match.end(), namespace_names, default_namespace).parse_term()
-        for match in re.finditer(r"\S+", query)
-    ]
+def parse_query(
+    query: str,
+    namespace_names: Collection[str],
+    default_namespace: str = GENERAL_NAMESPACE,
+    quotes: bool = True,
+) -> All:
+    """default_namespace: that of a value without prefix. quotes: False for stored terms, where a quote is part of a
+    tag's name, wherever it is. Raises 400 invalid_query with the 0-based `position` of the problem."""
+    terms = []
+    end = 0
+    while (start := _space_end(query, end)) < len(query):
+        parser = _TermParser(query, start, namespace_names, default_namespace, quotes)
+        terms.append(parser.parse_term())
+        end = parser.end
+
     return All(tuple(terms))
+
+
+def _space_end(query: str, start: int) -> int:
+    while start < len(query) and query[start].isspace():
+        start += 1
+
+    return start
+
+
+def _word_end(query: str, start: int) -> int:
+    while start < len(query) and not query[start].isspace():
+        start += 1
+
+    return start
 
 
 class _TermParser:
     def __init__(
-        self, query: str, start: int, end: int, namespace_names: Collection[str], default_namespace: str
+        self, query: str, start: int, namespace_names: Collection[str], default_namespace: str, quotes: bool
     ) -> None:
         self._query = query
         self._position = start
-        self._end = end
+        self._end = _word_end(query, start)  # further on once quoted text has spaces
+        self._quotes = quotes
         self._prefixes = set(namespace_names) | DATE_FIELDS
         self._default_namespace = default_namespace
         self._open_groups = 0
+
+    @property
+    def end(self) -> int:
+        """Of the parsed term"""
+        return self._end
 
     def parse_term(self) -> Node:
         node = self._term_body(self._default_namespace)
@@ -149,6 +199,9 @@ class _TermParser:
 
     def _value(self, namespace: str) -> Node:
         start = self._position
+        if self._quotes and self._peek() == '"' and namespace not in DATE_FIELDS:
+            return self._quoted_value(namespace)
+
         while self._position < self._end and self._query[self._position] not in _OPERATOR_CHARACTERS:
             self._position += 1
 
@@ -168,6 +221,20 @@ class _TermParser:
             raise self._error("'*' can only be at the end of a value", start + star)
 
         return TagMatch(namespace, _normalized(text.removesuffix("*")), any_name_starting=text.endswith("*"))
+
+    def _quoted_value(self, namespace: str) -> QuotedMatch:
+        start = self._position
+        quoted = _QUOTED.match(self._query, start)
+        if quoted is None:
+            raise self._error("Expected a closing '\"'", start)
+
+        text = unicodedata.normalize("NFC", quoted[1].replace('""', '"')).strip()
+        if not text:
+            raise self._error("Expected a value", start)
+
+        self._position = quoted.end()
+        self._end = _word_end(self._query, quoted.end())
+        return QuotedMatch(namespace, text, any_ending=self._consume("*"))
 
     def _owned_value(self, namespace: str, name: str, owner: str, star: int, start: int) -> TagMatch:
         if star != -1:

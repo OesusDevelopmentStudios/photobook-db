@@ -7,6 +7,7 @@ from photobook_db.services.search._parser import (
     DateMatch,
     Node,
     Not,
+    QuotedMatch,
     TagMatch,
     parse_query,
 )
@@ -44,6 +45,7 @@ __all__ = [
     "Node",
     "Not",
     "Order",
+    "QuotedMatch",
     "SearchPage",
     "SearchRequest",
     "SearchService",
