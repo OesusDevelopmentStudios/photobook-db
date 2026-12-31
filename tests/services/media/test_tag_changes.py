@@ -9,16 +9,16 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import and_, select, update
 
-from photobook_db.db.models import Namespace, Tag, item_tag
+from photobook_db.db.models import Album, MediaItem, Namespace, Tag, album_media, item_tag
 from photobook_db.services.access import Restrictions
 from photobook_db.services.search import TagMatch
 from photobook_db.services.media import MediaRecord
 from photobook_db.services.tags import TagName
 from photobook_db.utils.time import utc_now
 
-from ...helpers import raised_problem, recorded_queries, user_tags
+from ...helpers import album_link, raised_problem, recorded_queries, user_tags
 from ..library_services import LibraryServices
 
 NO_RESTRICTIONS = Restrictions([])
@@ -43,25 +43,31 @@ class Library(LibraryServices):
 
     def added_times(self, tag: str) -> dict[int, datetime]:
         namespace, name = tag.split(":")
-        query = (
+        in_album = (
+            select(MediaItem.id, album_media.c.added_at)
+            .join(album_media, album_media.c.media_id == MediaItem.media_id)
+            .join(Album, Album.id == album_media.c.album_id)
+            .where(Album.tag == name)
+        )
+        tagged = (
             select(item_tag.c.item_id, item_tag.c.added_at)
             .join(Tag, Tag.id == item_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
             .where(Namespace.name == namespace, Tag.name == name)
         )
         with self.database.session() as session:
-            return dict(session.execute(query).all())
+            return dict(session.execute(in_album if namespace == "album" else tagged).all())
 
     def backdate(self, item_id: int, tag: str, when: datetime) -> None:
         """As if the image had got the tag at `when`."""
         namespace, name = tag.split(":")
         tag_id = select(Tag.id).join(Namespace).where(Namespace.name == namespace, Tag.name == name)
+        is_link = and_(item_tag.c.item_id == item_id, item_tag.c.tag_id == tag_id.scalar_subquery())
         with self.database.session() as session:
-            session.execute(
-                update(item_tag)
-                .where(item_tag.c.item_id == item_id, item_tag.c.tag_id == tag_id.scalar_subquery())
-                .values(added_at=when)
-            )
+            if namespace == "album":
+                session.execute(update(album_media).where(album_link(name, item_id)).values(added_at=when))
+            else:
+                session.execute(update(item_tag).where(is_link).values(added_at=when))
             session.commit()
 
 
@@ -282,17 +288,19 @@ def test_other_changes_keep_the_time_a_tag_was_added(library: Library) -> None:
     assert library.added_at(image.id, "album:trip") == LONG_AGO
 
 
-def test_a_rename_keeps_the_time_and_a_merge_keeps_the_existing_one(library: Library) -> None:
-    renamed = library.add_media("red", ("album:trip",))
-    merged = library.add_media("green", ("album:trip", "album:journey"))
-    library.backdate(renamed.id, "album:trip", LONG_AGO)
-    library.backdate(merged.id, "album:trip", LONG_AGO)
-    library.backdate(merged.id, "album:journey", LONG_AGO.replace(year=2026))
+@pytest.mark.parametrize("namespace", ["album", "general"])
+def test_a_rename_keeps_the_time_and_a_merge_keeps_the_existing_one(library: Library, namespace: str) -> None:
+    trip, journey = f"{namespace}:trip", f"{namespace}:journey"
+    renamed = library.add_media("red", (trip,))
+    merged = library.add_media("green", (trip, journey))
+    library.backdate(renamed.id, trip, LONG_AGO)
+    library.backdate(merged.id, trip, LONG_AGO)
+    library.backdate(merged.id, journey, LONG_AGO.replace(year=2026))
 
-    library.media.replace_tag(TagName("album", "trip"), TagName("album", "journey"))
+    library.media.replace_tag(TagName(namespace, "trip"), TagName(namespace, "journey"))
 
-    assert library.added_at(renamed.id, "album:journey") == LONG_AGO
-    assert library.added_at(merged.id, "album:journey") == LONG_AGO.replace(year=2026)
+    assert library.added_at(renamed.id, journey) == LONG_AGO
+    assert library.added_at(merged.id, journey) == LONG_AGO.replace(year=2026)
 
 
 def test_an_owned_tag_brings_its_owner_and_the_last_one_takes_it(library: Library) -> None:

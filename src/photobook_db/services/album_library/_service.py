@@ -11,7 +11,7 @@ from itertools import groupby
 from sqlalchemy import Row, select
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, MediaItem, Namespace, Tag, item_tag
+from photobook_db.db.models import NOT_DELETED, Album, MediaItem, album_media
 from photobook_db.services.access import Restrictions
 from photobook_db.services.album_library._filter import album_matches, parse_album_query
 from photobook_db.services.albums import AUTOMATIC_RATING, AlbumDetails, AlbumsService, album_exists
@@ -44,7 +44,7 @@ class AlbumMedia:
     cover_revision: int
     taken_from: datetime  # the oldest one's
     taken_to: datetime
-    last_added_at: datetime  # of all the user sees, also the other variants
+    last_added_at: datetime
 
 
 @dataclass(frozen=True)
@@ -229,29 +229,28 @@ class AlbumLibrary:
         """Of one album, or of all; by the name of the album: tag"""
         links = (
             select(
-                Tag.name, MediaItem.id, MediaItem.revision, MediaItem.taken_at, item_tag.c.added_at,
+                Album.tag, MediaItem.id, MediaItem.revision, MediaItem.taken_at, album_media.c.added_at,
                 MediaItem.media_id, MediaItem.rank,
             )
-            .join(item_tag, item_tag.c.item_id == MediaItem.id)
-            .join(Tag, Tag.id == item_tag.c.tag_id)
-            .join(Namespace, Namespace.id == Tag.namespace_id)
-            .where(Namespace.name == ALBUM_NAMESPACE, restrictions.visible_media_filter())
-            .order_by(Tag.name, item_tag.c.position, MediaItem.id)
+            # Not the plain column: SQLite would look for the albums of all items
+            .join(album_media, album_media.c.media_id + 0 == MediaItem.media_id)
+            .join(Album, Album.id == album_media.c.album_id)
+            .where(restrictions.visible_media_filter())
+            .order_by(Album.tag, album_media.c.position, MediaItem.id)
         )
         if tag is None:
-            links = links.where(Tag.name.not_in(restrictions.hidden_albums))
+            links = links.where(Album.tag.not_in(restrictions.hidden_albums))
         else:
-            links = links.where(Tag.name == tag)
+            links = links.where(Album.tag == tag)
 
         with self._database.session() as session:
             rows = session.execute(links).all()
 
         albums = {}
         for name, album_rows in groupby(rows, key=lambda row: row[0]):
-            seen = list(album_rows)
-            shown = _first_variants(seen)
+            shown = _first_variants(list(album_rows))
             taken = [row.taken_at for row in shown]
-            last_added_at = max(row.added_at for row in seen)
+            last_added_at = max(row.added_at for row in shown)
             albums[name] = AlbumMedia(
                 len(shown), shown[0].id, shown[0].revision, min(taken), max(taken), last_added_at
             )
@@ -262,10 +261,9 @@ class AlbumLibrary:
         """Also ones the user cannot see, but no deleted ones"""
         media = (
             select(MediaItem.id)
-            .join(item_tag, item_tag.c.item_id == MediaItem.id)
-            .join(Tag, Tag.id == item_tag.c.tag_id)
-            .join(Namespace, Namespace.id == Tag.namespace_id)
-            .where(Namespace.name == ALBUM_NAMESPACE, Tag.name == tag, NOT_DELETED)
+            .join(album_media, album_media.c.media_id == MediaItem.media_id)
+            .join(Album, Album.id == album_media.c.album_id)
+            .where(Album.tag == tag, NOT_DELETED)
             .limit(1)
         )
         with self._database.session() as session:

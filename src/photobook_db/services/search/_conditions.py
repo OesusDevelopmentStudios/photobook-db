@@ -10,7 +10,7 @@ from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
 from photobook_db.services.search._parser import All, DateMatch, Node, Not, TagMatch
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
-    SHARED_NAME_TABLES,
+    SHARED_NAMES,
     media_with_names,
     name_starts_with,
     owned_through,
@@ -37,8 +37,8 @@ def matching_condition(node: Node, hidden_albums: Collection[str] = ()) -> Colum
 
 def _has_tag(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[bool]:
     """Finds the matching tags first, then their media: both steps use an index."""
-    if match.namespace in SHARED_NAME_TABLES:
-        return _has_author_or_category(match)
+    if match.namespace in SHARED_NAMES:
+        return _has_shared_name(match, hidden_albums)
 
     matching_tags = tag_id_query(Namespace.name == match.namespace)
     if match.any_name_starting:
@@ -47,9 +47,6 @@ def _has_tag(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[b
     else:
         matching_tags = matching_tags.where(Tag.name == match.name)
 
-    if match.namespace == ALBUM_NAMESPACE and hidden_albums:
-        matching_tags = matching_tags.where(Tag.name.not_in(hidden_albums))
-
     if match.owner is not None:
         matching_tags = matching_tags.where(owned_through(match.owner))
 
@@ -57,13 +54,17 @@ def _has_tag(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[b
     return MediaItem.id.in_(media_with_tag)
 
 
-def _has_author_or_category(match: TagMatch) -> ColumnElement[bool]:
+def _has_shared_name(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[bool]:
+    """An author, a category or an album"""
     if match.owner is not None:
         return false()
 
-    name = SHARED_NAME_TABLES[match.namespace].name
-    is_named = name_starts_with(match.name, name) if match.any_name_starting else name == match.name
-    return MediaItem.media_id.in_(media_with_names(match.namespace, is_named))
+    name = SHARED_NAMES[match.namespace]
+    conditions = [name_starts_with(match.name, name) if match.any_name_starting else name == match.name]
+    if match.namespace == ALBUM_NAMESPACE and hidden_albums:
+        conditions.append(name.not_in(hidden_albums))
+
+    return MediaItem.media_id.in_(media_with_names(match.namespace, *conditions))
 
 
 def _taken_within(match: DateMatch) -> ColumnElement[bool]:

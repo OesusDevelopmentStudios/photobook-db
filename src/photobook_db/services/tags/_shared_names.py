@@ -1,21 +1,37 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""The authors and categories in the database, which a media's variants have together. They are no rows of the tag
-table, though the services and the API name one as a tag, author:sample_artist or category:photo."""
+"""The authors, categories and albums in the database, which a media's variants have together. They are no rows of the
+tag table, though the services and the API name one as a tag, author:sample_artist, category:photo or album:trip."""
 
 from sqlalchemy import ColumnElement, ScalarSelect, Select, String, Subquery, func, literal, null, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
-from photobook_db.db.models import NOT_DELETED, Author, Category, Media, MediaItem, media_author
+from photobook_db.db.models import NOT_DELETED, Album, Author, Category, Media, MediaItem, album_media, media_author
 from photobook_db.services.tags._names import TagName
-from photobook_db.services.tags._queries import AUTHOR_NAMESPACE, CATEGORY_NAMESPACE
+from photobook_db.services.tags._queries import (
+    ALBUM_NAMESPACE,
+    AUTHOR_NAMESPACE,
+    CATEGORY_NAMESPACE,
+    default_album_name,
+)
+from photobook_db.utils.time import utc_now
 
-# By namespace: the table of the names, and which media has which, as columns of one other table
-SHARED_NAME_TABLES: dict[str, type[Author] | type[Category]] = {AUTHOR_NAMESPACE: Author, CATEGORY_NAMESPACE: Category}
+# By namespace: the table, its column with the name in a tag, and which media has which, as columns of one other table
+SHARED_NAME_TABLES: dict[str, type[Author] | type[Category] | type[Album]] = {
+    AUTHOR_NAMESPACE: Author,
+    CATEGORY_NAMESPACE: Category,
+    ALBUM_NAMESPACE: Album,
+}
+SHARED_NAMES: dict[str, InstrumentedAttribute[str]] = {
+    AUTHOR_NAMESPACE: Author.name,
+    CATEGORY_NAMESPACE: Category.name,
+    ALBUM_NAMESPACE: Album.tag,  # not its name, which may repeat
+}
 _LINKS = {
     AUTHOR_NAMESPACE: (media_author.c.author_id, media_author.c.media_id),
     CATEGORY_NAMESPACE: (Media.__table__.c.category_id, Media.__table__.c.id),
+    ALBUM_NAMESPACE: (album_media.c.album_id, album_media.c.media_id),
 }
 
 
@@ -49,7 +65,7 @@ def shared_name_counts(
     return (
         select(
             literal(namespace).label("namespace"),
-            table.name.label("name"),
+            SHARED_NAMES[namespace].label("name"),
             null().cast(String).label("owner"),
             count.label("media_count"),
         )
@@ -59,15 +75,15 @@ def shared_name_counts(
 
 
 def media_with_names(namespace: str, *conditions: ColumnElement[bool]) -> Select[tuple[int]]:
-    """The ids of the media with an author, or a category, that matches. Finds the names first, then their media: both
-    steps use an index."""
+    """The ids of the media with an author, a category or an album that matches. Finds the names first, then their
+    media: both steps use an index."""
     name_id, media_id = _LINKS[namespace]
     return select(media_id).where(name_id.in_(select(SHARED_NAME_TABLES[namespace].id).where(*conditions)))
 
 
 def items_with_shared_tag(tag: TagName) -> Select[tuple[int]]:
-    """The ids of the items of that author or category, deleted ones too"""
-    media_ids = media_with_names(tag.namespace, SHARED_NAME_TABLES[tag.namespace].name == tag.name)
+    """The ids of the items of that author, category or album, deleted ones too"""
+    media_ids = media_with_names(tag.namespace, SHARED_NAMES[tag.namespace] == tag.name)
     return select(MediaItem.id).where(MediaItem.media_id.in_(media_ids))
 
 
@@ -80,7 +96,7 @@ def shared_name_usage(session: Session, namespace: str) -> tuple[int, int]:
 
 def shared_name_id(session: Session, tag: TagName) -> int | None:
     table = SHARED_NAME_TABLES[tag.namespace]
-    return session.scalar(select(table.id).where(table.name == tag.name))
+    return session.scalar(select(table.id).where(SHARED_NAMES[tag.namespace] == tag.name))
 
 
 def stored_shared_name_id(session: Session, tag: TagName) -> int:
@@ -90,8 +106,12 @@ def stored_shared_name_id(session: Session, tag: TagName) -> int:
 
 
 def new_shared_name_id(session: Session, tag: TagName) -> int:
-    """Does not commit; fails with IntegrityError if the author or category exists."""
-    row = SHARED_NAME_TABLES[tag.namespace](name=tag.name)
+    """Does not commit; fails with IntegrityError if the author, category or album exists."""
+    if tag.namespace == ALBUM_NAMESPACE:
+        row = Album(tag=tag.name, name=default_album_name(tag.name), created_at=utc_now())
+    else:
+        row = SHARED_NAME_TABLES[tag.namespace](name=tag.name)
+
     session.add(row)
     session.flush()
     return row.id

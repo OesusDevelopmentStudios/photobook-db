@@ -143,8 +143,9 @@ def test_the_one_that_shows_for_an_items_variants(library: Library) -> None:
         assert library.found(variants_of=variants_of, q="summer") == ["green"]
         assert library.found(variants_of=variants_of, q="date:2002-06-01") == []
 
+    assert library.found(variants_of=library.ids["red"], album="trip") == []
     library.tag(["blue"], "album:trip")
-    assert library.found(variants_of=library.ids["red"], album="trip") == ["blue"]
+    assert library.found(variants_of=library.ids["red"], album="trip") == ["red"]
 
 
 def test_an_item_without_variants_shows_for_itself(library: Library) -> None:
@@ -196,12 +197,14 @@ def test_a_deleted_variant_uploaded_again_tells_its_variants(client: TestClient,
     assert (response.json()["id"], response.json()["variant_count"]) == (library.ids["green"], 3)
 
 
-def test_an_album_shows_the_first_of_the_variants_in_it(library: Library) -> None:
-    library.tag(["grey", "blue", "green"], "album:trip")
+def test_an_album_shows_the_first_variant_whichever_was_added(library: Library) -> None:
+    library.tag(["grey", "blue"], "album:trip")
 
-    assert library.found(album="trip", sort="album") == ["grey", "green"]
+    assert library.found(album="trip", sort="album") == ["grey", "red"]
+    assert library.found(album="trip", sort="album", q="summer") == ["green"]
     assert library.found(album="trip", sort="album", q="cold") == ["grey", "blue"]
-    assert library.album("trip") == (2, "grey", 2003, 2005)
+    assert library.found(q="album:trip") == ["red", "grey"]
+    assert library.album("trip") == (2, "grey", 2001, 2005)
 
 
 def test_an_albums_cover_is_a_variant_it_shows(library: Library) -> None:
@@ -211,21 +214,3 @@ def test_an_albums_cover_is_a_variant_it_shows(library: Library) -> None:
     assert library.album("trip") == (2, "red", 2001, 2002)
     assert library.album("trip", library.limited) == (2, "green", 2002, 2003)
     assert library.found(library.limited, album="trip", sort="album") == ["green", "yellow"]
-
-
-def test_each_album_shows_its_own_variant(library: Library) -> None:
-    library.tag(["blue"], "album:trip")
-    library.tag(["green", "blue"], "album:holiday")
-
-    assert library.album("trip") == (1, "blue", 2004, 2004)
-    assert library.album("holiday") == (1, "green", 2003, 2003)
-
-
-def test_a_variant_added_to_an_album_changes_it(library: Library) -> None:
-    """Also one that does not show, as it is in the album all the same."""
-    library.tag(["green"], "album:trip")
-    before = library.client.get("/api/v1/albums/trip", headers=library.admin).json()["last_changed_at"]
-
-    library.tag(["blue"], "album:trip")
-
-    assert library.client.get("/api/v1/albums/trip", headers=library.admin).json()["last_changed_at"] > before

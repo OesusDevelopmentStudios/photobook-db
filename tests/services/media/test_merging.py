@@ -38,9 +38,9 @@ def album(library: Library, name: str) -> list[int]:
     """Its media in order, deleted ones left out"""
     with library.database.engine.connect() as connection:
         return list(connection.scalars(
-            text("SELECT media_item.id FROM media_item JOIN item_tag ON item_tag.item_id = media_item.id JOIN tag ON "
-                 "tag.id = item_tag.tag_id WHERE tag.name = :name AND media_item.deletion_id IS NULL "
-                 "ORDER BY item_tag.position, media_item.id"),
+            text("SELECT media_item.id FROM media_item JOIN album_media USING (media_id) JOIN album ON "
+                 "album.id = album_id WHERE album.tag = :name AND media_item.deletion_id IS NULL "
+                 "ORDER BY position, media_item.id"),
             {"name": name},
         ))
 

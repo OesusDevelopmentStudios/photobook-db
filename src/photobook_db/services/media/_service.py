@@ -18,12 +18,13 @@ from photobook_db.db.models import (
     User, item_tag, media_author,
 )
 from photobook_db.services.access import Restrictions
-from photobook_db.services.albums import follow_renamed_tag, merge_into
+from photobook_db.services.albums import merge_albums, rename_album
 from photobook_db.services.auth import UserInfo
 from photobook_db.services.media._album_order import (
-    album_order,
+    albums_of,
+    joined_places,
     move_in_album,
-    place_in_album,
+    set_places,
     take_album_places,
 )
 from photobook_db.services.media._automatic_tags import (
@@ -46,7 +47,7 @@ from photobook_db.services.media._stored_tags import (
     move_blocks,
     save_tag_changes,
     set_added_times,
-    set_shared_tags,
+    set_authors_and_category,
     shared_tags_of,
     tag_ids_of,
     tags_of,
@@ -226,8 +227,7 @@ class MediaService:
         new_tag is None; then old_tag is deleted, in one transaction. Implications follow as merged_implications()
         says, and the media of both tags get what the new tag implies then; a deleted tag's implications go first.
         Files are not moved: returns the changed media ids, for a relayout. The new tag keeps the time the old one was
-        added; a media item that had both keeps the new one's. A renamed album keeps its order and all said about it; a
-        merged one's media follow the other album's, in their order, as do its tags. Raises 404 not_found."""
+        added; a media item that had both keeps the new one's. Raises 404 not_found."""
         if is_shared(old_tag):
             return self._replace_shared_tag(old_tag, new_tag)
 
@@ -237,7 +237,6 @@ class MediaService:
                 raise Problem(404, "not_found", "Tag not found")
 
             additions = [] if new_tag is None else [new_tag]
-            is_merge = new_tag is not None and session.scalar(tag_id_query(is_tag(new_tag))) is not None
             # The new tag exists afterwards, even if no media item had the old one.
             new_tag_ids = list(tag_ids_of(session, additions).values())
             keep_level(session, old_tag_id, new_tag_ids)
@@ -246,7 +245,6 @@ class MediaService:
             item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
             added_times = added_times_of(session, old_tag_id)
             had_new_tag = set(added_times_of(session, new_tag_ids[0])) if new_tag_ids else set()
-            old_order = album_order(session, old_tag_id)
             if new_tag is None:
                 delete_implications(session, [old_tag_id])
             else:
@@ -265,14 +263,8 @@ class MediaService:
                     if item_id not in had_new_tag
                 ]
                 set_added_times(session, kept)
-                moved = [item_id for item_id in old_order if item_id not in had_new_tag]
-                # A rename keeps the positions; a merge puts the media after the other album's.
-                place_in_album(session, new_tag_ids[0], moved, kept=None if had_new_tag else old_order)
 
-            if new_tag_ids and old_tag.namespace == ALBUM_NAMESPACE:
-                (merge_into if is_merge else follow_renamed_tag)(session, old_tag_id, new_tag_ids[0])
-
-            if new_tag_ids:  # a renamed rating stays a user's highest, and the albums'
+                # A renamed rating stays a user's highest, and the albums'
                 limited = update(User).where(User.max_rating_id == old_tag_id)
                 session.execute(limited.values(max_rating_id=new_tag_ids[0]))
                 rated = update(Album).where(Album.rating_id == old_tag_id)
@@ -284,8 +276,10 @@ class MediaService:
         return changed_ids
 
     def _replace_shared_tag(self, old: TagName, new: TagName | None) -> list[int]:
-        """As replace_tag(), for an author or a category. A renamed category keeps its place among them. The tagger's
-        tags stay, as the items do not go to another category; they go with a deleted one."""
+        """As replace_tag(), for an author, a category or an album. A renamed category keeps its place among them. The
+        tagger's tags stay, as the items do not go to another category; they go with a deleted one. A renamed album
+        keeps its order and all said about it; a merged one's media follow the other album's, in their order, as do
+        its tags."""
         table = SHARED_NAME_TABLES[old.namespace]
         with self._database.session() as session:
             lock_for_writing(session)
@@ -307,7 +301,9 @@ class MediaService:
                 self.tell("tags", changed_ids)
 
             new_id = None if new is None else shared_name_id(session, new)
-            if new is not None and new_id is None:
+            if old.namespace == ALBUM_NAMESPACE and new is not None and new_id is None:
+                rename_album(session, old_id, new.name)
+            elif new is not None and new_id is None:
                 session.execute(update(table).where(table.id == old_id).values(name=new.name))
             else:
                 if new_id is not None:
@@ -536,8 +532,9 @@ class MediaService:
         brought: dict[TagName, str] | None = None,
     ) -> list[int]:
         """Does not commit. Returns the ids of the items whose tags changed: also of their other variants, seen by the
-        user or not, if authors or the category change, as they share them. merged: (old tag, new tag), the new one
-        replacing the old one, with the stronger origin of the two. brought: additions that keep these origins."""
+        user or not, if authors, albums or the category change, as they share them. merged: (old tag, new tag), the
+        new one replacing the old one, with the stronger origin of the two. brought: additions that keep these
+        origins."""
         rules = replace(self._rules(session, check, by, merged), brought=brought or {})
         current_tags = tags_with_origins_of(session, item_ids)
         changes = [
@@ -556,13 +553,15 @@ class MediaService:
         return self._save_changes(session, changes)
 
     def join_variants(self, session: Session, variants: list[Member], shared: list[TagName]) -> list[int]:
-        """All variants of one or more media become those of one, in this order, with these authors and this category.
-        Does not commit. Returns the ids of the items whose tags changed."""
+        """All variants of one or more media become those of one, in this order, with these authors and this category,
+        in all albums of these media. Does not commit. Returns the ids of the items whose tags changed."""
         item_ids = [member.item_id for member in variants]
         item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(item_ids))).all()
         before = {
             media_id: shared_tags_of(session, media_id) for media_id in {member.media_id for member in variants}
         }
+        places = joined_places(session, before)
+        shared = [*(tag for tag in shared if tag.namespace != ALBUM_NAMESPACE), *albums_of(session, before)]
         rules = self._rules(session, no_check, "admin")
         changes: list[TagChange] = []
         for media_id, tags in before.items():
@@ -573,7 +572,8 @@ class MediaService:
         changed_ids = self._save_changes(session, changes)
         media_id = variants[0].media_id
         save_order(session, media_id, variants)
-        set_shared_tags(session, media_id, shared)  # whatever the media had, or an item's own tags refused
+        set_places(session, media_id, places)
+        set_authors_and_category(session, media_id, shared)  # whatever the media had, or an item's own tags refused
         return changed_ids
 
     def _save_changes(self, session: Session, changes: list[TagChange]) -> list[int]:
@@ -847,7 +847,11 @@ def _with_automatic_tags(category: TagName | None) -> Select[tuple[int]]:
 
 
 def _move_media(session: Session, namespace: str, old_id: int, new_id: int) -> None:
-    """From one author, or category, to another, which some of them may have already. Does not commit."""
+    """From one author, category or album to another, which some of them may have already. Does not commit."""
+    if namespace == ALBUM_NAMESPACE:
+        merge_albums(session, old_id, new_id)
+        return
+
     if namespace == CATEGORY_NAMESPACE:
         session.execute(update(Media).where(Media.category_id == old_id).values(category_id=new_id))
         return

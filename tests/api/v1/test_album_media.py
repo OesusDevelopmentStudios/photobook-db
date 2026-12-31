@@ -5,23 +5,18 @@ from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import update
 
-from photobook_db.db.models import Namespace, Tag, item_tag
+from photobook_db.db.models import album_media
 from photobook_db.services.auth import Role
 
-from ...helpers import PASSWORD, restrict, upload_jpeg
+from ...helpers import PASSWORD, album_link, restrict, upload_jpeg
 
 
 def added_to_album(client: TestClient, media_id: int, album: str, when: datetime) -> None:
     """As if the image had been added to the album at `when`."""
-    album_tag = select(Tag.id).join(Namespace).where(Namespace.name == "album", Tag.name == album)
     with client.app.state.database.session() as session:
-        session.execute(
-            update(item_tag)
-            .where(item_tag.c.item_id == media_id, item_tag.c.tag_id == album_tag.scalar_subquery())
-            .values(added_at=when)
-        )
+        session.execute(update(album_media).where(album_link(album, media_id)).values(added_at=when))
         session.commit()
 
 

@@ -41,7 +41,7 @@ from photobook_db.services.tags._queries import (
     with_owner,
 )
 from photobook_db.services.tags._shared_names import (
-    SHARED_NAME_TABLES,
+    SHARED_NAMES,
     new_shared_name_id,
     shared_name_counts,
     shared_name_id,
@@ -321,7 +321,7 @@ class TagsService:
         tags = select(_MEDIA_COUNT).select_from(Tag).join(Namespace, Tag.namespace_id == Namespace.id)
         with self._database.session() as session:
             if tag.namespace in SHARED_NAMESPACES:
-                named = shared_name_counts(tag.namespace, SHARED_NAME_TABLES[tag.namespace].name == tag.name)
+                named = shared_name_counts(tag.namespace, SHARED_NAMES[tag.namespace] == tag.name)
                 return session.scalar(select(named.subquery().c.media_count))
 
             return session.scalar(_with_deleted_links(tags).where(is_tag(tag)))
@@ -339,10 +339,10 @@ class TagsService:
             )
         ).where(or_(*(is_tag(tag) for tag in dict.fromkeys(tags))))
         queries = [query]
-        for shared, table in SHARED_NAME_TABLES.items():
+        for shared, stored_name in SHARED_NAMES.items():
             names = [tag.name for tag in tags if tag.namespace == shared]
             if names:
-                queries.append(shared_name_counts(shared, table.name.in_(names)))
+                queries.append(shared_name_counts(shared, stored_name.in_(names)))
 
         with self._database.session() as session:
             counts = {
@@ -661,7 +661,7 @@ def _page_end(cursor: str) -> TagCount:
 
 
 def _counted_names(namespace: str | None, prefix: str) -> Subquery:
-    """The tags, authors and categories whose name starts so, of a namespace or all, each with its count"""
+    """The tags, authors, categories and albums whose name starts so, of a namespace or all, each with its count"""
     queries = []
     if namespace not in SHARED_NAMESPACES:
         tags = _with_deleted_links(
@@ -676,9 +676,9 @@ def _counted_names(namespace: str | None, prefix: str) -> Subquery:
 
         queries.append(tags.where(name_starts_with(prefix)) if prefix else tags)
 
-    for shared, table in SHARED_NAME_TABLES.items():
+    for shared, stored_name in SHARED_NAMES.items():
         if namespace in (None, shared):
-            queries.append(shared_name_counts(shared, name_starts_with(prefix, table.name)))
+            queries.append(shared_name_counts(shared, name_starts_with(prefix, stored_name)))
 
     return union_all(*queries).subquery("counted")
 

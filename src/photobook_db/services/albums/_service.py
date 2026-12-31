@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from photobook_db.db import Database
 from photobook_db.db.models import ALBUM_NAME_MAX_LENGTH, Album, AlbumNamespace, AlbumTag, Tag, album_tag_link
 from photobook_db.services.albums._ratings import album_level, album_levels, media_level
-from photobook_db.services.tags import ALBUM_NAMESPACE, TagName, normalized_tag_name, split_tag, stored_tag_id
+from photobook_db.services.tags import ALBUM_NAMESPACE, TagName, normalized_tag_name, new_shared_name_id, split_tag
 from photobook_db.utils.problems import Problem, validation_error
 
 
@@ -31,7 +31,7 @@ class AlbumNamespaceInfo:
 
 @dataclass(frozen=True)
 class AlbumDetails:
-    tag: str  # the name of its album: tag, unique
+    tag: str  # what album: names it by, unique
     name: str  # as people call it; albums may share one
     rating: str | None  # who sees it; None for an album without media or a chosen rating, which everyone sees
     rating_is_chosen: bool  # False: it is that of the album's strictest media, and changes with them
@@ -80,17 +80,17 @@ class AlbumsService:
                 tags.setdefault(album_id, []).append(TagName(namespace, name))
 
             return {
-                tag: _album_details(tag, album, ratings.get(levels[tag]), tags.get(album.id, []))
-                for tag, album in session.execute(select(Tag.name, Album).join(Album, Album.tag_id == Tag.id))
+                album.tag: _album_details(album, ratings.get(levels[album.tag]), tags.get(album.id, []))
+                for album in session.scalars(select(Album))
             }
 
     def media_rating(self, tag: str) -> str | None:
         """What the album's rating is without a chosen one. Raises 404 not_found."""
         with self._database.session() as session:
-            return _rating_names(session).get(media_level(session, _album(session, tag).tag_id))
+            return _rating_names(session).get(media_level(session, _album(session, tag).id))
 
     def create(self, tag: str, name: str | None = None, rating: str | None = None, tags: Collection[str] = ()) -> None:
-        """Without media: whoever gives one the tag puts it in. The name is made from the tag if None. Raises 409
+        """Without media: whoever adds them does so by the tag. The name is made from the tag if None. Raises 409
         album_exists, or as change()."""
         change = self._checked(name, rating, tags, ())
         with self._database.session() as session:
@@ -99,7 +99,7 @@ class AlbumsService:
                 raise album_exists(tag_name.name)
 
             try:
-                stored_tag_id(session, tag_name)
+                new_shared_name_id(session, tag_name)
             except IntegrityError:  # made meanwhile
                 raise album_exists(tag_name.name) from None
 
@@ -240,7 +240,7 @@ def _album(session: Session, tag: str) -> Album:
 
 
 def _album_query(tag_name: str) -> Select[tuple[Album]]:
-    return select(Album).join(Tag, Tag.id == Album.tag_id).where(Tag.name == tag_name)
+    return select(Album).where(Album.tag == tag_name)
 
 
 def _rating_names(session: Session) -> dict[int | None, str]:
@@ -287,10 +287,9 @@ def _stored_tag_id(session: Session, tag: TagName) -> int:
 
 
 def _details(session: Session, album: Album) -> AlbumDetails:
-    tag = session.scalars(select(Tag.name).where(Tag.id == album.tag_id)).one()
-    rating = _rating_names(session).get(album_level(session, album.tag_id))
-    return _album_details(tag, album, rating, _tags_of(session, album.id))
+    rating = _rating_names(session).get(album_level(session, album.id))
+    return _album_details(album, rating, _tags_of(session, album.id))
 
 
-def _album_details(tag: str, album: Album, rating: str | None, tags: list[TagName]) -> AlbumDetails:
-    return AlbumDetails(tag, album.name, rating, album.rating_id is not None, tuple(tags), album.created_at)
+def _album_details(album: Album, rating: str | None, tags: list[TagName]) -> AlbumDetails:
+    return AlbumDetails(album.tag, album.name, rating, album.rating_id is not None, tuple(tags), album.created_at)

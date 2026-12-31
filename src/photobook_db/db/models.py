@@ -108,12 +108,10 @@ class TagImplication(Base):
 
 
 class Album(Base):
-    """What is said about an album. Every tag of the album namespace has one; its media are those with the tag."""
-
     __tablename__ = "album"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), unique=True)
+    tag: Mapped[str] = mapped_column(String(TAG_NAME_MAX_LENGTH), unique=True)  # what album: names it by
     name: Mapped[str] = mapped_column(String(ALBUM_NAME_MAX_LENGTH))  # as people call it; need not be unique
     rating_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))  # None: that of its strictest media
     created_at: Mapped[datetime]
@@ -240,14 +238,11 @@ item_tag = Table(
     Base.metadata,
     Column("item_id", ForeignKey("media_item.id", ondelete="CASCADE"), primary_key=True),
     Column("tag_id", ForeignKey("tag.id"), primary_key=True),
-    Column("added_at", DateTime, nullable=False, default=utc_now),  # an album changed last when one was added
-    # Only for album tags: the media's order in the album, with gaps so that a move mostly changes one row
-    Column("position", Integer, nullable=True),
+    Column("added_at", DateTime, nullable=False, default=utc_now),
     Column("origin", String, nullable=False, server_default="user"),
     CheckConstraint(f"origin IN ({_TAG_ORIGINS_SQL})", name="origin"),
     Index(None, "tag_id", "item_id"),  # finds the items with a tag
     Index(None, "tag_id", "added_at", "item_id"),
-    Index(None, "tag_id", "position"),  # an album's media, in their order
 )
 
 media_author = Table(
@@ -256,6 +251,17 @@ media_author = Table(
     Column("media_id", ForeignKey("media.id", ondelete="CASCADE"), primary_key=True),
     Column("author_id", ForeignKey("author.id"), primary_key=True),
     Index(None, "author_id", "media_id"),
+)
+
+album_media = Table(
+    "album_media",
+    Base.metadata,
+    Column("album_id", ForeignKey("album.id", ondelete="CASCADE"), primary_key=True),
+    Column("media_id", ForeignKey("media.id", ondelete="CASCADE"), primary_key=True, index=True),
+    # The media's order in the album, with gaps so that a move mostly changes one row
+    Column("position", Integer, nullable=False),
+    Column("added_at", DateTime, nullable=False, default=utc_now),  # the album changed last when one was added
+    Index(None, "album_id", "position"),
 )
 
 

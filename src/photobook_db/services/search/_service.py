@@ -10,10 +10,10 @@ from sqlalchemy import ColumnElement, Select, Subquery, and_, func, or_, select,
 from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
-from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
+from photobook_db.db.models import Album, MediaItem, album_media
 from photobook_db.services.search._conditions import matching_condition
 from photobook_db.services.search._parser import parse_query
-from photobook_db.services.tags import ALBUM_NAMESPACE, normalized_tag_name
+from photobook_db.services.tags import normalized_tag_name
 from photobook_db.utils.cursor import decode_cursor, encode_cursor
 from photobook_db.utils.problems import validation_error
 
@@ -80,7 +80,7 @@ class SearchService:
             matching_condition(tree, hidden_albums), visible_media, _of_kind(request.media_kind),
             _in_media_of(request.variants_of, visible_media),
         ]
-        statement = statement.where(*conditions, _is_first_variant(links, conditions))
+        statement = statement.where(*conditions, _is_first_variant(conditions))
         if request.cursor is not None:
             last_value, last_id = _page_end(request.cursor, request.sort)
             statement = statement.where(_after(sort_key, last_value, last_id, descending))
@@ -113,7 +113,7 @@ class SearchService:
             matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind),
             _in_media_of(variants_of, visible_media),
         ]
-        statement = statement.where(*conditions, _is_first_variant(links, conditions))
+        statement = statement.where(*conditions, _is_first_variant(conditions))
         with self._database.session() as session:
             return session.scalar(statement) or 0
 
@@ -134,31 +134,27 @@ def _in_media_of(item_id: int | None, visible_media: ColumnElement[bool]) -> Col
 
 def _album_links(album: str, hidden_albums: Collection[str]) -> Subquery:
     return (
-        select(item_tag.c.item_id, item_tag.c.position)
-        .join(Tag, Tag.id == item_tag.c.tag_id)
-        .join(Namespace, Namespace.id == Tag.namespace_id)
-        .where(
-            Namespace.name == ALBUM_NAMESPACE,
-            Tag.name == normalized_tag_name(album),
-            Tag.name.not_in(hidden_albums),
-        )
+        select(album_media.c.media_id, album_media.c.position)
+        .join(Album, Album.id == album_media.c.album_id)
+        .where(Album.tag == normalized_tag_name(album), Album.tag.not_in(hidden_albums))
         .subquery()
     )
 
 
 def _in_album(statement: Select, links: Subquery | None) -> Select:
-    return statement if links is None else statement.join(links, links.c.item_id == MediaItem.id)
+    return statement if links is None else statement.join(links, links.c.media_id == MediaItem.media_id)
 
 
-def _is_first_variant(links: Subquery | None, conditions: list[ColumnElement[bool]]) -> ColumnElement[bool]:
-    """The first of its variants among those that meet the conditions, in the album if there is one; so is an item
-    without variants. A page's own condition is not one: a variant of an earlier page must not come again."""
+def _is_first_variant(conditions: list[ColumnElement[bool]]) -> ColumnElement[bool]:
+    """The first of its variants among those that meet the conditions; so is an item without variants. An album has all
+    variants of a media, so it is no condition; nor is a page's own: a variant of an earlier page must not come
+    again."""
     # Rank 0 always is the first: only media with others need a look, which are few
     other = aliased(MediaItem)
     with_others = select(other.media_id).where(other.rank > 0)
     place = func.row_number().over(partition_by=MediaItem.media_id, order_by=MediaItem.rank)
-    found = _in_album(select(MediaItem.id, place.label("place")), links)
-    found = found.where(MediaItem.media_id.in_(with_others), *conditions).subquery("found_variants")
+    found = select(MediaItem.id, place.label("place")).where(MediaItem.media_id.in_(with_others), *conditions)
+    found = found.subquery("found_variants")
     return or_(MediaItem.rank == 0, MediaItem.id.in_(select(found.c.id).where(found.c.place == 1)))
 
 

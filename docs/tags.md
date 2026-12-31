@@ -18,7 +18,7 @@ A tag is written `namespace:name`, e.g. `author:sample_artist` or `general:beach
 | `author` | any number | who made it |
 | `character` | any number | who is in it |
 | `general` | any number | anything else |
-| `album` | any number | the albums it is in, in their own order |
+| `album` | any number | the albums it is in, with its variants, in their own order |
 | `meta` | any number | set by the server: the year it was taken (`meta:2015`) and facts of the file (e.g. `meta:video`) |
 | `copyright` | any number | whose it is: set by hand, and by the owners of its other tags (see below) |
 

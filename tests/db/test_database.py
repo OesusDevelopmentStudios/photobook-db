@@ -1091,7 +1091,7 @@ def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_pa
     assert rows(database_path, "SELECT kind FROM job") == []
 
 
-RELEASE_0_5_0 = "0012_author"
+RELEASE_0_5_0 = "0013_album_media"
 # The tables that hold files or point to them, by their names in 0.4.0, with their names now
 RENAMED_TABLES = {
     "media": "media_item", "media_tag": "item_tag", "file_move": "file_move", "auto_tag_block": "auto_tag_block",
@@ -1117,8 +1117,9 @@ def add_0_4_0_rows(database_path: Path) -> None:
         "UPDATE media SET variant_group = 2, variant_rank = 1 WHERE id = 4",
         "UPDATE media SET imported_at = '2023-01-01 10:00:00' WHERE id = 3",
         f"INSERT INTO tag (id, namespace_id, name) VALUES (80, {general}, 'summer'), (81, {album}, 'trip')",
+        "INSERT INTO album (id, tag_id, name, created_at) VALUES (7, 81, 'The Trip', '2026-01-01')",
         "INSERT INTO media_tag (media_id, tag_id, added_at, position, origin) VALUES "
-        "(1, 80, '2026-03-01', NULL, 'auto'), (3, 81, '2026-03-02', 1024, 'user'), (1, 81, '2026-03-03', 512, 'user')",
+        "(1, 80, '2026-03-01', NULL, 'auto'), (4, 81, '2026-03-02', 1024, 'user'), (2, 81, '2026-03-03', 512, 'user')",
         "INSERT INTO file_move (id, media_id, from_path, to_path, created_at) "
         "VALUES (4, 3, 'a.jpg', 'b.jpg', '2026-03-04')",
         "INSERT INTO auto_tag_block (media_id, tag_id, created_at) VALUES (3, 80, '2026-03-05')",
@@ -1126,12 +1127,16 @@ def add_0_4_0_rows(database_path: Path) -> None:
     )
 
 
-def rows_by_column(database_path: Path, table: str) -> list[dict[str, object]]:
-    """With item_id under its name in 0.4.0, so that both versions compare; without what tells an item's variants"""
-    variants = {"variant_group", "variant_rank"} | ({"media_id", "rank"} if table == "media_item" else set())
+def rows_by_column(database_path: Path, table: str, albums: bool = True) -> list[dict[str, object]]:
+    """With item_id under its name in 0.4.0, so that both versions compare; without what tells an item's variants.
+    albums: with the tags that are albums, and the places in them"""
+    left_out = {"variant_group", "variant_rank"} | ({"media_id", "rank"} if table == "media_item" else set())
+    if not albums:
+        left_out.add("position")
     names = [str(name) for _number, name, *_ in rows(database_path, f"PRAGMA table_info({table})")]
-    columns = [name for name in names if name not in variants]
-    found = rows(database_path, f"SELECT {', '.join(columns)} FROM {table} ORDER BY 1, 2")
+    columns = [name for name in names if name not in left_out]
+    of_tags = "" if albums or table != "media_tag" else "WHERE tag_id NOT IN (SELECT tag_id FROM album)"
+    found = rows(database_path, f"SELECT {', '.join(columns)} FROM {table} {of_tags} ORDER BY 1, 2")
     return [dict(zip(("media_id" if name == "item_id" else name for name in columns), row)) for row in found]
 
 
@@ -1150,12 +1155,13 @@ def structure(database_path: Path) -> dict[str, tuple[object, ...]]:
 
 def test_the_update_to_0_5_0_keeps_every_row_under_the_new_names(database_path: Path) -> None:
     add_0_4_0_rows(database_path)
-    before = {old: rows_by_column(database_path, old) for old in RENAMED_TABLES}
+    before = {old: rows_by_column(database_path, old, albums=False) for old in RENAMED_TABLES}
     assert all(before.values())
 
     migrate(database_path, RELEASE_0_5_0)
 
-    assert {old: rows_by_column(database_path, new) for old, new in RENAMED_TABLES.items()} == before
+    after = {old: rows_by_column(database_path, new, albums=False) for old, new in RENAMED_TABLES.items()}
+    assert after == before
 
 
 def test_the_update_to_0_5_0_gives_every_item_a_media_with_its_variants(database_path: Path) -> None:
@@ -1417,6 +1423,78 @@ def test_undoing_0_5_0_makes_the_authors_tags_again(database_path: Path) -> None
     assert rows(database_path, links) == [
         (1, "author", "sample_a"), (1, "author", "sample_b"), (2, "author", "sample_b"), (3, "general", "sample_b")
     ]
+
+
+def add_0_4_0_albums(database_path: Path) -> None:
+    """Variants 1 and 3 are in different places of the first album, only 3 is in the second, and nothing is in the
+    third. A photo has a tag of the first one's name."""
+    add_0_4_0_rows(database_path)
+    ids = dict(rows(database_path, "SELECT name, id FROM namespace"))
+    ratings = dict(rows(database_path, f"SELECT name, id FROM tag WHERE namespace_id = {ids['rating']}"))
+    [(album_tag,)] = rows(database_path, "SELECT min(id) FROM album_tag")
+    execute(
+        database_path,
+        f"INSERT INTO tag (id, namespace_id, name) VALUES (82, {ids['album']}, 'a_holiday'), "
+        f"(83, {ids['album']}, 'empty'), (84, {ids['character']}, 'trip')",
+        f"UPDATE album SET rating_id = {min(ratings.values())}",
+        "INSERT INTO album (id, tag_id, name, created_at) VALUES (5, 82, 'a holiday', '2026-01-02'), "
+        "(6, 83, 'The Trip', '2026-01-03')",
+        f"INSERT INTO album_tag_link (album_id, tag_id) VALUES (7, {album_tag})",
+        "INSERT INTO media_tag (media_id, tag_id, added_at, position, origin) VALUES "
+        "(1, 81, '2026-03-04', 2048, 'user'), (3, 81, '2026-03-01', 256, 'user'), "
+        "(3, 82, '2026-03-05', 1024, 'user'), (4, 84, '2026-03-06', NULL, 'user')",
+        "INSERT INTO auto_tag_block (media_id, tag_id, created_at) VALUES (4, 83, '2026-03-07'), (4, 84, '2026-03-07')",
+        "INSERT INTO tag_implication (tag_id, implied_tag_id, created_at) VALUES (80, 84, '2026-03-08'), "
+        "(80, 81, '2026-03-08'), (82, 80, '2026-03-08')",
+    )
+
+
+ALBUMS_OF_ITEMS = (
+    "SELECT album.tag, media_item.id, position, date(added_at) FROM media_item JOIN album_media USING (media_id) "
+    "JOIN album ON album.id = album_id ORDER BY 1, 3, 2"
+)
+SAID_OF_ALBUMS = "SELECT id, name, rating_id, created_at FROM album ORDER BY id"
+
+
+def test_the_update_to_0_5_0_puts_whole_media_into_albums(database_path: Path) -> None:
+    add_0_4_0_albums(database_path)
+    said = rows(database_path, SAID_OF_ALBUMS)
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    assert rows(database_path, ALBUMS_OF_ITEMS) == [
+        ("a_holiday", 1, 1024, "2026-03-05"), ("a_holiday", 3, 1024, "2026-03-05"),
+        ("trip", 1, 256, "2026-03-04"), ("trip", 3, 256, "2026-03-04"),
+        ("trip", 2, 512, "2026-03-03"), ("trip", 4, 1024, "2026-03-02"),
+    ]
+    assert rows(database_path, "SELECT id, tag FROM album ORDER BY id") == [(5, "a_holiday"), (6, "empty"), (7, "trip")]
+    assert rows(database_path, SAID_OF_ALBUMS) == said
+    assert len(rows(database_path, "SELECT * FROM album_tag_link WHERE album_id = 7")) == 1
+    assert tag_names(database_path, "album") == []
+    assert rows(database_path, "SELECT item_id FROM item_tag WHERE tag_id = 84") == [(4,)]
+    assert rows(database_path, "SELECT tag_id FROM auto_tag_block WHERE item_id = 4") == [(84,)]
+    assert rows(database_path, "SELECT tag_id, implied_tag_id FROM tag_implication") == [(80, 84)]
+
+
+def test_undoing_0_5_0_makes_the_albums_tags_again(database_path: Path) -> None:
+    add_0_4_0_albums(database_path)
+    said = rows(database_path, SAID_OF_ALBUMS)
+    migrate(database_path, RELEASE_0_5_0)
+
+    migrate(database_path, RELEASE_0_4_0, downgrade=True)
+
+    links = "SELECT tag.name, media_id, position, origin FROM media_tag JOIN album USING (tag_id) " \
+        "JOIN tag ON tag.id = tag_id ORDER BY 1, 3, 2"
+    assert rows(database_path, links) == [
+        ("a_holiday", 1, 1024, "user"), ("a_holiday", 3, 1024, "user"),
+        ("trip", 1, 256, "user"), ("trip", 3, 256, "user"), ("trip", 2, 512, "user"), ("trip", 4, 1024, "user"),
+    ]
+    assert rows(database_path, SAID_OF_ALBUMS) == said
+    assert len(rows(database_path, "SELECT * FROM album_tag_link WHERE album_id = 7")) == 1
+    assert sorted(tag_names(database_path, "album")) == ["a_holiday", "empty", "trip"]
+    of_albums = "SELECT DISTINCT namespace.name FROM album JOIN tag ON tag.id = tag_id " \
+        "JOIN namespace ON namespace.id = namespace_id"
+    assert rows(database_path, of_albums) == [("album",)]  # not the photo's tag of the same name
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:

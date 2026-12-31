@@ -6,15 +6,14 @@
 from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, or_, select
 from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
-from photobook_db.db.models import Album, Namespace, Tag, TagImplication
+from photobook_db.db.models import Namespace, Tag, TagImplication
 from photobook_db.services.tags._names import TagName
-from photobook_db.utils.time import utc_now
 
-ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
+ALBUM_NAMESPACE = "album"  # its media keep an order
 AUTHOR_NAMESPACE = "author"
 CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
 COPYRIGHT_NAMESPACE = "copyright"  # its tags are the owners of other tags
-SHARED_NAMESPACES = (AUTHOR_NAMESPACE, CATEGORY_NAMESPACE)  # a media's variants have these together
+SHARED_NAMESPACES = (AUTHOR_NAMESPACE, CATEGORY_NAMESPACE, ALBUM_NAMESPACE)  # a media's variants have these together
 
 _LAST_CHARACTER = "\U0010ffff"  # sorts after every other character
 
@@ -121,8 +120,8 @@ def stored_tag_id(session: Session, tag: TagName) -> int:
 def new_tag_id(
     session: Session, namespace: str, name: str, owner_id: int | None = None, level: int | None = None
 ) -> int:
-    """The only place that makes tags: an album: tag comes with its album. Does not commit; fails with IntegrityError if
-    the tag exists. Not for authors and categories, which are no rows of Tag."""
+    """The only place that makes tags. Does not commit; fails with IntegrityError if the tag exists. Not for authors,
+    categories and albums, which are no rows of Tag."""
     if namespace in SHARED_NAMESPACES:
         raise ValueError(f"Not stored as a tag: {namespace}:{name}")
 
@@ -130,10 +129,6 @@ def new_tag_id(
     tag = Tag(namespace_id=namespace_id, name=name, owner_id=owner_id, level=level)
     session.add(tag)
     session.flush()
-    if namespace == ALBUM_NAMESPACE:
-        session.add(Album(tag_id=tag.id, name=default_album_name(name), created_at=utc_now()))
-        session.flush()
-
     return tag.id
 
 

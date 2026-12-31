@@ -14,16 +14,17 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from PIL import Image
-from sqlalchemy import Engine, event, insert, select, update
+from sqlalchemy import ColumnElement, Engine, and_, event, insert, select, update
 from sqlalchemy.orm import Session
 
 from photobook_db.db.models import MediaItem as MediaModel
-from photobook_db.db.models import Author, Category, Namespace, Tag, item_tag, media_author
+from photobook_db.db.models import Album, Author, Category, Namespace, Tag, album_media, item_tag, media_author
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService
 from photobook_db.services.tags import TagsService
 from photobook_db.services.jobs import JobInfo, JobsService, JobStatus
 from photobook_db.utils.problems import Problem
+from photobook_db.utils.time import utc_now
 
 PASSWORD = "correct horse battery"
 NAMESPACES = frozenset({"category", "author", "character", "rating", "album", "general"})
@@ -42,6 +43,17 @@ def user_tags(tags: Iterable[object]) -> list[str]:
 def store_tag(session: Session, text: str, *items: MediaModel) -> None:
     """"category:photo" as the server stores it, for a test that makes its own rows: made if new, and given to these"""
     namespace, name = text.split(":")
+    if namespace == "album":
+        album = session.scalar(select(Album).where(Album.tag == name))
+        album = album or Album(tag=name, name=name, created_at=utc_now())
+        session.add(album)
+        session.flush()
+        for number, item in enumerate(items, start=1):
+            session.execute(
+                insert(album_media).values(album_id=album.id, media_id=item.media_id, position=1024 * number)
+            )
+        return
+
     if namespace in ("author", "category"):
         table = Author if namespace == "author" else Category
         named = session.scalar(select(table).where(table.name == name)) or table(name=name)
@@ -61,6 +73,14 @@ def store_tag(session: Session, text: str, *items: MediaModel) -> None:
     session.flush()
     for item in items:
         session.execute(insert(item_tag).values(item_id=item.id, tag_id=tag.id))
+
+
+def album_link(album: str, item_id: int) -> ColumnElement[bool]:
+    """The row of album_media with the item's media in the album"""
+    return and_(
+        album_media.c.album_id == select(Album.id).where(Album.tag == album).scalar_subquery(),
+        album_media.c.media_id == select(MediaModel.media_id).where(MediaModel.id == item_id).scalar_subquery(),
+    )
 
 
 def raised_problem(action: Callable[[], object]) -> Problem:

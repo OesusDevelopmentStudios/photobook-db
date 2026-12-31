@@ -47,9 +47,11 @@ from photobook_db.services.tags._service import (
     year_tag,
 )
 from photobook_db.services.tags._shared_names import (
+    SHARED_NAMES,
     SHARED_NAME_TABLES,
     items_with_shared_tag,
     media_with_names,
+    new_shared_name_id,
     shared_name_id,
     stored_shared_name_id,
 )
@@ -63,6 +65,7 @@ __all__ = [
     "META_NAMESPACE",
     "RATING_NAMESPACE",
     "SHARED_NAMESPACES",
+    "SHARED_NAMES",
     "SHARED_NAME_TABLES",
     "Implication",
     "MergedImplications",
@@ -83,6 +86,7 @@ __all__ = [
     "items_with_shared_tag",
     "media_with_names",
     "name_starts_with",
+    "new_shared_name_id",
     "normalized_name_prefix",
     "normalized_namespace_name",
     "normalized_tag_name",

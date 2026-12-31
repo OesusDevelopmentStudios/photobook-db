@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 from photobook_db.db import Database, lock_for_writing
 from photobook_db.db.models import Media, MediaItem
 from photobook_db.services.access import Restrictions
+from photobook_db.services.media._album_order import place_behind
 from photobook_db.services.media._service import MediaService
-from photobook_db.services.media._stored_tags import set_shared_tags, shared_tags_of
+from photobook_db.services.media._stored_tags import set_authors_and_category, shared_tags_of
 from photobook_db.services.media._variant_order import (
     Member,
     all_variants,
@@ -21,14 +22,15 @@ from photobook_db.services.media._variant_order import (
     variants_in,
     visible_variants,
 )
-from photobook_db.services.tags import SHARED_NAMESPACES, TagName
+from photobook_db.services.tags import AUTHOR_NAMESPACE, CATEGORY_NAMESPACE, TagName
 from photobook_db.utils.problems import Problem, validation_error
 
 
 class VariantsService:
     """A media's items are variants of each other, in one order, the same for everyone. The first is shown for the
     media; whoever may not see that one gets the first they may see, and is never told of the others. They share
-    their authors and category; each keeps its other tags. Deleted ones keep their place, for when they come back."""
+    their authors, category and albums; each keeps its other tags. Deleted ones keep their place, for when they come
+    back."""
 
     def __init__(self, database: Database, media: MediaService) -> None:
         self._database = database
@@ -53,9 +55,10 @@ class VariantsService:
 
     def link(self, item_ids: list[int], restrictions: Restrictions) -> list[int]:
         """The media they belong to become one, with all their variants; the first of item_ids then is the first the
-        user sees. Those without authors get the others', and so with the category. Gives them as variants_of() does.
-        All or nothing: raises 404 not_found, without saying which id, for one the user cannot see, 409
-        variants_differ if they have other authors or categories, and 422 validation_error for fewer than two."""
+        user sees. Those without authors get the others', and so with the category; it is in all their albums. Gives
+        them as variants_of() does. All or nothing: raises 404 not_found, without saying which id, for one the user
+        cannot see, 409 variants_differ if they have other authors or categories, and 422 validation_error for fewer
+        than two."""
         unique_ids = list(dict.fromkeys(item_ids))
         if len(unique_ids) < 2:
             raise validation_error("body.media_ids", "At least two photos or videos")
@@ -103,8 +106,9 @@ class VariantsService:
         return visible_ids
 
     def unlink(self, item_id: int, restrictions: Restrictions) -> None:
-        """It becomes a media of its own, with the same authors and category; the others stay linked. Nothing
-        changes if the user sees no other variant, as they do not know of any. Raises 404 not_found."""
+        """It becomes a media of its own, with the same authors and category, and right behind the others in their
+        albums; the others stay linked. Nothing changes if the user sees no other variant, as they do not know of any.
+        Raises 404 not_found."""
         with self._database.session() as session:
             lock_for_writing(session)
             variants = all_variants(session, item_id, restrictions)
@@ -115,7 +119,9 @@ class VariantsService:
                 session.execute(
                     update(MediaItem).where(MediaItem.id == item_id).values(media_id=own_media.id, rank=0)
                 )
-                set_shared_tags(session, own_media.id, shared_tags_of(session, variants[0].media_id))
+                media_id = variants[0].media_id
+                set_authors_and_category(session, own_media.id, shared_tags_of(session, media_id))
+                place_behind(session, own_media.id, media_id)
                 session.commit()
 
 
@@ -125,7 +131,7 @@ def _agreed_tags(session: Session, variants: list[Member]) -> list[TagName]:
     of_media = [shared_tags_of(session, media_id) for media_id in dict.fromkeys(one.media_id for one in variants)]
     agreed: list[TagName] = []
     differing: list[str] = []
-    for namespace in SHARED_NAMESPACES:
+    for namespace in (AUTHOR_NAMESPACE, CATEGORY_NAMESPACE):
         given = [values for tags in of_media if (values := [tag for tag in tags if tag.namespace == namespace])]
         if any(values != given[0] for values in given):
             differing.append(namespace)
