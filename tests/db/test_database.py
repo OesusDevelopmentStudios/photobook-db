@@ -1091,7 +1091,7 @@ def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_pa
     assert rows(database_path, "SELECT kind FROM job") == []
 
 
-RELEASE_0_5_0 = "0013_album_media"
+RELEASE_0_5_0 = "0014_album_restriction"
 # The tables that hold files or point to them, by their names in 0.4.0, with their names now
 RENAMED_TABLES = {
     "media": "media_item", "media_tag": "item_tag", "file_move": "file_move", "auto_tag_block": "auto_tag_block",
@@ -1495,6 +1495,36 @@ def test_undoing_0_5_0_makes_the_albums_tags_again(database_path: Path) -> None:
     of_albums = "SELECT DISTINCT namespace.name FROM album JOIN tag ON tag.id = tag_id " \
         "JOIN namespace ON namespace.id = namespace_id"
     assert rows(database_path, of_albums) == [("album",)]  # not the photo's tag of the same name
+
+
+def test_the_update_to_0_5_0_restricts_users_from_the_albums_themselves(database_path: Path) -> None:
+    """Up and down again; user 1 has one of them by name and by pattern."""
+    add_0_4_0_albums(database_path)
+    terms = {
+        1: ["album:trip", "album:tr*", "album:Trip", "general:draft", "album_2:trip"],
+        2: ["album:*"],
+        3: ["album:gone", "album:empt", "album:t_ip*", "album:trip@owner", "character:trip"],
+    }
+    execute(
+        database_path,
+        "INSERT INTO user (id, username, password_hash, role, created_at) VALUES "
+        "(2, 'user_2', 'x', 'user', '2026-01-01'), (3, 'user_3', 'x', 'user', '2026-01-01')",
+        *(f"INSERT INTO user_restriction (user_id, term) VALUES ({user}, '{term}')"
+          for user, of_user in terms.items() for term in of_user),
+    )
+    others = [(1, "album_2:trip"), (1, "general:draft"), (3, "character:trip")]
+    stored = "SELECT user_id, term FROM user_restriction ORDER BY 1, 2"
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    albums = "SELECT user_id, tag FROM album_restriction JOIN album ON album.id = album_id ORDER BY 1, 2"
+    restricted = [(1, "trip"), (2, "a_holiday"), (2, "empty"), (2, "trip")]
+    assert rows(database_path, albums) == restricted
+    assert rows(database_path, stored) == others
+
+    migrate(database_path, RELEASE_0_4_0, downgrade=True)
+
+    assert rows(database_path, stored) == sorted([*others, *((user, f"album:{tag}") for user, tag in restricted)])
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:

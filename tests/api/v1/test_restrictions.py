@@ -95,12 +95,10 @@ def test_upload_with_a_restricted_tag_is_refused(client: TestClient, setup: Setu
     assert len(found(client, setup.admin, {})) == 2  # only the two of the setup
 
 
-@pytest.mark.parametrize("exists", [True, False])
-def test_an_album_cannot_get_a_restricted_tag(client: TestClient, setup: Setup, exists: bool) -> None:
-    """The same if an album has that tag already: album_exists would tell."""
+def test_an_album_cannot_get_the_tag_of_a_restricted_one(client: TestClient, setup: Setup) -> None:
+    """Refused as a malformed one is: album_exists would tell."""
+    change_tags(client, setup.admin, setup.private_id, ["album:sweets"])
     restrict(client.app.state, setup.restricted_user_id, ["rating:private", "album:sweets"])
-    if exists:
-        change_tags(client, setup.admin, setup.private_id, ["album:sweets"])
     change_tags(client, setup.admin, setup.safe_id, ["album:trip"])
 
     changed = client.patch("/api/v1/albums/trip", json={"tag": "Sweets"}, headers=setup.restricted_user)

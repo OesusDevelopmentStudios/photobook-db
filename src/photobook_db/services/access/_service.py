@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from functools import cached_property
 
 from sqlalchemy import ColumnElement, and_, delete, not_, select, true, update
+from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Tag, User, UserRestriction
+from photobook_db.db.models import (
+    NOT_DELETED, Album, MediaItem, Tag, User, UserRestriction, album_media, album_restriction,
+)
 from photobook_db.services.albums import stricter_albums
 from photobook_db.services.auth import Role, UserInfo, UserLimits
 from photobook_db.services.search import (
@@ -20,27 +23,37 @@ from photobook_db.services.search import (
     term_text,
     tag_matches,
 )
-from photobook_db.services.tags import ALBUM_NAMESPACE, RATING_NAMESPACE, TagName, stored_copyright_owners
+from photobook_db.services.tags import (
+    ALBUM_NAMESPACE,
+    RATING_NAMESPACE,
+    TagName,
+    name_starts_with,
+    stored_copyright_owners,
+)
 from photobook_db.utils.problems import Problem, validation_error
 
 
 class Restrictions:
     """Parsed once per request. The only place that decides whether a user may see a media item or an album, or use a
-    tag. Media with a blocked tag are hidden. A hidden album is not there, but its media are, if nothing blocks them."""
+    tag. Media with a blocked tag, or in a blocked album, are hidden. A hidden album is not there, but its media are, if
+    nothing blocks them."""
 
     def __init__(
         self,
         blocked: list[TagMatch],
         find_hidden_albums: Callable[[], frozenset[str]] = frozenset,
         find_copyright_owners: Callable[[], dict[str, str]] = dict,
+        blocked_albums: Mapping[int, str] | None = None,
     ) -> None:
+        """blocked_albums: by id, what album: names each by now"""
         self._blocked = blocked
+        self._blocked_albums = blocked_albums or {}
         self._find_hidden_albums = find_hidden_albums
         self._find_copyright_owners = find_copyright_owners
 
     @property
     def active(self) -> bool:
-        return bool(self._blocked)
+        return bool(self._blocked or self._blocked_albums)
 
     def visible_media_filter(self) -> ColumnElement[bool]:
         """Added to every query that reads media: search, lookup by id, file, thumbnail, bulk changes. Deleted media
@@ -49,7 +62,12 @@ class Restrictions:
 
     def allowed_media_filter(self) -> ColumnElement[bool]:
         """What the user may see, deleted media too: only to look past a deletion, never to show anything."""
-        return and_(true(), *(not_(matching_condition(match)) for match in self._blocked))
+        conditions = [not_(matching_condition(match)) for match in self._blocked]
+        if self._blocked_albums:
+            in_blocked = select(album_media.c.media_id).where(album_media.c.album_id.in_(list(self._blocked_albums)))
+            conditions.append(MediaItem.media_id.not_in(in_blocked))
+
+        return and_(true(), *conditions)
 
     @cached_property
     def hidden_albums(self) -> frozenset[str]:
@@ -82,6 +100,9 @@ class Restrictions:
         return self._is_blocked(tag) or self._is_hidden_album(tag)
 
     def _is_blocked(self, tag: TagName) -> bool:
+        if tag.namespace == ALBUM_NAMESPACE and tag.name in self._blocked_albums.values():
+            return True
+
         owners = self.copyright_owners if tag.owner is not None and self._names_owners else None
         return any(tag_matches(match, tag, owners) for match in self._blocked)
 
@@ -101,46 +122,58 @@ class Restrictions:
 
 class AccessService:
     """What each user may see: up to a highest rating, and nothing with one of their restricted tags, each a tag or a
-    pattern with '*' at the end for every tag it starts. Other media do not exist for the user, nor do albums above the
-    highest rating."""
+    pattern with '*' at the end for every tag it starts, or in one of their restricted albums. Other media do not
+    exist for the user, nor do albums above the highest rating."""
 
     def __init__(self, database: Database, namespace_names: Callable[[], Collection[str]]) -> None:
         self._database = database
         self._namespace_names = namespace_names
 
     def limits(self, user_id: int) -> UserLimits:
+        """The restricted albums are among the tags, as they are named now."""
         with self._database.session() as session:
             tags = select(UserRestriction.term).where(UserRestriction.user_id == user_id)
             max_rating = select(Tag.name).join(User, User.max_rating_id == Tag.id).where(User.id == user_id)
-            return UserLimits(
-                tuple(session.scalars(tags.order_by(UserRestriction.term))), session.scalar(max_rating)
-            )
+            albums = [f"{ALBUM_NAMESPACE}:{name}" for name in _restricted_albums(session, user_id).values()]
+            return UserLimits(tuple(sorted([*session.scalars(tags), *albums])), session.scalar(max_rating))
 
     def checked_limits(self, restricted_tags: list[str], max_rating: str | None) -> UserLimits:
-        """For AuthService to save; the tags need not exist yet, the rating must. Raises 422 validation_error naming
-        the field, and the place in the list; call it before changing anything."""
+        """For AuthService to save; the tags need not exist yet, the albums and the rating must: album:trip* gives the
+        albums it names now. Raises 422 validation_error naming the field, and the place in the list; call it before
+        changing anything."""
         field = "body.restricted_tags"
-        tags = self.checked_terms(restricted_tags, field)
+        matches = self._checked_matches(restricted_tags, field)
+        others = {term_text(match) for match in matches if match.namespace != ALBUM_NAMESPACE}
+        _check_count(others, field)  # not of the albums: they make one condition, and album:* may give many
         for index, tag in enumerate(restricted_tags):
             if tag.strip().lower().startswith(f"{RATING_NAMESPACE}:"):
                 raise validation_error(f"{field}.{index}", "Ratings are limited by the highest rating.")
 
         with self._database.session() as session:
             ratings = session.scalars(select(Tag.name).where(Tag.level.is_not(None)).order_by(Tag.level)).all()
+            albums: set[str] = set()
+            for index, match in enumerate(matches):
+                if match.namespace == ALBUM_NAMESPACE:
+                    named = _named_albums(session, match)
+                    if not named:
+                        raise validation_error(f"{field}.{index}", "There is no such album.")
+
+                    albums |= {f"{ALBUM_NAMESPACE}:{name}" for name in named}
 
         if max_rating is not None and max_rating not in ratings:
             raise validation_error("body.max_rating", f"One of: {', '.join(ratings)}")
 
-        return UserLimits(tuple(tags), max_rating)
+        return UserLimits(tuple(sorted(others | albums)), max_rating)
 
     def checked_terms(self, tags: list[str], field: str) -> list[str]:
         """Lists written as restricted tags are: as namespace:name, sorted, without repeats. Raises 422
         validation_error naming `field` and the place in it."""
-        if len(tags) > MAX_TERMS:
-            raise validation_error(field, f"At most {MAX_TERMS} tags.")
+        _check_count(tags, field)
+        return sorted({term_text(match) for match in self._checked_matches(tags, field)})
 
+    def _checked_matches(self, tags: list[str], field: str) -> list[TagMatch]:
         namespace_names = self._namespace_names()
-        return sorted({_checked_tag(tag, f"{field}.{index}", namespace_names) for index, tag in enumerate(tags)})
+        return [_checked_match(tag, f"{field}.{index}", namespace_names) for index, tag in enumerate(tags)]
 
     def matching(self, terms: list[str]) -> Restrictions:
         """Tags and patterns, matched as restricted tags are."""
@@ -214,7 +247,7 @@ class AccessService:
 
     def restrictions_of_everyone(self) -> Restrictions:
         """Every restricted user's tags together: what the tagger may never take off an item, as that could show the
-        item to one of them. Not their ratings, which the tagger never touches."""
+        item to one of them. Not their ratings and albums, which the tagger never touches."""
         namespace_names = self._namespace_names()
         with self._database.session() as session:
             terms = select(UserRestriction.term).join(User, User.id == UserRestriction.user_id)
@@ -228,18 +261,20 @@ class AccessService:
             return Restrictions([])
 
         namespace_names = self._namespace_names()
-        blocked = [_parsed(tag, namespace_names) for tag in self.limits(user.id).restricted_tags]
         with self._database.session() as session:
+            terms = session.scalars(select(UserRestriction.term).where(UserRestriction.user_id == user.id))
+            blocked = [_parsed(term, namespace_names) for term in terms]
+            albums = _restricted_albums(session, user.id)
             limit = session.scalar(
                 select(Tag.level).join(User, User.max_rating_id == Tag.id).where(User.id == user.id)
             )
             if limit is None:
-                return Restrictions(blocked, find_copyright_owners=self._copyright_owners)
+                return Restrictions(blocked, frozenset, self._copyright_owners, albums)
 
             stricter = session.scalars(select(Tag.name).where(Tag.level > limit))
             blocked += [TagMatch(RATING_NAMESPACE, name) for name in stricter]
 
-        return Restrictions(blocked, lambda: self._stricter_albums(limit), self._copyright_owners)
+        return Restrictions(blocked, lambda: self._stricter_albums(limit), self._copyright_owners, albums)
 
     def _copyright_owners(self) -> dict[str, str]:
         with self._database.session() as session:
@@ -250,9 +285,30 @@ class AccessService:
             return stricter_albums(session, level)
 
 
-def _checked_tag(text: str, field: str, namespace_names: Collection[str]) -> str:
+def _restricted_albums(session: Session, user_id: int) -> dict[int, str]:
+    """By id, what album: names each by now"""
+    links = album_restriction.c
+    albums = select(Album.id, Album.tag).join(album_restriction, links.album_id == Album.id)
+    return dict(session.execute(albums.where(links.user_id == user_id)).all())
+
+
+def _named_albums(session: Session, match: TagMatch) -> list[str]:
+    """Album.tag of each; none for a match with an owner, as albums have none"""
+    if match.owner is not None:
+        return []
+
+    is_named = name_starts_with(match.name, Album.tag) if match.any_name_starting else Album.tag == match.name
+    return list(session.scalars(select(Album.tag).where(is_named)))
+
+
+def _check_count(tags: Collection[str], field: str) -> None:
+    if len(tags) > MAX_TERMS:
+        raise validation_error(field, f"At most {MAX_TERMS} tags.")
+
+
+def _checked_match(text: str, field: str, namespace_names: Collection[str]) -> TagMatch:
     try:
-        return term_text(_parsed(text.strip(), namespace_names))
+        return _parsed(text.strip(), namespace_names)
     except (Problem, ValueError):
         message = "One tag, e.g. general:draft, or '*' at the end for many, e.g. character:*"
         raise validation_error(field, message) from None

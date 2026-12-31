@@ -39,6 +39,11 @@ stay. This can change how an album looks:
 
 Variants that stand alone after the update are only in the albums they were in themselves.
 
+**Restricted albums:** a user restricted from `album:trip` stays restricted from that album, also when it is renamed.
+`album:trip*` becomes a restriction from each album whose tag starts so at the update. Albums made later are not among
+them, and a restriction from an album that does not exist goes. If a user has such a line, look at it under **Users**
+after the update, and restrict them from new albums as you make them, or by a tag or a rating.
+
 **Authors** no longer have an owner: `author:sample_artist@sample_studio` becomes `author:sample_artist`, one with the
 author of that name if there is one. The photos and videos keep the tag `copyright:sample_studio`, which can now be
 taken off by hand. Restricted tags and the tagger's terms lose the owner too, so they then name everything of that

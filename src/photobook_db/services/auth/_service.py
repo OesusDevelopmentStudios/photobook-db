@@ -6,22 +6,24 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import ApiToken, Tag, User, UserRestriction
+from photobook_db.db.models import Album, ApiToken, Tag, User, UserRestriction, album_restriction
 from photobook_db.services.auth._login_attempts import LoginAttempts
 from photobook_db.services.auth._passwords import hash_password, needs_rehash, verify_password
 from photobook_db.services.auth._setup_code import generate_setup_code, setup_codes_match
 from photobook_db.services.auth._tokens import generate_token, token_sha256
 from photobook_db.services.auth._validation import check_password, check_username, normalized_username
-from photobook_db.utils.problems import Problem
+from photobook_db.services.tags import ALBUM_NAMESPACE
+from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
 
 # Shown to the minute; every thumbnail is a request, and writing each would compete with real changes
 _LAST_USED_PRECISION = timedelta(minutes=1)
+_ALBUM = f"{ALBUM_NAMESPACE}:"
 
 
 class Role(StrEnum):
@@ -42,7 +44,7 @@ class UserInfo:
 class UserLimits:
     """What a user may not see or give, as AccessService.checked_limits() gives it."""
 
-    restricted_tags: tuple[str, ...] = ()
+    restricted_tags: tuple[str, ...] = ()  # album:trip is that album, not a word: stored by its id
     max_rating: str | None = None  # a rating's name; None: every rating
 
 
@@ -334,7 +336,18 @@ def _existing_user(session: Session, user_id: int) -> User:
 
 def _replace_limits(session: Session, user: User, limits: UserLimits) -> None:
     session.execute(delete(UserRestriction).where(UserRestriction.user_id == user.id))
-    session.add_all(UserRestriction(user_id=user.id, term=tag) for tag in limits.restricted_tags)
+    session.execute(delete(album_restriction).where(album_restriction.c.user_id == user.id))
+    albums = {tag.removeprefix(_ALBUM) for tag in limits.restricted_tags if tag.startswith(_ALBUM)}
+    session.add_all(
+        UserRestriction(user_id=user.id, term=tag) for tag in limits.restricted_tags if not tag.startswith(_ALBUM)
+    )
+    if albums:
+        album_ids = session.scalars(select(Album.id).where(Album.tag.in_(albums))).all()
+        if len(album_ids) != len(albums):  # one was renamed since the check: not to lift its restriction
+            raise validation_error("body.restricted_tags", "An album was renamed or deleted meanwhile. Try again.")
+
+        session.execute(insert(album_restriction), [{"user_id": user.id, "album_id": one} for one in album_ids])
+
     user.max_rating_id = None
     if limits.max_rating is not None:
         # Only ratings have a level. One deleted meanwhile fails here, rather than lifting the limit

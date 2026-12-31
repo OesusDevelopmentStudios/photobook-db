@@ -59,6 +59,9 @@ that one is hidden from the user. A change of the limits applies at once.
 - **Restricted tags:** the user sees no photo or video with any of these tags, and cannot give the tags. Write one per
   line, e.g. `general:draft`; `*` at the end stands for any ending, e.g. `character:*`. A tag that does not exist yet
   can be named too. Ratings cannot be named here: use the highest rating.
+- **Restricted albums** are named there too, e.g. `album:trip`. The restriction is one from the album itself: it stays
+  when the album is renamed, and goes over to the other album when the two are merged. `album:trip*` stands for the
+  albums there are when you save, and becomes one line for each. An album made later is not restricted.
 
 For example, a guest with the highest rating `public` and the restricted tag `general:draft` sees what is `public` and
 no draft.

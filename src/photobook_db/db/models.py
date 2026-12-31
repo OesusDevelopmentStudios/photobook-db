@@ -394,10 +394,21 @@ class FileMove(Base):
 
 
 class UserRestriction(Base):
+    """A tag the user is restricted from, or a pattern for many; albums are in album_restriction."""
+
     __tablename__ = "user_restriction"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
     term: Mapped[str] = mapped_column(primary_key=True)
+
+
+# The album itself, whatever it is renamed to
+album_restriction = Table(
+    "album_restriction",
+    Base.metadata,
+    Column("user_id", ForeignKey("user.id", ondelete="CASCADE"), primary_key=True),
+    Column("album_id", ForeignKey("album.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
 
 
 class Job(Base):

@@ -232,14 +232,16 @@ def test_removing_a_namespace_takes_its_tags_and_their_terms(library: Library) -
     assert library.restricted_tags() == ["general:draft"]
 
 
-@pytest.mark.parametrize("name", ["album", "author"])  # built in; in the path template
-def test_namespaces_that_cannot_go_change_nothing(library: Library, name: str) -> None:
-    restrict(library, library.restricted_user.id, [f"{name}:*"])
+# Built in; in the path template
+@pytest.mark.parametrize(("name", "restricted"), [("album", "album:trip"), ("author", "author:*")])
+def test_namespaces_that_cannot_go_change_nothing(library: Library, name: str, restricted: str) -> None:
+    library.add_media("red", ("album:trip",))
+    restrict(library, library.restricted_user.id, [restricted])
 
     problem = raised_problem(lambda: library.tag_admin.delete_namespace(name))
 
     assert (problem.status, problem.code) == (409, "namespace_in_use")
-    assert library.restricted_tags() == [f"{name}:*"]
+    assert library.restricted_tags() == [restricted]
 
 
 def test_restrictions_lose_a_deleted_tag(library: Library) -> None:

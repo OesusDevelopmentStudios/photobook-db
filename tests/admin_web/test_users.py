@@ -97,11 +97,15 @@ def test_creates_a_user_who_may_delete(admin_browser: TestClient, auth: AuthServ
             "Restricted tag “-general:photo”: One tag, e.g. general:draft",
         ),
         ({"restricted_tags": "rating:private"}, 422, "“rating:private”: Ratings are limited by the highest rating."),
+        ({"restricted_tags": "general:draft\nalbum:trip"}, 422, "“album:trip”: There is no such album."),
         ({"max_rating": "secret"}, 422, "Highest rating: One of: public, private"),
         ({"username": "admin_user"}, 409, "Username is taken."),
         ({"username": "no spaces"}, 422, "Username: 1 to"),
     ],
-    ids=["passwords differ", "invalid tag", "a rating", "unknown rating", "taken username", "invalid username"],
+    ids=[
+        "passwords differ", "invalid tag", "a rating", "unknown album", "unknown rating", "taken username",
+        "invalid username",
+    ],
 )
 def test_new_user_that_cannot_be_created_shows_why(
     admin_browser: TestClient, auth: AuthService, fields: dict[str, str], status: int, message: str

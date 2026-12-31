@@ -7,7 +7,9 @@ from sqlalchemy import func, insert, literal, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from photobook_db.db.models import Album, AlbumNamespace, AlbumTag, Tag, album_media, album_tag_link
+from photobook_db.db.models import (
+    Album, AlbumNamespace, AlbumTag, Tag, album_media, album_restriction, album_tag_link,
+)
 from photobook_db.services.albums._ratings import album_level
 from photobook_db.services.tags import default_album_name
 
@@ -27,7 +29,12 @@ def rename_album(session: Session, album_id: int, new_tag: str) -> None:
 
 def merge_albums(session: Session, old_id: int, new_id: int) -> None:
     """The new album keeps its name and its values of one-tag namespaces, and gets the other's further tags and its
-    media, after its own; also the other's chosen rating, if that is stricter than its own then."""
+    media, after its own; also the other's chosen rating, if that is stricter than its own then. Whoever is
+    restricted from the other one is from this one too."""
+    restricted = select(album_restriction.c.user_id, literal(new_id)).where(album_restriction.c.album_id == old_id)
+    session.execute(
+        sqlite_insert(album_restriction).from_select(["user_id", "album_id"], restricted).on_conflict_do_nothing()
+    )
     _move_media(session, old_id, new_id)
     _keep_stricter_rating(session, old_id, new_id)
     links = album_tag_link.c
