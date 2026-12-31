@@ -11,13 +11,33 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
-from photobook_db.db.models import ALBUM_NAME_MAX_LENGTH, Album, AlbumNamespace, AlbumTag, Tag, album_tag_link
+from photobook_db.db.models import (
+    ALBUM_NAME_MAX_LENGTH, Album, AlbumNamespace, AlbumTag, Author, Tag, album_author, album_tag_link,
+)
 from photobook_db.services.albums._ratings import album_level, album_levels, media_level
-from photobook_db.services.tags import ALBUM_NAMESPACE, TagName, normalized_tag_name, new_shared_name_id, split_tag
+from photobook_db.services.tags import (
+    ALBUM_NAMESPACE,
+    AUTHOR_NAMESPACE,
+    TagName,
+    new_shared_name_id,
+    normalized_tag_name,
+    split_tag,
+    stored_shared_name_id,
+)
 from photobook_db.utils.problems import Problem, validation_error
 
 
 AUTOMATIC_RATING = ""  # for AlbumsService.change(): that of the album's strictest media
+
+
+@dataclass(frozen=True)
+class AuthorChoice:
+    """names: as typed; none of them is a choice too. None: those of the album's media"""
+
+    names: tuple[str, ...] | None
+
+
+AUTOMATIC_AUTHORS = AuthorChoice(None)
 
 
 @dataclass(frozen=True)
@@ -35,6 +55,7 @@ class AlbumDetails:
     name: str  # as people call it; albums may share one
     rating: str | None  # who sees it; None for an album without media or a chosen rating, which everyone sees
     rating_is_chosen: bool  # False: it is that of the album's strictest media, and changes with them
+    chosen_authors: tuple[str, ...] | None  # sorted; None: they are those of its media, and change with them
     tags: tuple[TagName, ...]  # its own; sorted by namespace, then name
     created_at: datetime
 
@@ -79,8 +100,14 @@ class AlbumsService:
             for album_id, namespace, name in session.execute(_tag_links()):
                 tags.setdefault(album_id, []).append(TagName(namespace, name))
 
+            authors: dict[int, list[str]] = {}
+            for album_id, name in session.execute(_author_links()):
+                authors.setdefault(album_id, []).append(name)
+
             return {
-                album.tag: _album_details(album, ratings.get(levels[album.tag]), tags.get(album.id, []))
+                album.tag: _album_details(
+                    album, ratings.get(levels[album.tag]), tags.get(album.id, []), authors.get(album.id, [])
+                )
                 for album in session.scalars(select(Album))
             }
 
@@ -89,10 +116,17 @@ class AlbumsService:
         with self._database.session() as session:
             return _rating_names(session).get(media_level(session, _album(session, tag).id))
 
-    def create(self, tag: str, name: str | None = None, rating: str | None = None, tags: Collection[str] = ()) -> None:
+    def create(
+        self,
+        tag: str,
+        name: str | None = None,
+        rating: str | None = None,
+        tags: Collection[str] = (),
+        authors: AuthorChoice | None = None,
+    ) -> None:
         """Without media: whoever adds them does so by the tag. The name is made from the tag if None. Raises 409
         album_exists, or as change()."""
-        change = self._checked(name, rating, tags, ())
+        change = self._checked(name, rating, tags, (), authors)
         with self._database.session() as session:
             tag_name = TagName(ALBUM_NAMESPACE, normalized_tag_name(tag))
             if session.scalar(_album_query(tag_name.name)) is not None:
@@ -117,11 +151,13 @@ class AlbumsService:
         rating: str | None = None,
         add_tags: Collection[str] = (),
         remove_tags: Collection[str] = (),
+        authors: AuthorChoice | None = None,
     ) -> AlbumDetails:
-        """All or nothing. None keeps the name or the rating; AUTOMATIC_RATING takes a chosen rating off. In a one-tag
-        namespace an added tag replaces the album's. Raises 404 not_found, 422 validation_error for the name or the
-        rating, or invalid_tag or tag_read_only for a tag."""
-        self._change([tag], self._checked(name, rating, add_tags, remove_tags))
+        """All or nothing. None keeps the name, the rating or the authors; AUTOMATIC_RATING and AUTOMATIC_AUTHORS take
+        chosen ones off. A new author is made. In a one-tag namespace an added tag replaces the album's. Raises 404
+        not_found, 422 validation_error for the name or the rating, or invalid_tag or tag_read_only for a tag or an
+        author."""
+        self._change([tag], self._checked(name, rating, add_tags, remove_tags, authors))
         return self.details(tag)
 
     def change_many(
@@ -141,7 +177,12 @@ class AlbumsService:
             session.commit()
 
     def _checked(
-        self, name: str | None, rating: str | None, add_tags: Collection[str], remove_tags: Collection[str]
+        self,
+        name: str | None,
+        rating: str | None,
+        add_tags: Collection[str],
+        remove_tags: Collection[str],
+        authors: AuthorChoice | None = None,
     ) -> "_Change":
         namespaces = {namespace.name: namespace for namespace in self.namespaces()}
         removed = {_parsed(text, namespaces) for text in remove_tags}
@@ -154,6 +195,7 @@ class AlbumsService:
             [_checked_tag(text, namespaces) for text in add_tags],
             removed,
             {namespace.name for namespace in namespaces.values() if namespace.single_value},
+            None if authors is None else checked_authors(authors),
         )
 
     @staticmethod
@@ -164,6 +206,9 @@ class AlbumsService:
 
         if change.rating is not None:
             album.rating_id = None if change.rating == AUTOMATIC_RATING else _rating_id(session, change.rating)
+
+        if change.authors is not None:
+            _choose_authors(session, album, change.authors)
 
         tags = [tag for tag in _tags_of(session, album.id) if tag not in change.removed]
         for tag in change.added:
@@ -187,6 +232,7 @@ class _Change:
     added: list[TagName]
     removed: set[TagName]
     one_tag_namespaces: set[str]
+    authors: AuthorChoice | None
 
 
 def album_exists(tag_name: str) -> Problem:
@@ -205,6 +251,23 @@ def checked_album_name(name: str) -> str:
         raise validation_error("body.name", "No line breaks or control characters")
 
     return checked
+
+
+def checked_authors(choice: AuthorChoice) -> AuthorChoice:
+    """As the tag rules write them, each once. Raises 422 invalid_tag."""
+    if choice.names is None:
+        return choice
+
+    return AuthorChoice(tuple(dict.fromkeys(normalized_tag_name(name) for name in choice.names)))
+
+
+def _choose_authors(session: Session, album: Album, choice: AuthorChoice) -> None:
+    """Checked ones. Does not commit."""
+    album.authors_chosen = choice.names is not None
+    session.execute(delete(album_author).where(album_author.c.album_id == album.id))
+    for name in choice.names or ():
+        author_id = stored_shared_name_id(session, TagName(AUTHOR_NAMESPACE, name))
+        session.execute(insert(album_author).values(album_id=album.id, author_id=author_id))
 
 
 def _checked_tag(text: str, namespaces: dict[str, AlbumNamespaceInfo]) -> TagName:
@@ -271,6 +334,15 @@ def _tag_links() -> Select[tuple[int, str, str]]:
     )
 
 
+def _author_links() -> Select[tuple[int, str]]:
+    """Each album's id with the name of one of its chosen authors; sorted by these"""
+    return (
+        select(album_author.c.album_id, Author.name)
+        .join(Author, Author.id == album_author.c.author_id)
+        .order_by(Author.name)
+    )
+
+
 def _stored_tag_id(session: Session, tag: TagName) -> int:
     """Created if it does not exist yet. Does not commit."""
     namespace_id = session.scalars(select(AlbumNamespace.id).where(AlbumNamespace.name == tag.namespace)).one()
@@ -288,8 +360,17 @@ def _stored_tag_id(session: Session, tag: TagName) -> int:
 
 def _details(session: Session, album: Album) -> AlbumDetails:
     rating = _rating_names(session).get(album_level(session, album.id))
-    return _album_details(album, rating, _tags_of(session, album.id))
+    links = session.execute(_author_links().where(album_author.c.album_id == album.id))
+    return _album_details(album, rating, _tags_of(session, album.id), [name for _album_id, name in links])
 
 
-def _album_details(album: Album, rating: str | None, tags: list[TagName]) -> AlbumDetails:
-    return AlbumDetails(album.tag, album.name, rating, album.rating_id is not None, tuple(tags), album.created_at)
+def _album_details(album: Album, rating: str | None, tags: list[TagName], authors: list[str]) -> AlbumDetails:
+    return AlbumDetails(
+        album.tag,
+        album.name,
+        rating,
+        album.rating_id is not None,
+        tuple(authors) if album.authors_chosen else None,
+        tuple(tags),
+        album.created_at,
+    )

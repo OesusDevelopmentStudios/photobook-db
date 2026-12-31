@@ -28,9 +28,9 @@ def rename_album(session: Session, album_id: int, new_tag: str) -> None:
 
 
 def merge_albums(session: Session, old_id: int, new_id: int) -> None:
-    """The new album keeps its name and its values of one-tag namespaces, and gets the other's further tags and its
-    media, after its own; also the other's chosen rating, if that is stricter than its own then. Whoever is
-    restricted from the other one is from this one too."""
+    """The new album keeps its name, whether its authors are chosen and which, and its values of one-tag namespaces. It
+    gets the other's further tags and its media, after its own; also the other's chosen rating, if that is stricter
+    than its own then. Whoever is restricted from the other one is from this one too."""
     restricted = select(album_restriction.c.user_id, literal(new_id)).where(album_restriction.c.album_id == old_id)
     session.execute(
         sqlite_insert(album_restriction).from_select(["user_id", "album_id"], restricted).on_conflict_do_nothing()

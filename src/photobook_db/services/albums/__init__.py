@@ -8,24 +8,30 @@ from photobook_db.services.albums._changes import POSITION_STEP, merge_albums, r
 from photobook_db.services.albums._ratings import stricter_albums
 from photobook_db.services.albums._service import (
     ALBUM_NAME_MAX_LENGTH,
+    AUTOMATIC_AUTHORS,
     AUTOMATIC_RATING,
     AlbumDetails,
     AlbumNamespaceInfo,
     AlbumsService,
+    AuthorChoice,
     album_exists,
+    checked_authors,
 )
 from photobook_db.services.albums._tag_admin import AlbumTagAdmin, AlbumTagUse
 
 __all__ = [
     "ALBUM_NAME_MAX_LENGTH",
+    "AUTOMATIC_AUTHORS",
     "AUTOMATIC_RATING",
     "AlbumDetails",
     "AlbumNamespaceInfo",
     "AlbumTagAdmin",
     "AlbumTagUse",
     "AlbumsService",
+    "AuthorChoice",
     "POSITION_STEP",
     "album_exists",
+    "checked_authors",
     "merge_albums",
     "rename_album",
     "stricter_albums",

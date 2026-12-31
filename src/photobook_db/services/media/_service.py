@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from photobook_db.db import Database, lock_for_writing
 from photobook_db.db.models import (
     MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Category, Deletion, Media, MediaItem, Namespace, Tag, TagImplication,
-    User, item_tag, media_author,
+    User, album_author, item_tag, media_author,
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.albums import merge_albums, rename_album
@@ -847,7 +847,8 @@ def _with_automatic_tags(category: TagName | None) -> Select[tuple[int]]:
 
 
 def _move_media(session: Session, namespace: str, old_id: int, new_id: int) -> None:
-    """From one author, category or album to another, which some of them may have already. Does not commit."""
+    """From one author, category or album to another, which some of them may have already; the albums an author was
+    chosen for too. Does not commit."""
     if namespace == ALBUM_NAMESPACE:
         merge_albums(session, old_id, new_id)
         return
@@ -856,10 +857,10 @@ def _move_media(session: Session, namespace: str, old_id: int, new_id: int) -> N
         session.execute(update(Media).where(Media.category_id == old_id).values(category_id=new_id))
         return
 
-    links = media_author.c
-    moved = select(links.media_id, literal(new_id)).where(links.author_id == old_id)
-    session.execute(sqlite_insert(media_author).from_select(["media_id", "author_id"], moved).on_conflict_do_nothing())
-    session.execute(delete(media_author).where(links.author_id == old_id))
+    for table, of in ((media_author, media_author.c.media_id), (album_author, album_author.c.album_id)):
+        moved = select(of, literal(new_id)).where(table.c.author_id == old_id)
+        session.execute(sqlite_insert(table).from_select([of.name, "author_id"], moved).on_conflict_do_nothing())
+        session.execute(delete(table).where(table.c.author_id == old_id))
 
 
 def _chunks(item_ids: Collection[int]) -> list[list[int]]:

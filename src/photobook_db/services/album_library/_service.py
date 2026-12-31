@@ -11,14 +11,22 @@ from itertools import groupby
 from sqlalchemy import Row, select
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, Album, MediaItem, album_media
+from photobook_db.db.models import NOT_DELETED, Album, Author, MediaItem, album_media, media_author
 from photobook_db.services.access import Restrictions
 from photobook_db.services.album_library._filter import album_matches, parse_album_query
-from photobook_db.services.albums import AUTOMATIC_RATING, AlbumDetails, AlbumsService, album_exists
+from photobook_db.services.albums import (
+    AUTOMATIC_RATING,
+    AlbumDetails,
+    AlbumsService,
+    AuthorChoice,
+    album_exists,
+    checked_authors,
+)
 from photobook_db.services.search import Order
 from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
+    AUTHOR_NAMESPACE,
     TagName,
     TagsService,
     normalized_name_prefix,
@@ -45,12 +53,21 @@ class AlbumMedia:
     taken_from: datetime  # the oldest one's
     taken_to: datetime
     last_added_at: datetime
+    authors: tuple[str, ...]  # sorted
 
 
 @dataclass(frozen=True)
 class UserAlbum:
-    details: AlbumDetails  # with the year of its oldest media among its tags
+    details: AlbumDetails  # with the year of its oldest media among its tags; without authors hidden from the user
     media: AlbumMedia | None  # None: it is empty
+
+    @property
+    def authors(self) -> tuple[str, ...]:
+        """The chosen ones, else those of the media the user sees: another would tell of media they do not."""
+        if self.details.chosen_authors is not None:
+            return self.details.chosen_authors
+
+        return () if self.media is None else self.media.authors
 
 
 @dataclass(frozen=True)
@@ -80,7 +97,7 @@ class AlbumLibrary:
         condition = parse_album_query(query, [namespace.name for namespace in self._albums.namespaces()])
         details = self._albums.all_details()
         albums = [
-            _with_year(details[tag], media)
+            _as_seen(details[tag], media, restrictions)
             for tag, media in sorted(self._seen_media(restrictions).items())
             if tag in details  # else it was made since they were read
         ]
@@ -101,14 +118,24 @@ class AlbumLibrary:
         return album
 
     def create(
-        self, tag: str, name: str | None, rating: str | None, tags: Collection[str], restrictions: Restrictions
+        self,
+        tag: str,
+        name: str | None,
+        rating: str | None,
+        tags: Collection[str],
+        restrictions: Restrictions,
+        authors: AuthorChoice | None = None,
     ) -> UserAlbum:
-        """Empty. Raises 409 album_exists, 422 validation_error or 422 invalid_tag, also for the album's tag."""
+        """Empty. Raises 409 album_exists, 422 validation_error or 422 invalid_tag, also for the album's tag or an
+        author."""
         new_tag = self._checked_tag(tag, restrictions)
         if rating is not None:
             self._check_rating(rating, restrictions)
 
-        self._albums.create(new_tag.name, name, rating, tags)
+        if authors is not None:
+            _check_authors(authors, restrictions)
+
+        self._albums.create(new_tag.name, name, rating, tags, authors)
         return self.album(new_tag.name, restrictions)
 
     def change(
@@ -121,17 +148,23 @@ class AlbumLibrary:
         rating: str | None = None,
         add_tags: Collection[str] = (),
         remove_tags: Collection[str] = (),
+        authors: AuthorChoice | None = None,
     ) -> UserAlbum:
         """As AlbumsService.change(). A new tag replaces the old one on all its media, also those the user cannot see;
-        never a merge: raises 409 album_exists. All is checked before anything changes."""
+        never a merge: raises 409 album_exists. Chosen authors hidden from the user stay beside the ones they choose.
+        All is checked before anything changes."""
         old_tag = TagName(ALBUM_NAMESPACE, self.album(tag, restrictions).details.tag)
         wanted_tag = old_tag if new_tag is None else self._checked_tag(new_tag, restrictions, old_tag)
+        if authors is not None:
+            _check_authors(authors, restrictions)
+            authors = self._with_hidden_authors(authors, old_tag.name, restrictions)
+
         self._albums.check_change(name, add_tags, remove_tags)
         self._check_new_rating(rating, [old_tag.name], restrictions)
 
         # The tag first: a name nobody chose follows it, but not one given now
         self._tag_admin.rename_tag(old_tag, str(wanted_tag), user_id)
-        self._albums.change(wanted_tag.name, name, rating, add_tags, remove_tags)
+        self._albums.change(wanted_tag.name, name, rating, add_tags, remove_tags, authors)
         return self.album(wanted_tag.name, restrictions)
 
     def change_many(
@@ -175,8 +208,7 @@ class AlbumLibrary:
         if media is None and self._has_media(tag):
             return None
 
-        details = self._albums.details(tag)
-        return UserAlbum(details, None) if media is None else _with_year(details, media)
+        return _as_seen(self._albums.details(tag), media, restrictions)
 
     def _find_all(self, tags: list[str], restrictions: Restrictions) -> list[UserAlbum]:
         """As _find() for each, but reads them together. Raises 404 not_found."""
@@ -189,7 +221,7 @@ class AlbumLibrary:
             if is_hidden or tag not in details or (media is None and self._has_media(tag)):
                 raise Problem(404, "not_found", "Not found", "One of the albums does not exist.")
 
-            albums.append(UserAlbum(details[tag], None) if media is None else _with_year(details[tag], media))
+            albums.append(_as_seen(details[tag], media, restrictions))
 
         return albums
 
@@ -209,6 +241,14 @@ class AlbumLibrary:
             raise album_exists(tag.name)
 
         return tag
+
+    def _with_hidden_authors(self, choice: AuthorChoice, tag: str, restrictions: Restrictions) -> AuthorChoice:
+        """The user is told of none of them, so does not mean to take them off."""
+        chosen = self._albums.details(tag).chosen_authors
+        if choice.names is None or chosen is None:
+            return choice
+
+        return AuthorChoice((*choice.names, *(name for name in chosen if _is_author_hidden(name, restrictions))))
 
     def _check_new_rating(self, rating: str | None, tags: list[str], restrictions: Restrictions) -> None:
         """For albums that are to have it. None: they keep theirs"""
@@ -238,21 +278,33 @@ class AlbumLibrary:
             .where(restrictions.visible_media_filter())
             .order_by(Album.tag, album_media.c.position, MediaItem.id)
         )
+        in_albums = select(album_media.c.media_id)
         if tag is None:
             links = links.where(Album.tag.not_in(restrictions.hidden_albums))
         else:
             links = links.where(Album.tag == tag)
+            in_albums = in_albums.join(Album, Album.id == album_media.c.album_id).where(Album.tag == tag)
 
+        author_links = (
+            select(media_author.c.media_id, Author.name)
+            .join(Author, Author.id == media_author.c.author_id)
+            .where(media_author.c.media_id.in_(in_albums))
+        )
+        authors: dict[int, list[str]] = {}
         with self._database.session() as session:
             rows = session.execute(links).all()
+            for media_id, author in session.execute(author_links):
+                authors.setdefault(media_id, []).append(author)
 
         albums = {}
         for name, album_rows in groupby(rows, key=lambda row: row[0]):
             shown = _first_variants(list(album_rows))
             taken = [row.taken_at for row in shown]
             last_added_at = max(row.added_at for row in shown)
+            of_album = {author for row in shown for author in authors.get(row.media_id, ())}
             albums[name] = AlbumMedia(
-                len(shown), shown[0].id, shown[0].revision, min(taken), max(taken), last_added_at
+                len(shown), shown[0].id, shown[0].revision, min(taken), max(taken), last_added_at,
+                tuple(sorted(of_album)),
             )
 
         return albums
@@ -279,10 +331,27 @@ def _first_variants(rows: list[Row]) -> list[Row]:
     return [row for row in rows if first_ranks[row.media_id] == row.rank]
 
 
-def _with_year(details: AlbumDetails, media: AlbumMedia) -> UserAlbum:
-    """Not stored: it depends on what the user sees, and changes as media come and go."""
-    tags = sorted([*details.tags, year_tag(media.taken_from)], key=lambda tag: (tag.namespace, tag.name))
-    return UserAlbum(replace(details, tags=tuple(tags)), media)
+def _as_seen(details: AlbumDetails, media: AlbumMedia | None, restrictions: Restrictions) -> UserAlbum:
+    """The year is not stored: it depends on what the user sees, and changes as media come and go."""
+    if details.chosen_authors is not None:
+        authors = tuple(name for name in details.chosen_authors if not _is_author_hidden(name, restrictions))
+        details = replace(details, chosen_authors=authors)
+
+    if media is not None:
+        tags = sorted([*details.tags, year_tag(media.taken_from)], key=lambda tag: (tag.namespace, tag.name))
+        details = replace(details, tags=tuple(tags))
+
+    return UserAlbum(details, media)
+
+
+def _is_author_hidden(name: str, restrictions: Restrictions) -> bool:
+    return restrictions.is_tag_hidden(TagName(AUTHOR_NAMESPACE, name))
+
+
+def _check_authors(choice: AuthorChoice, restrictions: Restrictions) -> None:
+    """Raises 422 invalid_tag, for one hidden from the user too."""
+    names = checked_authors(choice).names or ()
+    restrictions.check_tags_allowed([TagName(AUTHOR_NAMESPACE, name) for name in names])
 
 
 _SORT_KEYS = {

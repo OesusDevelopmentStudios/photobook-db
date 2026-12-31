@@ -114,6 +114,8 @@ class Album(Base):
     tag: Mapped[str] = mapped_column(String(TAG_NAME_MAX_LENGTH), unique=True)  # what album: names it by
     name: Mapped[str] = mapped_column(String(ALBUM_NAME_MAX_LENGTH))  # as people call it; need not be unique
     rating_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id"))  # None: that of its strictest media
+    # False: its authors are those of its media, and it has none in album_author
+    authors_chosen: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_at: Mapped[datetime]
 
 
@@ -400,6 +402,15 @@ class UserRestriction(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
     term: Mapped[str] = mapped_column(primary_key=True)
+
+
+# Only those chosen by hand
+album_author = Table(
+    "album_author",
+    Base.metadata,
+    Column("album_id", ForeignKey("album.id", ondelete="CASCADE"), primary_key=True),
+    Column("author_id", ForeignKey("author.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
 
 
 # The album itself, whatever it is renamed to
