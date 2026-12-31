@@ -119,21 +119,18 @@ class VariantsService:
                 session.commit()
 
 
-def _agreed_tags(session: Session, variants: list[Member]) -> dict[TagName, str]:
-    """The authors and the category for all of them, with their origins; a media without either leaves it to the
-    others. Raises 409 variants_differ."""
+def _agreed_tags(session: Session, variants: list[Member]) -> list[TagName]:
+    """The authors and the category for all of them; a media without either leaves it to the others. Raises 409
+    variants_differ."""
     of_media = [shared_tags_of(session, media_id) for media_id in dict.fromkeys(one.media_id for one in variants)]
-    agreed: dict[TagName, str] = {}
+    agreed: list[TagName] = []
     differing: list[str] = []
     for namespace in SHARED_NAMESPACES:
-        given = [
-            values for tags in of_media
-            if (values := {tag: origin for tag, origin in tags.items() if tag.namespace == namespace})
-        ]
-        if any(values.keys() != given[0].keys() for values in given):
+        given = [values for tags in of_media if (values := [tag for tag in tags if tag.namespace == namespace])]
+        if any(values != given[0] for values in given):
             differing.append(namespace)
         elif given:
-            agreed |= given[0]
+            agreed += given[0]
 
     if differing:
         detail = f"Variants have the same {' and '.join(differing)}. Change the tags first, then link them."

@@ -102,6 +102,36 @@ def test_variants_changed_at_once_get_a_tag_once(library: Library, variants: Var
     assert library.tags.media_count(author) == 2 and library.tags.namespace_usage("author") == (1, 2)
 
 
+def test_an_item_of_two_authors_counts_once_for_their_namespace(library: Library, admin: UserInfo) -> None:
+    for colour in ("red", "green"):
+        library.add_media(colour, ("author:sample_artist", "author:other_artist"))
+    library.deletions.delete_media([library.add_media("blue", ("author:sample_artist",)).id], admin, EVERYTHING)
+
+    assert library.tags.namespace_usage("author") == (2, 2)
+
+
+def test_one_of_two_authors_is_taken_off(library: Library) -> None:
+    item = library.add_media("red", ("author:sample_artist", "author:other_artist")).id
+
+    library.change(item, remove=("author:sample_artist",))
+
+    assert shared(library, item) == ["author:other_artist", "category:artwork"]
+
+
+def test_a_merged_author_goes_only_from_those_that_had_it(library: Library) -> None:
+    both, old, other = (
+        library.add_media(colour, tuple(f"author:{name}" for name in names)).id
+        for colour, names in (("red", ("old_name", "new_name")), ("green", ("old_name",)), ("blue", ("third",)))
+    )
+
+    changed_ids = library.media.replace_tag(TagName("author", "old_name"), TagName("author", "new_name"))
+
+    assert sorted(changed_ids) == [both, old]
+    assert shared(library, both) == shared(library, old) == ["author:new_name", "category:artwork"]
+    assert shared(library, other) == ["author:third", "category:artwork"]
+    assert not library.tags.tag_exists(TagName("author", "old_name"))
+
+
 def test_counts_leave_out_deleted_variants(library: Library, variants: VariantsService, admin: UserInfo) -> None:
     items = [library.add_media(colour, ("author:sample_artist",)).id for colour in ("red", "green", "blue")]
     variants.link(items[:2], EVERYTHING)

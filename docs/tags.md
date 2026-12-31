@@ -59,8 +59,8 @@ everything you can do with it: its owner, its implications, Rename and Delete. T
 ## Owners
 
 Two tags may share a name and still mean different things: the hero of one studio's films is not another studio's.
-Such a tag gets an **owner**: `character:hero@studio_a`. Owners are allowed in `author`, `character`, `general` and
-custom namespaces without fixed values.
+Such a tag gets an **owner**: `character:hero@studio_a`. Owners are allowed in `character`, `general` and custom
+namespaces without fixed values.
 
 - Users give a tag an owner by typing `hero@studio_a` like any tag; a new owner is made by using it.
 - A photo or video gets a `copyright:` tag for each owner of its tags, by itself: `character:hero@studio_a` brings

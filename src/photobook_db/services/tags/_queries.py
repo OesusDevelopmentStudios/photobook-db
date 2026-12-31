@@ -3,10 +3,10 @@
 
 """Query parts for tags with their owners, shared with the media service, which stores the media's tags."""
 
-from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, or_, select, union_all
+from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, or_, select
 from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
-from photobook_db.db.models import Album, MediaItem, Namespace, Tag, TagImplication, item_tag, media_tag
+from photobook_db.db.models import Album, Namespace, Tag, TagImplication
 from photobook_db.services.tags._names import TagName
 from photobook_db.utils.time import utc_now
 
@@ -21,24 +21,10 @@ _LAST_CHARACTER = "\U0010ffff"  # sorts after every other character
 # A tag's owner, joined by with_owner()
 Owner = aliased(Tag, name="owner")
 
-_Variant = aliased(MediaItem, name="variant")
-# Every tag of every item: its own, and those it shares with its variants; not its category, which is no row of Tag
-tag_links = union_all(
-    select(item_tag.c.item_id, item_tag.c.tag_id, item_tag.c.origin),
-    select(_Variant.id, media_tag.c.tag_id, media_tag.c.origin).join(
-        media_tag, media_tag.c.media_id == _Variant.media_id
-    ),
-).subquery("tag_link")
-
 
 def with_owner(query: Select) -> Select:
     """For a query that selects from Tag: Owner.name is then the owner's name, or None."""
     return query.outerjoin(Owner, Owner.id == Tag.owner_id)
-
-
-def owner_sort_key() -> ColumnElement[str]:
-    """Tags without an owner first"""
-    return func.coalesce(Owner.name, "")
 
 
 def tag_id_query(*conditions: ColumnElement[bool]) -> Select[tuple[int]]:
@@ -136,9 +122,9 @@ def new_tag_id(
     session: Session, namespace: str, name: str, owner_id: int | None = None, level: int | None = None
 ) -> int:
     """The only place that makes tags: an album: tag comes with its album. Does not commit; fails with IntegrityError if
-    the tag exists. Not for categories, which are no rows of Tag."""
-    if namespace == CATEGORY_NAMESPACE:
-        raise ValueError(f"A category is not stored as a tag: {name}")
+    the tag exists. Not for authors and categories, which are no rows of Tag."""
+    if namespace in SHARED_NAMESPACES:
+        raise ValueError(f"Not stored as a tag: {namespace}:{name}")
 
     namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == namespace))
     tag = Tag(namespace_id=namespace_id, name=name, owner_id=owner_id, level=level)

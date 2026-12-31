@@ -1091,7 +1091,7 @@ def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_pa
     assert rows(database_path, "SELECT kind FROM job") == []
 
 
-RELEASE_0_5_0 = "0011_category"
+RELEASE_0_5_0 = "0012_author"
 # The tables that hold files or point to them, by their names in 0.4.0, with their names now
 RENAMED_TABLES = {
     "media": "media_item", "media_tag": "item_tag", "file_move": "file_move", "auto_tag_block": "auto_tag_block",
@@ -1253,7 +1253,8 @@ def test_the_update_to_0_5_0_splits_variants_that_differ_in_what_they_share(
         found.setdefault(media_id, []).append(item)
     shared = {
         tuple(items): "".join(name.removeprefix("sample_") for (name,) in rows(
-            database_path, f"SELECT name FROM media_tag JOIN tag ON tag.id = tag_id WHERE media_id = {media_id} "
+            database_path,
+            f"SELECT name FROM media_author JOIN author ON author.id = author_id WHERE media_id = {media_id} "
             f"UNION ALL SELECT name FROM media JOIN category ON category.id = category_id WHERE media.id = {media_id} "
             "ORDER BY name"
         ))
@@ -1278,7 +1279,7 @@ def test_undoing_0_5_0_gives_every_variant_what_they_shared(database_path: Path)
         "ORDER BY 1, 2"
     )
     assert rows(database_path, links) == [
-        (1, "sample_a", "auto"), (1, "sample_p", "user"), (2, "sample_a", "auto"), (2, "sample_p", "user"),
+        (1, "sample_a", "user"), (1, "sample_p", "user"), (2, "sample_a", "user"), (2, "sample_p", "user"),
         (3, "sample_b", "user"), (3, "sample_p", "user"),
     ]
     groups = "SELECT id FROM media WHERE variant_group IS NOT NULL ORDER BY variant_rank"
@@ -1334,6 +1335,88 @@ def test_undoing_0_5_0_makes_the_categories_tags_again(database_path: Path) -> N
     settings = f"SELECT name, mode, model, kind, term FROM ({CATEGORY_TAGS}) AS of JOIN tag ON tag.id = of.id " \
         "JOIN auto_tag_category ON category_tag_id = tag.id JOIN auto_tag_term USING (category_tag_id)"
     assert rows(database_path, settings) == [("photo", "tagging", "photos", "never", "rating:*")]
+
+
+def add_0_4_0_authors(database_path: Path) -> None:
+    """The later one first by name, and one without photos. sample_b is there with and without an owner, a game of a
+    studio; items 1 and 2 have them, items 2 and 4 have a character with an owner."""
+    add_ratings(database_path)
+    migrate(database_path, RELEASE_0_4_0)
+    ids = dict(rows(database_path, "SELECT name, id FROM namespace"))
+    execute(
+        database_path,
+        "INSERT INTO tag (id, namespace_id, name, owner_id) VALUES "
+        f"(80, {ids['copyright']}, 'sample_studio', NULL), (81, {ids['copyright']}, 'sample_game', 80), "
+        f"(90, {ids['author']}, 'sample_b', 81), (91, {ids['author']}, 'sample_a', NULL), "
+        f"(92, {ids['author']}, 'sample_b', NULL), (93, {ids['author']}, 'nobody', NULL), "
+        f"(94, {ids['general']}, 'sample_b', NULL), (95, {ids['character']}, 'hero', 80), "
+        f"(82, {ids['copyright']}, 'other_studio', NULL), (96, {ids['character']}, 'hero', 82)",
+        "INSERT INTO media_tag (media_id, tag_id, added_at, origin) VALUES "
+        "(1, 90, '2026-03-01', 'user'), (1, 91, '2026-03-01', 'auto'), (1, 92, '2026-03-01', 'user'), "
+        "(1, 80, '2026-03-01', 'owner'), (1, 81, '2026-03-01', 'owner'), (2, 90, '2026-03-01', 'user'), "
+        "(2, 96, '2026-03-01', 'user'), (2, 82, '2026-03-01', 'owner'), "
+        "(3, 94, '2026-03-01', 'user'), (4, 95, '2026-03-01', 'user'), (4, 80, '2026-03-01', 'owner')",
+        "INSERT INTO auto_tag_block (media_id, tag_id, created_at) VALUES (2, 91, '2026-03-05')",
+        "INSERT INTO user (id, username, password_hash, role, created_at) VALUES (1, 'kid', 'x', 'user', '2026-01-01')",
+        "INSERT INTO user_restriction (user_id, term) VALUES (1, 'author:sample_b@sample_game'), "
+        "(1, 'author:nobody@sample_game'), (1, 'author:nobody'), (1, 'character:hero@sample_studio')",
+    )
+    add_category_settings(database_path)
+    execute(database_path, "UPDATE auto_tag_term SET term = 'author:sample_b@sample_studio'")
+
+
+ARTISTS_OF_ITEMS = (
+    "SELECT media_item.id, author.name FROM media_item JOIN media_author USING (media_id) "
+    "JOIN author ON author.id = author_id ORDER BY 1, 2"
+)
+
+
+def test_the_update_to_0_5_0_moves_the_authors_into_a_table_of_their_own(database_path: Path) -> None:
+    add_0_4_0_authors(database_path)
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    names = rows(database_path, "SELECT name FROM author ORDER BY id")
+    assert names == [("sample_b",), ("sample_a",), ("nobody",)]
+    assert rows(database_path, ARTISTS_OF_ITEMS) == [(1, "sample_a"), (1, "sample_b"), (2, "sample_b")]
+    assert tag_names(database_path, "author") == []
+    assert rows(database_path, "SELECT item_id FROM item_tag WHERE tag_id = 94") == [(3,)]
+    assert rows(database_path, "SELECT * FROM auto_tag_block") == []
+
+
+def test_the_update_to_0_5_0_keeps_the_copyright_tags_an_authors_owner_brought(database_path: Path) -> None:
+    add_0_4_0_authors(database_path)
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    origins = "SELECT item_id, tag_id, origin FROM item_tag WHERE tag_id IN (80, 81, 82) ORDER BY 1, 2"
+    assert rows(database_path, origins) == [
+        (1, 80, "user"), (1, 81, "user"), (2, 82, "owner"), (4, 80, "owner")
+    ]
+
+
+def test_the_update_to_0_5_0_takes_the_owner_out_of_terms_that_name_an_author(database_path: Path) -> None:
+    add_0_4_0_authors(database_path)
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    terms = [term for (term,) in rows(database_path, "SELECT term FROM user_restriction ORDER BY term")]
+    assert terms == ["author:nobody", "author:sample_b", "character:hero@sample_studio"]
+    assert rows(database_path, "SELECT kind, term FROM auto_tag_term") == [("never", "author:sample_b")]
+
+
+def test_undoing_0_5_0_makes_the_authors_tags_again(database_path: Path) -> None:
+    add_0_4_0_authors(database_path)
+    migrate(database_path, RELEASE_0_5_0)
+
+    migrate(database_path, RELEASE_0_4_0, downgrade=True)
+
+    assert tag_names(database_path, "author") == ["sample_b", "sample_a", "nobody"]
+    links = "SELECT media_id, namespace.name, tag.name FROM media_tag JOIN tag ON tag.id = tag_id " \
+        "JOIN namespace ON namespace.id = namespace_id WHERE tag.name LIKE 'sample__' ORDER BY 1, 3"
+    assert rows(database_path, links) == [
+        (1, "author", "sample_a"), (1, "author", "sample_b"), (2, "author", "sample_b"), (3, "general", "sample_b")
+    ]
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:

@@ -140,6 +140,7 @@ def test_parses_an_owner_by_the_name_rules(tags: TagsService) -> None:
         ("hero@a@b", "An owner's name cannot contain '@': it separates a tag from its owner."),
         ("@sample_studio", "A tag name cannot be empty."),
         ("album:trip@sample_studio", "Tags in album cannot have an owner."),
+        ("author:sample_artist@sample_studio", "Tags in author cannot have an owner."),
         ("rating:private@sample_studio", "Tags in rating cannot have an owner."),
         ("meta:video@sample_studio", "Tags in meta cannot have an owner."),
     ],

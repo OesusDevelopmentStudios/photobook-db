@@ -86,7 +86,8 @@ def found(database: Database, query: str) -> set[str]:
         ("(category:photo,-rating:public)|category:artwork", {"sunset_art", "duo"}),
         ("category:art*", {"sunset_art", "duo"}),
         ("-category:*", {"untagged"}),
-        ("category:photo@sample_studio", set()),  # categories have no owners
+        ("category:photo@sample_studio", set()),  # categories have no owners, nor do authors
+        ("author:sample_artist@sample_studio", set()),
         ("year:2025", {"sunset_art", "duo", "family"}),
         ("year:2024|2023", {"beach", "untagged"}),
         ("month:2025-07", {"family"}),

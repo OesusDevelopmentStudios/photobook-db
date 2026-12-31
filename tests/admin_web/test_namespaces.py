@@ -12,6 +12,7 @@ from photobook_db.db.models import Namespace, Tag
 from photobook_db.services.server_settings import SettingsChanges
 from photobook_db.services.tags import NamespaceInfo, TagName, TagsService
 
+from ..helpers import store_tag
 from .conftest import post
 from .test_menu import current_section
 
@@ -112,8 +113,8 @@ def test_a_builtin_namespace_is_not_offered_for_removal(admin_browser: TestClien
 def add_tags(admin_browser: TestClient, namespace_name: str, names: list[str]) -> None:
     """Tags no image has, straight into the database."""
     with admin_browser.app.state.database.session() as session:
-        namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == namespace_name))
-        session.add_all(Tag(namespace_id=namespace_id, name=name) for name in names)
+        for name in names:
+            store_tag(session, f"{namespace_name}:{name}")
         session.commit()
 
 

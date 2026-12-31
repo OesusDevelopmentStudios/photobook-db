@@ -17,7 +17,7 @@ from photobook_db.services.access import AccessService
 from photobook_db.services.auto_tagging._availability import HardwareCheck, Suitability
 from photobook_db.services.media import CategoryRules
 from photobook_db.services.search import TermRewrite
-from photobook_db.services.tags import CATEGORY_NAMESPACE, TagName, TagsService, category_id_of
+from photobook_db.services.tags import CATEGORY_NAMESPACE, TagName, TagsService, shared_name_id
 from photobook_db.utils.problems import Problem, validation_error
 
 SWITCH_SETTING = "auto_tagging"  # on unless an admin turns it off; the categories are off at first
@@ -146,7 +146,7 @@ class AutoTaggingSettings:
         """Raises as check_category() does."""
         terms = self._checked_terms(category, mode, model, skip, never)
         with self._database.session() as session:
-            category_id = category_id_of(session, category.name)
+            category_id = shared_name_id(session, category)
             session.merge(AutoTagCategory(category_id=category_id, mode=mode, model=model))
             _replace_terms(session, category_id, terms)
             session.commit()
@@ -194,7 +194,7 @@ class AutoTaggingSettings:
         """Its picture model and terms; its mode stays. Raises 404 not_found for a tag that is no category."""
         self._check_category(category)
         with self._database.session() as session:
-            category_id = category_id_of(session, category.name)
+            category_id = shared_name_id(session, category)
             row = session.get(AutoTagCategory, category_id)
             if row is None:  # never changed: it has the defaults
                 return
@@ -223,8 +223,8 @@ class AutoTaggingSettings:
         """Before the old category goes: its settings go to the other one, unless that has settings of its own. A
         renamed category just keeps its settings."""
         with self._database.session() as session:
-            old_id = category_id_of(session, old_category.name)
-            new_id = category_id_of(session, new_category.name)
+            old_id = shared_name_id(session, old_category)
+            new_id = shared_name_id(session, new_category)
             if old_id is None or new_id is None or session.get(AutoTagCategory, new_id) is not None:
                 return
 
@@ -235,7 +235,7 @@ class AutoTaggingSettings:
 
     def _category_settings(self, category: TagName) -> CategorySettings:
         with self._database.session() as session:
-            category_id = category_id_of(session, category.name)
+            category_id = shared_name_id(session, category)
             row = None if category_id is None else session.get(AutoTagCategory, category_id)
             if row is None:
                 return CategorySettings(category, "off", None, [], list(DEFAULT_NEVER))

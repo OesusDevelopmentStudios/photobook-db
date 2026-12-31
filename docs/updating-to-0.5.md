@@ -27,3 +27,8 @@ If any were split, the server's log has a line with the number of groups, but no
 
 To put them together again, give them the same authors and the same category, then link them as variants. Variants that
 differ in these can no longer be linked.
+
+**Authors** no longer have an owner: `author:sample_artist@sample_studio` becomes `author:sample_artist`, one with the
+author of that name if there is one. The photos and videos keep the tag `copyright:sample_studio`, which can now be
+taken off by hand. Restricted tags and the tagger's terms lose the owner too, so they then name everything of that
+author.

@@ -3,26 +3,26 @@
 
 """The tags of media, and the tags the tagger may not give them, in the database. Nothing here commits."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
 
-from sqlalchemy import Integer, Select, String, and_, bindparam, delete, insert, or_, select, update
+from sqlalchemy import Integer, Select, and_, bindparam, delete, insert, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from photobook_db.db.models import (
-    AutoTagBlock, Category, Media, MediaItem, Namespace, Tag, TagImplication, item_tag, media_tag,
+    Author, AutoTagBlock, Category, Media, MediaItem, Namespace, Tag, TagImplication, item_tag, media_author,
 )
 from photobook_db.services.media._album_order import new_links
 from photobook_db.services.media._tag_rules import TagChange
 from photobook_db.services.tags import (
+    AUTHOR_NAMESPACE,
     CATEGORY_NAMESPACE,
     SHARED_NAMESPACES,
     Owner,
     TagName,
-    stored_category_id,
+    stored_shared_name_id,
     stored_tag_id,
-    tag_links,
     with_owner,
 )
 from photobook_db.utils.time import utc_now
@@ -31,30 +31,37 @@ from photobook_db.utils.time import utc_now
 def tags_with_origins_of(
     session: Session, item_ids: list[int] | Select[tuple[int]]
 ) -> dict[int, list[tuple[TagName, str]]]:
-    """With the category. A query for the ids avoids SQLite's limit on the number of values in one statement."""
+    """With the authors and the category, which are always a human's. By namespace and name, a tag without owner first.
+    A query for the ids avoids SQLite's limit on the number of values in one statement."""
     tag_rows = session.execute(
         with_owner(
-            select(tag_links.c.item_id, Namespace.name, Tag.name, Owner.name, tag_links.c.origin)
+            select(item_tag.c.item_id, Namespace.name, Tag.name, Owner.name, item_tag.c.origin)
             .join(Tag, Tag.namespace_id == Namespace.id)
-            .join(tag_links, tag_links.c.tag_id == Tag.id)
-        )
-        .where(tag_links.c.item_id.in_(item_ids))
-        .order_by(Namespace.name, Tag.name, Owner.name)  # SQLite sorts NULL first: a tag without owner first
+            .join(item_tag, item_tag.c.tag_id == Tag.id)
+        ).where(item_tag.c.item_id.in_(item_ids))
     )
     tags: dict[int, list[tuple[TagName, str]]] = {}
     for item_id, namespace, name, owner, origin in tag_rows:
         tags.setdefault(item_id, []).append((TagName(namespace, name, owner), origin))
 
+    authors = (
+        select(MediaItem.id, Author.name)
+        .join(media_author, media_author.c.media_id == MediaItem.media_id)
+        .join(Author, Author.id == media_author.c.author_id)
+        .where(MediaItem.id.in_(item_ids))
+    )
     categories = (
         select(MediaItem.id, Category.name)
         .join(Media, Media.id == MediaItem.media_id)
         .join(Category, Category.id == Media.category_id)
         .where(MediaItem.id.in_(item_ids))
     )
-    for item_id, name in session.execute(categories):
-        others = tags.setdefault(item_id, [])
-        place = sum(tag.namespace < CATEGORY_NAMESPACE for tag, _origin in others)
-        others.insert(place, (TagName(CATEGORY_NAMESPACE, name), "user"))
+    for namespace, query in ((AUTHOR_NAMESPACE, authors), (CATEGORY_NAMESPACE, categories)):
+        for item_id, name in session.execute(query):
+            tags.setdefault(item_id, []).append((TagName(namespace, name), "user"))
+
+    for of_item in tags.values():
+        of_item.sort(key=lambda found: (found[0].namespace, found[0].name, found[0].owner or ""))
 
     return tags
 
@@ -66,8 +73,8 @@ def tags_of(session: Session, item_ids: list[int] | Select[tuple[int]]) -> dict[
 
 
 def tag_ids_of(session: Session, tags: Iterable[TagName]) -> dict[TagName, int]:
-    """Without categories, which have no such id. Creates the tags that do not exist yet."""
-    return {tag: stored_tag_id(session, tag) for tag in dict.fromkeys(tags) if tag.namespace != CATEGORY_NAMESPACE}
+    """Without authors and categories, which have no such id. Creates the tags that do not exist yet."""
+    return {tag: stored_tag_id(session, tag) for tag in dict.fromkeys(tags) if not is_shared(tag)}
 
 
 def is_shared(tag: TagName) -> bool:
@@ -75,41 +82,40 @@ def is_shared(tag: TagName) -> bool:
     return tag.namespace in SHARED_NAMESPACES
 
 
-def shared_tags_of(session: Session, media_id: int) -> dict[TagName, str]:
-    """With their origins"""
-    rows = session.execute(
-        with_owner(
-            select(Namespace.name, Tag.name, Owner.name, media_tag.c.origin)
-            .join(Tag, Tag.namespace_id == Namespace.id)
-            .join(media_tag, media_tag.c.tag_id == Tag.id)
-        )
-        .where(media_tag.c.media_id == media_id)
-        .order_by(Namespace.name, Tag.name, Owner.name)
+def shared_tags_of(session: Session, media_id: int) -> list[TagName]:
+    """The authors by name, then the category"""
+    authors = (
+        select(Author.name)
+        .join(media_author, media_author.c.author_id == Author.id)
+        .where(media_author.c.media_id == media_id)
+        .order_by(Author.name)
     )
-    shared = {TagName(namespace, name, owner): origin for namespace, name, owner, origin in rows}
-    category = session.scalar(
-        select(Category.name).join(Media, Media.category_id == Category.id).where(Media.id == media_id)
-    )
-    return shared if category is None else {**shared, TagName(CATEGORY_NAMESPACE, category): "user"}
+    category = select(Category.name).join(Media, Media.category_id == Category.id).where(Media.id == media_id)
+    return [
+        TagName(namespace, name)
+        for namespace, query in ((AUTHOR_NAMESPACE, authors), (CATEGORY_NAMESPACE, category))
+        for name in session.scalars(query)
+    ]
 
 
-def set_shared_tags(session: Session, media_id: int, tags: dict[TagName, str]) -> None:
+def set_shared_tags(session: Session, media_id: int, tags: Collection[TagName]) -> None:
     """In the place of those it has. Not for tags that its variants must follow: MediaService sees to that."""
-    session.execute(delete(media_tag).where(media_tag.c.media_id == media_id))
+    ids = {tag: stored_shared_name_id(session, tag) for tag in tags}
+    session.execute(delete(media_author).where(media_author.c.media_id == media_id))
     authors = [
-        {"media_id": media_id, "tag_id": tag_id, "origin": tags[tag]}
-        for tag, tag_id in tag_ids_of(session, tags).items()
+        {"media_id": media_id, "author_id": author_id}
+        for tag, author_id in ids.items() if tag.namespace == AUTHOR_NAMESPACE
     ]
     if authors:
-        session.execute(insert(media_tag), authors)
+        session.execute(insert(media_author), authors)
 
-    category = next((tag.name for tag in tags if tag.namespace == CATEGORY_NAMESPACE), None)
-    category_id = None if category is None else stored_category_id(session, category)
+    category_id = next((found for tag, found in ids.items() if tag.namespace == CATEGORY_NAMESPACE), None)
     session.execute(update(Media).where(Media.id == media_id).values(category_id=category_id))
 
 
 def add_tag_links(session: Session, links: list[tuple[int, TagName, str]], tag_ids: dict[TagName, int]) -> None:
-    """links: item id, tag and origin, of tags the items do not have. A shared one goes to the item's media, once.
+    """links: item id, tag and origin, of tags the items do not have. A shared one goes to the item's media, once, and
+    has no origin.
     tag_ids: as tag_ids_of() gives them"""
     own = [link for link in links if not is_shared(link[1])]
     if own:
@@ -118,18 +124,35 @@ def add_tag_links(session: Session, links: list[tuple[int, TagName, str]], tag_i
             insert(item_tag), [{**row, "origin": origin} for row, (_item_id, _tag, origin) in zip(rows, own)]
         )
 
-    authors = [
-        {"link_item_id": item_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
-        for item_id, tag, origin in links if is_shared(tag) and tag.namespace != CATEGORY_NAMESPACE
-    ]
-    if authors:
-        of_media = select(
-            MediaItem.media_id, bindparam("link_tag_id", type_=Integer), bindparam("new_origin", type_=String)
-        ).where(MediaItem.id == bindparam("link_item_id"))
-        added = sqlite_insert(media_tag).from_select(["media_id", "tag_id", "origin"], of_media)
-        session.execute(added.on_conflict_do_nothing(), authors)
-
+    _add_authors(session, [(item_id, tag) for item_id, tag, _origin in links if tag.namespace == AUTHOR_NAMESPACE])
     _set_categories(session, {item_id: tag.name for item_id, tag, _ in links if tag.namespace == CATEGORY_NAMESPACE})
+
+
+def _add_authors(session: Session, links: list[tuple[int, TagName]]) -> None:
+    """To the items' media"""
+    if not links:
+        return
+
+    ids = {tag: stored_shared_name_id(session, tag) for tag in {tag for _item_id, tag in links}}
+    of_media = select(MediaItem.media_id, bindparam("link_author_id", type_=Integer)).where(
+        MediaItem.id == bindparam("link_item_id")
+    )
+    added = sqlite_insert(media_author).from_select(["media_id", "author_id"], of_media).on_conflict_do_nothing()
+    session.execute(added, [{"link_item_id": item_id, "link_author_id": ids[tag]} for item_id, tag in links])
+
+
+def _remove_authors(session: Session, links: list[tuple[int, TagName]]) -> None:
+    """From the items' media"""
+    if not links:
+        return
+
+    links_of = media_author.c
+    media_of_item = select(MediaItem.media_id).where(MediaItem.id == bindparam("link_item_id")).scalar_subquery()
+    author_id = select(Author.id).where(Author.name == bindparam("link_name")).scalar_subquery()
+    session.execute(
+        delete(media_author).where(links_of.media_id == media_of_item, links_of.author_id == author_id),
+        [{"link_item_id": item_id, "link_name": tag.name} for item_id, tag in links],
+    )
 
 
 def _set_categories(session: Session, names: Mapping[int, str | None]) -> None:
@@ -137,7 +160,10 @@ def _set_categories(session: Session, names: Mapping[int, str | None]) -> None:
     if not names:
         return
 
-    ids = {name: None if name is None else stored_category_id(session, name) for name in set(names.values())}
+    ids = {
+        name: None if name is None else stored_shared_name_id(session, TagName(CATEGORY_NAMESPACE, name))
+        for name in set(names.values())
+    }
     media = Media.__table__
     media_of_item = select(MediaItem.media_id).where(MediaItem.id == bindparam("of_item_id")).scalar_subquery()
     session.execute(
@@ -158,26 +184,21 @@ def save_tag_changes(session: Session, changes: list[TagChange]) -> None:
     tag_ids = tag_ids_of(session, tags)
     links = item_tag.c
     is_link = and_(links.item_id == bindparam("link_item_id"), links.tag_id == bindparam("link_tag_id"))
-    media_of_item = select(MediaItem.media_id).where(MediaItem.id == bindparam("link_item_id")).scalar_subquery()
-    is_shared_link = and_(media_tag.c.media_id == media_of_item, media_tag.c.tag_id == bindparam("link_tag_id"))
-    _set_categories(session, {
-        change.item_id: None for change in changes for tag in change.removed if tag.namespace == CATEGORY_NAMESPACE
-    })
-    for table, is_its_link, shared in ((item_tag, is_link, False), (media_tag, is_shared_link, True)):
-        removed = [
-            {"link_item_id": change.item_id, "link_tag_id": tag_ids[tag]}
-            for change in changes for tag in change.removed if tag in tag_ids and is_shared(tag) == shared
-        ]
-        if removed:
-            session.execute(delete(table).where(is_its_link), removed)
+    all_removed = [(change.item_id, tag) for change in changes for tag in change.removed]
+    _remove_authors(session, [(item_id, tag) for item_id, tag in all_removed if tag.namespace == AUTHOR_NAMESPACE])
+    _set_categories(session, {item_id: None for item_id, tag in all_removed if tag.namespace == CATEGORY_NAMESPACE})
+    removed = [
+        {"link_item_id": item_id, "link_tag_id": tag_ids[tag]} for item_id, tag in all_removed if tag in tag_ids
+    ]
+    if removed:
+        session.execute(delete(item_tag).where(is_link), removed)
 
-        marked = [
-            {"link_item_id": change.item_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
-            for change in changes for tag, origin in change.marked.items()
-            if tag in tag_ids and is_shared(tag) == shared
-        ]
-        if marked:
-            session.execute(update(table).where(is_its_link).values(origin=bindparam("new_origin")), marked)
+    marked = [
+        {"link_item_id": change.item_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
+        for change in changes for tag, origin in change.marked.items() if tag in tag_ids
+    ]
+    if marked:
+        session.execute(update(item_tag).where(is_link).values(origin=bindparam("new_origin")), marked)
 
     added = [(change.item_id, tag, origin) for change in changes for tag, origin in change.added.items()]
     add_tag_links(session, added, tag_ids)
@@ -201,7 +222,7 @@ def _save_blocks(session: Session, changes: list[TagChange], tag_ids: dict[TagNa
     if blocks:
         session.execute(sqlite_insert(table).on_conflict_do_nothing(), blocks)
 
-    # Each was added or marked, so its id is known; a category is never blocked
+    # Each was added or marked, so its id is known; authors and categories are never blocked
     unblocked = [
         {"block_item_id": change.item_id, "block_tag_id": tag_ids[tag]}
         for change in changes for tag in change.unblocked if tag in tag_ids

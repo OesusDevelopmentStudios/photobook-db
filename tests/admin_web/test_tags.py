@@ -345,7 +345,7 @@ def test_a_tag_page_has_an_owner_section(admin_browser: TestClient, tags: TagsSe
     assert 'aria-label="Set Owner"' in page and "Remove Owner" not in page
 
 
-@pytest.mark.parametrize("path", ["rating/tags/public", "meta/tags/jpeg"])
+@pytest.mark.parametrize("path", ["rating/tags/public", "meta/tags/jpeg", "author/tags/sam_other"])
 def test_some_tags_have_no_owner_section(
     admin_browser: TestClient, tags: TagsService, library: None, path: str
 ) -> None:

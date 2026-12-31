@@ -6,12 +6,12 @@ from datetime import datetime, time, timedelta
 
 from sqlalchemy import ColumnElement, and_, false, not_, or_, select, true
 
-from photobook_db.db.models import Category, Media, MediaItem, Namespace, Tag, item_tag, media_tag
+from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
 from photobook_db.services.search._parser import All, DateMatch, Node, Not, TagMatch
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
-    AUTHOR_NAMESPACE,
-    CATEGORY_NAMESPACE,
+    SHARED_NAME_TABLES,
+    media_with_names,
     name_starts_with,
     owned_through,
     tag_id_query,
@@ -37,8 +37,8 @@ def matching_condition(node: Node, hidden_albums: Collection[str] = ()) -> Colum
 
 def _has_tag(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[bool]:
     """Finds the matching tags first, then their media: both steps use an index."""
-    if match.namespace == CATEGORY_NAMESPACE:
-        return _in_category(match)
+    if match.namespace in SHARED_NAME_TABLES:
+        return _has_author_or_category(match)
 
     matching_tags = tag_id_query(Namespace.name == match.namespace)
     if match.any_name_starting:
@@ -53,20 +53,17 @@ def _has_tag(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[b
     if match.owner is not None:
         matching_tags = matching_tags.where(owned_through(match.owner))
 
-    if match.namespace == AUTHOR_NAMESPACE:
-        return MediaItem.media_id.in_(select(media_tag.c.media_id).where(media_tag.c.tag_id.in_(matching_tags)))
-
     media_with_tag = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_(matching_tags))
     return MediaItem.id.in_(media_with_tag)
 
 
-def _in_category(match: TagMatch) -> ColumnElement[bool]:
+def _has_author_or_category(match: TagMatch) -> ColumnElement[bool]:
     if match.owner is not None:
         return false()
 
-    is_named = name_starts_with(match.name, Category.name) if match.any_name_starting else Category.name == match.name
-    categories = select(Category.id).where(is_named)
-    return MediaItem.media_id.in_(select(Media.id).where(Media.category_id.in_(categories)))
+    name = SHARED_NAME_TABLES[match.namespace].name
+    is_named = name_starts_with(match.name, name) if match.any_name_starting else name == match.name
+    return MediaItem.media_id.in_(media_with_names(match.namespace, is_named))
 
 
 def _taken_within(match: DateMatch) -> ColumnElement[bool]:

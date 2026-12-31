@@ -150,6 +150,15 @@ album_tag_link = Table(
 )
 
 
+class Author(Base):
+    """Who made a media; it may have several."""
+
+    __tablename__ = "author"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(TAG_NAME_MAX_LENGTH), unique=True)
+
+
 class Category(Base):
     """What kind of work a media is, e.g. photo. Only admins add one."""
 
@@ -241,15 +250,12 @@ item_tag = Table(
     Index(None, "tag_id", "position"),  # an album's media, in their order
 )
 
-# The tags that all variants of a media have together: its authors
-media_tag = Table(
-    "media_tag",
+media_author = Table(
+    "media_author",
     Base.metadata,
     Column("media_id", ForeignKey("media.id", ondelete="CASCADE"), primary_key=True),
-    Column("tag_id", ForeignKey("tag.id"), primary_key=True),
-    Column("origin", String, nullable=False, server_default="user"),
-    CheckConstraint(f"origin IN ({_TAG_ORIGINS_SQL})", name="origin"),
-    Index(None, "tag_id", "media_id"),
+    Column("author_id", ForeignKey("author.id"), primary_key=True),
+    Index(None, "author_id", "media_id"),
 )
 
 

@@ -18,7 +18,7 @@ from sqlalchemy import Engine, event, insert, select, update
 from sqlalchemy.orm import Session
 
 from photobook_db.db.models import MediaItem as MediaModel
-from photobook_db.db.models import Category, Namespace, Tag, item_tag, media_tag
+from photobook_db.db.models import Author, Category, Namespace, Tag, item_tag, media_author
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService
 from photobook_db.services.tags import TagsService
@@ -42,12 +42,16 @@ def user_tags(tags: Iterable[object]) -> list[str]:
 def store_tag(session: Session, text: str, *items: MediaModel) -> None:
     """"category:photo" as the server stores it, for a test that makes its own rows: made if new, and given to these"""
     namespace, name = text.split(":")
-    if namespace == "category":
-        category = session.scalar(select(Category).where(Category.name == name)) or Category(name=name)
-        session.add(category)
+    if namespace in ("author", "category"):
+        table = Author if namespace == "author" else Category
+        named = session.scalar(select(table).where(table.name == name)) or table(name=name)
+        session.add(named)
         session.flush()
         for item in items:
-            item.media.category_id = category.id
+            if namespace == "category":
+                item.media.category_id = named.id
+            else:
+                session.execute(insert(media_author).values(media_id=item.media_id, author_id=named.id))
         return
 
     namespace_id = session.scalars(select(Namespace.id).where(Namespace.name == namespace)).one()
@@ -56,10 +60,7 @@ def store_tag(session: Session, text: str, *items: MediaModel) -> None:
     session.add(tag)
     session.flush()
     for item in items:
-        if namespace == "author":
-            session.execute(insert(media_tag).values(media_id=item.media_id, tag_id=tag.id))
-        else:
-            session.execute(insert(item_tag).values(item_id=item.id, tag_id=tag.id))
+        session.execute(insert(item_tag).values(item_id=item.id, tag_id=tag.id))
 
 
 def raised_problem(action: Callable[[], object]) -> Problem:

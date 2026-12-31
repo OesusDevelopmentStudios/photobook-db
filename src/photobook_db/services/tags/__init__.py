@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-from photobook_db.services.tags._categories import category_id_of, stored_category_id
 from photobook_db.services.tags._names import (
     GENERAL_NAMESPACE,
     OWNER_SEPARATOR,
@@ -29,7 +28,6 @@ from photobook_db.services.tags._queries import (
     stored_implications,
     stored_tag_id,
     tag_id_query,
-    tag_links,
     with_owner,
 )
 from photobook_db.services.tags._service import (
@@ -48,6 +46,13 @@ from photobook_db.services.tags._service import (
     merged_implications,
     year_tag,
 )
+from photobook_db.services.tags._shared_names import (
+    SHARED_NAME_TABLES,
+    items_with_shared_tag,
+    media_with_names,
+    shared_name_id,
+    stored_shared_name_id,
+)
 
 __all__ = [
     "ALBUM_NAMESPACE",
@@ -58,6 +63,7 @@ __all__ = [
     "META_NAMESPACE",
     "RATING_NAMESPACE",
     "SHARED_NAMESPACES",
+    "SHARED_NAME_TABLES",
     "Implication",
     "MergedImplications",
     "OWNER_SEPARATOR",
@@ -69,12 +75,13 @@ __all__ = [
     "TagSort",
     "TagsService",
     "YEAR_TAG_PATTERN",
-    "category_id_of",
     "conflicting_values",
     "default_album_name",
     "implied_tags",
     "merged_implications",
     "is_tag",
+    "items_with_shared_tag",
+    "media_with_names",
     "name_starts_with",
     "normalized_name_prefix",
     "normalized_namespace_name",
@@ -82,14 +89,14 @@ __all__ = [
     "owned_by",
     "owned_through",
     "owner_copyright_tags",
+    "shared_name_id",
     "split_owner",
     "split_tag",
-    "stored_category_id",
     "stored_copyright_owners",
     "stored_implications",
+    "stored_shared_name_id",
     "stored_tag_id",
     "tag_id_query",
-    "tag_links",
     "with_owner",
     "year_tag",
 ]

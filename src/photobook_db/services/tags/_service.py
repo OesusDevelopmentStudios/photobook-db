@@ -6,15 +6,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_, update
+from sqlalchemy import Select, Subquery, and_, delete, exists, func, or_, select, tuple_, union_all, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
-from photobook_db.db.models import (
-    NOT_DELETED, Category, MediaItem, Namespace, Tag, TagImplication, item_tag, media_tag,
-)
-from photobook_db.services.tags._categories import category_counts, category_id_of, new_category_id
+from photobook_db.db.models import NOT_DELETED, Category, MediaItem, Namespace, Tag, TagImplication, item_tag
 from photobook_db.services.tags._names import (
     TagName,
     normalized_name_prefix,
@@ -26,22 +23,29 @@ from photobook_db.services.tags._names import (
 )
 from photobook_db.services.tags._queries import (
     ALBUM_NAMESPACE,
+    AUTHOR_NAMESPACE,
     CATEGORY_NAMESPACE,
     COPYRIGHT_NAMESPACE,
+    SHARED_NAMESPACES,
     Owner,
     is_tag,
     name_starts_with,
     new_tag_id,
     owned_by,
     owner_id,
-    owner_sort_key,
     owner_tag_id,
     stored_implications,
     stored_copyright_owners,
     stored_tag_id,
     tag_id_query,
-    tag_links,
     with_owner,
+)
+from photobook_db.services.tags._shared_names import (
+    SHARED_NAME_TABLES,
+    new_shared_name_id,
+    shared_name_counts,
+    shared_name_id,
+    shared_name_usage,
 )
 from photobook_db.utils.cursor import decode_cursor, encode_cursor
 from photobook_db.utils.problems import Problem, validation_error
@@ -80,7 +84,7 @@ META_NAMESPACE = "meta"
 RATING_NAMESPACE = "rating"  # single-valued; every media item has one, and they have an order, the most open first
 # Besides these, namespaces with fixed values (ratings) have no owners. A copyright tag has one at most, and only if it
 # owns no other copyright tag: two levels, as sample_game@sample_studio.
-_WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE)
+_WITHOUT_OWNERS = (AUTHOR_NAMESPACE, ALBUM_NAMESPACE, META_NAMESPACE)
 YEAR_TAG_PATTERN = "[0-9][0-9][0-9][0-9]"  # the name of a meta tag from year_tag(), as SQLite's GLOB finds it
 
 
@@ -92,23 +96,13 @@ def year_tag(taken_at: datetime) -> TagName:
 # How many items have each tag, but not deleted ones. All its links, which SQLite counts in the index alone, less those
 # of the few deleted items: looking up every linked item instead takes ten times as long.
 _DELETED_LINKS = (
-    select(tag_links.c.tag_id, func.count().label("media_count"))
-    .where(tag_links.c.item_id.in_(select(MediaItem.id).where(MediaItem.deletion_id.is_not(None))))
-    .group_by(tag_links.c.tag_id)
+    select(item_tag.c.tag_id, func.count().label("media_count"))
+    .where(item_tag.c.item_id.in_(select(MediaItem.id).where(MediaItem.deletion_id.is_not(None))))
+    .group_by(item_tag.c.tag_id)
     .subquery("deleted_links")
 )
 _LINK_COUNT = select(func.count()).select_from(item_tag).where(item_tag.c.tag_id == Tag.id).correlate(Tag)
-_SHARED_LINK_COUNT = (
-    select(func.count())
-    .select_from(media_tag)
-    .join(MediaItem, MediaItem.media_id == media_tag.c.media_id)
-    .where(media_tag.c.tag_id == Tag.id)
-    .correlate(Tag)
-)
-_MEDIA_COUNT = (
-    _LINK_COUNT.scalar_subquery() + _SHARED_LINK_COUNT.scalar_subquery()
-    - func.coalesce(_DELETED_LINKS.c.media_count, 0)
-).label("media_count")
+_MEDIA_COUNT = (_LINK_COUNT.scalar_subquery() - func.coalesce(_DELETED_LINKS.c.media_count, 0)).label("media_count")
 
 
 class TagsService:
@@ -205,8 +199,8 @@ class TagsService:
 
     def tag_exists(self, tag: TagName) -> bool:
         with self._database.session() as session:
-            if tag.namespace == CATEGORY_NAMESPACE:
-                return category_id_of(session, tag.name) is not None
+            if tag.namespace in SHARED_NAMESPACES:
+                return shared_name_id(session, tag) is not None
 
             return session.scalar(tag_id_query(is_tag(tag))) is not None
 
@@ -326,13 +320,14 @@ class TagsService:
         """Counts all media, also hidden ones, but not deleted ones; None if the tag does not exist."""
         tags = select(_MEDIA_COUNT).select_from(Tag).join(Namespace, Tag.namespace_id == Namespace.id)
         with self._database.session() as session:
-            if tag.namespace == CATEGORY_NAMESPACE:
-                return category_counts(session, Category.name == tag.name).get(tag.name)
+            if tag.namespace in SHARED_NAMESPACES:
+                named = shared_name_counts(tag.namespace, SHARED_NAME_TABLES[tag.namespace].name == tag.name)
+                return session.scalar(select(named.subquery().c.media_count))
 
             return session.scalar(_with_deleted_links(tags).where(is_tag(tag)))
 
     def media_counts(self, tags: list[TagName]) -> list[TagCount]:
-        """In one query: the viewer asks for every tag of the media item on screen."""
+        """In a query for each kind: the viewer asks for every tag of the media item on screen."""
         if not tags:
             return []
 
@@ -343,14 +338,17 @@ class TagsService:
                 .join(Namespace, Tag.namespace_id == Namespace.id)
             )
         ).where(or_(*(is_tag(tag) for tag in dict.fromkeys(tags))))
-        categories = [tag.name for tag in tags if tag.namespace == CATEGORY_NAMESPACE]
+        queries = [query]
+        for shared, table in SHARED_NAME_TABLES.items():
+            names = [tag.name for tag in tags if tag.namespace == shared]
+            if names:
+                queries.append(shared_name_counts(shared, table.name.in_(names)))
+
         with self._database.session() as session:
             counts = {
-                TagName(namespace, name, owner): count for namespace, name, owner, count in session.execute(query)
+                TagName(namespace, name, owner): count
+                for query in queries for namespace, name, owner, count in session.execute(query)
             }
-            if categories:
-                in_category = category_counts(session, Category.name.in_(categories))
-                counts |= {TagName(CATEGORY_NAMESPACE, name): count for name, count in in_category.items()}
 
         return [TagCount(tag, counts.get(tag, 0)) for tag in tags]
 
@@ -383,8 +381,8 @@ class TagsService:
                 level = 0 if strictest is None else strictest + 1
 
             try:
-                if tag.namespace == CATEGORY_NAMESPACE:
-                    new_category_id(session, tag.name)
+                if tag.namespace in SHARED_NAMESPACES:
+                    new_shared_name_id(session, tag)
                 else:
                     new_tag_id(session, tag.namespace, tag.name, owner_tag, level)
 
@@ -412,28 +410,18 @@ class TagsService:
             owned = self._owned_tags_starting(only_namespace, name_prefix, owner_prefix, is_hidden)
             return _sorted_after(owned, after, sort)[:limit]
 
-        by_name = (Namespace.name, Tag.name, owner_sort_key())
-        by_count = {TagSort.MOST_USED: [_MEDIA_COUNT.desc()], TagSort.LEAST_USED: [_MEDIA_COUNT.asc()]}.get(sort, [])
-        query = _with_deleted_links(
-            with_owner(
-                select(Namespace.name, Tag.name, Owner.name, _MEDIA_COUNT).join(
-                    Namespace, Tag.namespace_id == Namespace.id
-                )
-            )
-        ).order_by(*by_count, *by_name)
-        if only_namespace is not None:
-            query = query.where(Namespace.name == only_namespace)
-
-        if name_prefix:
-            query = query.where(name_starts_with(name_prefix))
-
+        counted = _counted_names(only_namespace, name_prefix)
+        media_count = counted.c.media_count
+        by_name = (counted.c.namespace, counted.c.name, func.coalesce(counted.c.owner, ""))  # without owner first
+        by_count = {TagSort.MOST_USED: [media_count.desc()], TagSort.LEAST_USED: [media_count.asc()]}.get(sort, [])
+        query = select(counted).order_by(*by_count, *by_name)
         if after is not None:
             later = tuple_(*by_name) > tuple_(after.tag.namespace, after.tag.name, after.tag.owner or "")
             if sort != TagSort.NAME:
-                same_count = _MEDIA_COUNT == after.media_count
-                further = _MEDIA_COUNT < after.media_count
+                same_count = media_count == after.media_count
+                further = media_count < after.media_count
                 if sort == TagSort.LEAST_USED:
-                    further = _MEDIA_COUNT > after.media_count
+                    further = media_count > after.media_count
 
                 later = or_(further, and_(same_count, later))
 
@@ -456,19 +444,7 @@ class TagsService:
 
                 offset += batch_size
 
-        if only_namespace in (None, CATEGORY_NAMESPACE):
-            categories = _sorted_after(self._categories_starting(name_prefix, is_hidden), after, sort)
-            found = sorted([*found, *categories], key=lambda one: _sort_key(one, sort))
-
         return found[:limit]
-
-    def _categories_starting(self, prefix: str, is_hidden: Callable[[TagName], bool] | None) -> list[TagCount]:
-        """All of them: an admin adds a few."""
-        with self._database.session() as session:
-            counts = category_counts(session, name_starts_with(prefix, Category.name))
-
-        found = [TagCount(TagName(CATEGORY_NAMESPACE, name), count) for name, count in counts.items()]
-        return [one for one in found if is_hidden is None or not is_hidden(one.tag)]
 
     def _owned_tags_starting(
         self, namespace: str | None, name: str, owner_prefix: str, is_hidden: Callable[[TagName], bool] | None
@@ -495,9 +471,9 @@ class TagsService:
 
             counts = {
                 tag: session.scalar(
-                    select(func.count(tag_links.c.item_id.distinct()))
-                    .join(MediaItem, MediaItem.id == tag_links.c.item_id)
-                    .where(tag_links.c.tag_id.in_(ids), NOT_DELETED)
+                    select(func.count(item_tag.c.item_id.distinct()))
+                    .join(MediaItem, MediaItem.id == item_tag.c.item_id)
+                    .where(item_tag.c.tag_id.in_(ids), NOT_DELETED)
                 ) or 0
                 for tag, ids in tag_ids.items()
             }
@@ -584,16 +560,15 @@ class TagsService:
 
     def namespace_usage(self, name: str) -> tuple[int, int]:
         """How many tags it has, and how many items have one of them."""
-        if name == CATEGORY_NAMESPACE:
+        if name in SHARED_NAMESPACES:
             with self._database.session() as session:
-                counts = category_counts(session)
-                return len(counts), sum(counts.values())
+                return shared_name_usage(session, name)
 
         tag_ids = tag_id_query(Namespace.name == name)
         media_count = (
-            select(func.count(tag_links.c.item_id.distinct()))
-            .join(MediaItem, MediaItem.id == tag_links.c.item_id)
-            .where(tag_links.c.tag_id.in_(tag_ids), NOT_DELETED)
+            select(func.count(item_tag.c.item_id.distinct()))
+            .join(MediaItem, MediaItem.id == item_tag.c.item_id)
+            .where(item_tag.c.tag_id.in_(tag_ids), NOT_DELETED)
         )
         with self._database.session() as session:
             tag_count = session.scalar(select(func.count()).select_from(tag_ids.subquery())) or 0
@@ -683,6 +658,29 @@ def _page_end(cursor: str) -> TagCount:
         return TagCount(TagName(namespace, *split_owner(rest)), count)
     except (ValueError, TypeError, KeyError, AttributeError):
         raise validation_error("query.cursor", "Use next_cursor of the previous page.") from None
+
+
+def _counted_names(namespace: str | None, prefix: str) -> Subquery:
+    """The tags, authors and categories whose name starts so, of a namespace or all, each with its count"""
+    queries = []
+    if namespace not in SHARED_NAMESPACES:
+        tags = _with_deleted_links(
+            with_owner(
+                select(
+                    Namespace.name.label("namespace"), Tag.name.label("name"), Owner.name.label("owner"), _MEDIA_COUNT
+                ).join(Namespace, Tag.namespace_id == Namespace.id)
+            )
+        )
+        if namespace is not None:
+            tags = tags.where(Namespace.name == namespace)
+
+        queries.append(tags.where(name_starts_with(prefix)) if prefix else tags)
+
+    for shared, table in SHARED_NAME_TABLES.items():
+        if namespace in (None, shared):
+            queries.append(shared_name_counts(shared, name_starts_with(prefix, table.name)))
+
+    return union_all(*queries).subquery("counted")
 
 
 def _with_deleted_links(query: Select) -> Select:
