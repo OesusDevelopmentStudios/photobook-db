@@ -150,12 +150,23 @@ album_tag_link = Table(
 )
 
 
+class Category(Base):
+    """What kind of work a media is, e.g. photo. Only admins add one."""
+
+    __tablename__ = "category"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(TAG_NAME_MAX_LENGTH), unique=True)
+
+
 class Media(Base):
     """One work: its items are variants of each other. It exists as long as it has one, deleted ones included."""
 
     __tablename__ = "media"
+    __table_args__ = (Index(None, "category_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("category.id"))
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
@@ -230,7 +241,7 @@ item_tag = Table(
     Index(None, "tag_id", "position"),  # an album's media, in their order
 )
 
-# The tags that all variants of a media have together: its authors and its category
+# The tags that all variants of a media have together: its authors
 media_tag = Table(
     "media_tag",
     Base.metadata,
@@ -274,7 +285,7 @@ class AutoTagCategory(Base):
         CheckConstraint(f"model IN ({_PICTURE_MODELS_SQL})", name="model"),
     )
 
-    category_tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("category.id", ondelete="CASCADE"), primary_key=True)
     mode: Mapped[str]
     model: Mapped[str | None]  # None: the server compares both
 
@@ -285,8 +296,8 @@ class AutoTagTerm(Base):
     __tablename__ = "auto_tag_term"
     __table_args__ = (CheckConstraint(f"kind IN ({_AUTO_TAG_TERM_KINDS_SQL})", name="kind"),)
 
-    category_tag_id: Mapped[int] = mapped_column(
-        ForeignKey("auto_tag_category.category_tag_id", ondelete="CASCADE", onupdate="CASCADE"), primary_key=True
+    category_id: Mapped[int] = mapped_column(
+        ForeignKey("auto_tag_category.category_id", ondelete="CASCADE", onupdate="CASCADE"), primary_key=True
     )
     kind: Mapped[str] = mapped_column(primary_key=True)
     term: Mapped[str] = mapped_column(primary_key=True)

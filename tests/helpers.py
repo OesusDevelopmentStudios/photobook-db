@@ -14,14 +14,14 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from PIL import Image
-from sqlalchemy import Engine, event, insert, update
+from sqlalchemy import Engine, event, insert, select, update
 from sqlalchemy.orm import Session
 
 from photobook_db.db.models import MediaItem as MediaModel
-from photobook_db.db.models import Namespace, Tag, item_tag, media_tag
+from photobook_db.db.models import Category, Namespace, Tag, item_tag, media_tag
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService
-from photobook_db.services.tags import SHARED_NAMESPACES, TagsService
+from photobook_db.services.tags import TagsService
 from photobook_db.services.jobs import JobInfo, JobsService, JobStatus
 from photobook_db.utils.problems import Problem
 
@@ -39,13 +39,27 @@ def user_tags(tags: Iterable[object]) -> list[str]:
     return [str(tag) for tag in tags if not str(tag).startswith("meta:") and str(tag) != "rating:public"]
 
 
-def link_tag(session: Session, item: MediaModel, tag_id: int) -> None:
-    """As the server stores it, for a test that makes its own rows"""
-    namespace = session.get_one(Namespace, session.get_one(Tag, tag_id).namespace_id)
-    if namespace.name in SHARED_NAMESPACES:
-        session.execute(insert(media_tag).values(media_id=item.media_id, tag_id=tag_id))
-    else:
-        session.execute(insert(item_tag).values(item_id=item.id, tag_id=tag_id))
+def store_tag(session: Session, text: str, *items: MediaModel) -> None:
+    """"category:photo" as the server stores it, for a test that makes its own rows: made if new, and given to these"""
+    namespace, name = text.split(":")
+    if namespace == "category":
+        category = session.scalar(select(Category).where(Category.name == name)) or Category(name=name)
+        session.add(category)
+        session.flush()
+        for item in items:
+            item.media.category_id = category.id
+        return
+
+    namespace_id = session.scalars(select(Namespace.id).where(Namespace.name == namespace)).one()
+    of_name = select(Tag).where(Tag.namespace_id == namespace_id, Tag.name == name)
+    tag = session.scalar(of_name) or Tag(namespace_id=namespace_id, name=name)
+    session.add(tag)
+    session.flush()
+    for item in items:
+        if namespace == "author":
+            session.execute(insert(media_tag).values(media_id=item.media_id, tag_id=tag.id))
+        else:
+            session.execute(insert(item_tag).values(item_id=item.id, tag_id=tag.id))
 
 
 def raised_problem(action: Callable[[], object]) -> Problem:

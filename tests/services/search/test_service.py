@@ -4,16 +4,16 @@
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import select, true
+from sqlalchemy import true
 
 from photobook_db.db import Database
 from photobook_db.db._connection import shuffled_position
-from photobook_db.db.models import Media, MediaItem, Namespace, Tag
+from photobook_db.db.models import Media, MediaItem
 from photobook_db.services.search import Order, SearchPage, SearchRequest, SearchService, Sort
 from photobook_db.utils.cursor import encode_cursor
 from photobook_db.utils.problems import Problem
 
-from ...helpers import NAMESPACES, link_tag
+from ...helpers import NAMESPACES, store_tag
 
 FIRST_DAY = datetime(2025, 1, 1, 12, 0)
 
@@ -38,15 +38,7 @@ def add_media(database: Database, number: int, taken_at: datetime, tags: list[st
         session.add(image)
         session.flush()
         for tag_text in tags:
-            namespace, name = tag_text.split(":")
-            namespace_id = session.scalars(select(Namespace.id).where(Namespace.name == namespace)).one()
-            tag = session.scalars(select(Tag).where(Tag.namespace_id == namespace_id, Tag.name == name)).first()
-            if tag is None:
-                tag = Tag(namespace_id=namespace_id, name=name)
-                session.add(tag)
-                session.flush()
-
-            link_tag(session, image, tag.id)
+            store_tag(session, tag_text, image)
 
         session.commit()
         return image.id

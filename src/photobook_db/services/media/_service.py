@@ -11,10 +11,10 @@ from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from photobook_db.db import Database
+from photobook_db.db import Database, lock_for_writing
 from photobook_db.db.models import (
-    MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Deletion, Media, MediaItem, Namespace, Tag, TagImplication, User,
-    item_tag, media_tag,
+    MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Category, Deletion, Media, MediaItem, Namespace, Tag, TagImplication,
+    User, item_tag,
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.albums import follow_renamed_tag, merge_into
@@ -73,6 +73,7 @@ from photobook_db.services.tags import (
     TagsService,
     MergedImplications,
     YEAR_TAG_PATTERN,
+    category_id_of,
     is_tag,
     merged_implications,
     normalized_tag_name,
@@ -225,6 +226,9 @@ class MediaService:
         Files are not moved: returns the changed media ids, for a relayout. The new tag keeps the time the old one was
         added; a media item that had both keeps the new one's. A renamed album keeps its order and all said about it; a
         merged one's media follow the other album's, in their order, as do its tags. Raises 404 not_found."""
+        if old_tag.namespace == CATEGORY_NAMESPACE:
+            return self._replace_category(old_tag, new_tag)
+
         with self._database.session() as session:
             old_tag_id = session.scalar(tag_id_query(is_tag(old_tag)))
             if old_tag_id is None:
@@ -233,7 +237,7 @@ class MediaService:
             additions = [] if new_tag is None else [new_tag]
             is_merge = new_tag is not None and session.scalar(tag_id_query(is_tag(new_tag))) is not None
             # The new tag exists afterwards, even if no media item had the old one.
-            new_tag_ids = tag_ids_of(session, additions)
+            new_tag_ids = list(tag_ids_of(session, additions).values())
             keep_level(session, old_tag_id, new_tag_ids)
             # The media of the new tag too: it may imply more now.
             tagged_ids = select(tag_links.c.item_id).where(tag_links.c.tag_id.in_([old_tag_id, *new_tag_ids]))
@@ -273,6 +277,39 @@ class MediaService:
                 session.execute(rated.values(rating_id=new_tag_ids[0]))
 
             session.execute(delete(Tag).where(Tag.id == old_tag_id))
+            session.commit()
+
+        return changed_ids
+
+    def _replace_category(self, old: TagName, new: TagName | None) -> list[int]:
+        """As replace_tag(). A renamed one keeps its place among the categories. The tagger's tags stay, as the items
+        do not go to another category; they go with a deleted one."""
+        with self._database.session() as session:
+            lock_for_writing(session)
+            old_id = category_id_of(session, old.name)
+            if old_id is None:
+                raise Problem(404, "not_found", "Tag not found")
+
+            items = _media_of_category(old)
+            if new is None:
+                item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(items))).all()
+                changed_ids = self.change_tags_in(session, item_rows, items, [], {old}, no_check)
+            else:
+                changed_ids = list(session.scalars(items))
+                session.execute(
+                    update(MediaItem.__table__)
+                    .where(MediaItem.__table__.c.id.in_(items))
+                    .values(updated_at=utc_now())
+                )
+                self.tell("tags", changed_ids)
+
+            new_id = None if new is None else category_id_of(session, new.name)
+            if new is not None and new_id is None:
+                session.execute(update(Category).where(Category.id == old_id).values(name=new.name))
+            else:
+                session.execute(update(Media).where(Media.category_id == old_id).values(category_id=new_id))
+                session.execute(delete(Category).where(Category.id == old_id))
+
             session.commit()
 
         return changed_ids
@@ -475,7 +512,7 @@ class MediaService:
             links = [
                 (media.id, tag, "owner" if follows_from_owners(tag, tags) else "user") for tag in completed
             ]
-            add_tag_links(session, links, dict(zip(completed, tag_ids_of(session, completed))))
+            add_tag_links(session, links, tag_ids_of(session, completed))
             session.commit()
             record = record_of(session, media)
 
@@ -575,11 +612,10 @@ class MediaService:
     def categories_of(self, item_ids: Collection[int]) -> dict[int, TagName]:
         """Of those of the media that have a category and are not deleted."""
         query = (
-            select(MediaItem.id, Tag.name)
-            .join(media_tag, media_tag.c.media_id == MediaItem.media_id)
-            .join(Tag, Tag.id == media_tag.c.tag_id)
-            .join(Namespace, Namespace.id == Tag.namespace_id)
-            .where(Namespace.name == CATEGORY_NAMESPACE, NOT_DELETED)
+            select(MediaItem.id, Category.name)
+            .join(Media, Media.id == MediaItem.media_id)
+            .join(Category, Category.id == Media.category_id)
+            .where(NOT_DELETED)
         )
         with self._database.session() as session:
             return {
@@ -741,7 +777,7 @@ class MediaService:
         merged = self._merge_plan(session, old_tag, new_tag, item_ids)
         table = TagImplication.__table__
         for tag, implied in merged.dropped:
-            tag_id, implied_id = tag_ids_of(session, [tag, implied])
+            tag_id, implied_id = tag_ids_of(session, [tag, implied]).values()
             session.execute(delete(table).where(table.c.tag_id == tag_id, table.c.implied_tag_id == implied_id))
         # Moved, not added again: they keep the time they were added, so their order.
         session.execute(update(table).where(table.c.tag_id == old_tag_id).values(tag_id=new_tag_id))
@@ -808,8 +844,7 @@ def _with_automatic_tags(category: TagName | None) -> Select[tuple[int]]:
 
 def _media_of_category(category: TagName) -> Select[tuple[int]]:
     """The ids of the items of that category, deleted ones too."""
-    category_id = tag_id_query(is_tag(category)).scalar_subquery()
-    media_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id == category_id)
+    media_ids = select(Media.id).join(Category, Category.id == Media.category_id).where(Category.name == category.name)
     return select(MediaItem.id).where(MediaItem.media_id.in_(media_ids))
 
 

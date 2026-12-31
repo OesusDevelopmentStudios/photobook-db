@@ -7,13 +7,13 @@ import pytest
 from sqlalchemy import delete, select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, MediaItem, Namespace, Tag, User
+from photobook_db.db.models import Media, MediaItem, User
 from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.auth import AuthService, Role, UserInfo, UserLimits
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.utils.problems import Problem
 
-from ...helpers import NAMESPACES, PASSWORD, link_tag
+from ...helpers import NAMESPACES, PASSWORD, store_tag
 
 # name → (tags, taken_at)
 LIBRARY = {
@@ -51,10 +51,6 @@ def users(auth: AuthService) -> dict[str, UserInfo]:
 @pytest.fixture
 def library(database: Database) -> Database:
     with database.session() as session:
-        namespace_rows = session.execute(select(Namespace.name, Namespace.id))
-        namespace_ids = {name: namespace_id for name, namespace_id in namespace_rows}
-        existing = session.execute(select(Namespace.name, Tag.name, Tag.id).join(Tag, Tag.namespace_id == Namespace.id))
-        tag_ids = {f"{namespace}:{name}": tag_id for namespace, name, tag_id in existing}  # e.g. the ratings
         for number, (name, (tag_texts, taken_at)) in enumerate(LIBRARY.items()):
             image = MediaItem(
                 media=Media(),
@@ -65,14 +61,7 @@ def library(database: Database) -> Database:
             session.add(image)
             session.flush()
             for tag_text in tag_texts:
-                if tag_text not in tag_ids:
-                    namespace, tag_name = tag_text.split(":")
-                    tag = Tag(namespace_id=namespace_ids[namespace], name=tag_name)
-                    session.add(tag)
-                    session.flush()
-                    tag_ids[tag_text] = tag.id
-
-                link_tag(session, image, tag_ids[tag_text])
+                store_tag(session, tag_text, image)
 
         session.commit()
 

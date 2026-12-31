@@ -7,10 +7,10 @@ import pytest
 from sqlalchemy import select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, MediaItem, Namespace, Tag
+from photobook_db.db.models import Deletion, Media, MediaItem
 from photobook_db.services.tags import TagName, TagSort, TagsService
 
-from ...helpers import link_tag
+from ...helpers import store_tag
 
 # tag → number of media that carry it
 TAGGED_IMAGES = {
@@ -24,20 +24,15 @@ TAGGED_IMAGES = {
 }
 
 
-def add_tagged_media(database: Database, image_counts: dict[str, int]) -> None:
+def add_tagged_media(database: Database, image_counts: dict[str, int], first_number: int = 0) -> None:
     with database.session() as session:
-        namespace_rows = session.execute(select(Namespace.name, Namespace.id))
-        namespace_ids = {name: namespace_id for name, namespace_id in namespace_rows}
-        for image_number, (tag_text, image_count) in enumerate(image_counts.items()):
-            namespace_name, name = tag_text.split(":")
-            tag = Tag(namespace_id=namespace_ids[namespace_name], name=name)
-            session.add(tag)
-            session.flush()
+        for image_number, (tag_text, image_count) in enumerate(image_counts.items(), first_number):
+            store_tag(session, tag_text)
             for copy_number in range(image_count):
                 image = new_image(f"{image_number:02}{copy_number:02}")
                 session.add(image)
                 session.flush()
-                link_tag(session, image, tag.id)
+                store_tag(session, tag_text, image)
 
         session.commit()
 
@@ -103,6 +98,63 @@ def test_sorts_also_across_pages(tags: TagsService, sort: TagSort, expected: lis
         cursor = page.next_cursor
 
     assert (found, cursor) == (everything, None)
+
+
+CATEGORIES = {"category:samples": 2, "category:sam": 1}
+
+
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [
+        (TagSort.MOST_USED, ["author:sample_artist", "category:samples", "general:samurai", "author:sam_winchester",
+                             "category:sam"]),
+        (TagSort.LEAST_USED, ["author:sam_winchester", "category:sam", "category:samples", "general:samurai",
+                              "author:sample_artist"]),
+        (TagSort.NAME, ["author:sam_winchester", "author:sample_artist", "category:sam", "category:samples",
+                        "general:samurai"]),
+    ],
+)
+@pytest.mark.parametrize("limit", [1, 2, 5])
+def test_categories_stand_among_the_tags_on_every_page(
+    database: Database, tags: TagsService, sort: TagSort, expected: list[str], limit: int
+) -> None:
+    add_tagged_media(database, CATEGORIES, first_number=50)
+
+    found: list[str] = []
+    cursor = None
+    while cursor is not None or not found:
+        page = tags.tag_page("sam", limit=limit, cursor=cursor, sort=sort)
+        assert 0 < len(page.items) <= limit
+        assert len(found) < len(expected)  # or pages that repeat would go on forever
+        found += [str(match.tag) for match in page.items]
+        cursor = page.next_cursor
+
+    assert found == expected
+
+
+def test_a_hidden_category_is_not_suggested(database: Database, tags: TagsService) -> None:
+    add_tagged_media(database, CATEGORIES, first_number=50)
+    hidden = TagName("category", "samples")
+
+    found = tags.tag_page("sam", namespace="category", is_hidden=lambda tag: tag == hidden).items
+
+    assert [str(match.tag) for match in found] == ["category:sam"]
+
+
+def test_deleted_items_do_not_count_for_their_category(database: Database, tags: TagsService) -> None:
+    add_tagged_media(database, CATEGORIES, first_number=50)
+    with database.session() as session:
+        deletion = Deletion(created_at=datetime(2026, 12, 1))
+        session.add(deletion)
+        session.flush()
+        item = session.scalars(select(MediaItem).where(MediaItem.original_filename == "5000.jpg")).one()
+        item.deletion_id = deletion.id
+        session.commit()
+
+    samples = TagName("category", "samples")
+    assert tags.media_count(samples) == 1
+    assert [count.media_count for count in tags.media_counts([samples, TagName("general", "samurai")])] == [1, 2]
+    assert tags.namespace_usage("category") == (4, 2)  # with photo and artwork, which nothing has
 
 
 @pytest.mark.parametrize(

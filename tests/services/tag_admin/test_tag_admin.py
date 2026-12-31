@@ -110,6 +110,34 @@ def test_a_tag_stays_in_its_namespace(library: Library, old_tag: str, new_tag: s
     assert library.exists(old_tag)
 
 
+@pytest.mark.parametrize(
+    ("new_name", "categories"), [("sketch", ["sketch", "artwork"]), ("artwork", ["artwork"])], ids=["rename", "merge"]
+)
+def test_a_renamed_or_merged_category_is_that_of_its_items(
+    library: Library, new_name: str, categories: list[str]
+) -> None:
+    """A renamed one keeps its place among the categories."""
+    image, other = library.add_media("red", ("category:photo", "beach")), library.add_media("blue")
+
+    _new_tag, job = library.rename("category:photo", f"category:{new_name}")
+
+    library.wait_for(job)
+    assert library.tags_of(image) == [f"category:{new_name}", "general:beach"]
+    assert library.tags_of(other) == []
+    assert library.folder_of(image) == f"{new_name}/_unknown/2024"
+    assert library.tags.fixed_values()["category"] == categories
+
+
+def test_a_deleted_category_leaves_its_items_without_one(library: Library) -> None:
+    image = library.add_media("red", ("category:photo", "beach"))
+
+    library.wait_for(library.delete("category:photo"))
+
+    assert library.tags_of(image) == ["general:beach"]
+    assert library.tags.fixed_values()["category"] == ["artwork"]
+    assert raised_problem(lambda: library.media.replace_tag(TagName("category", "photo"), None)).status == 404
+
+
 def test_tag_without_media_is_renamed_too(library: Library) -> None:
     image = library.add_media("red", ("sunset",))
     library.media.change_tags(image.id, add_tags=[], remove_tags=["sunset"], restrictions=Restrictions([]))

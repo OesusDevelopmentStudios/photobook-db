@@ -305,11 +305,8 @@ class TagAdmin:
             self._access.follow_rating_merge(old_tag, new_tag)
 
         self._rewrite_terms(lambda term: renamed_in_term(term, old_tag, new_tag, namesakes))
-        if old_tag.namespace == CATEGORY_NAMESPACE:
-            if not self._tags.tag_exists(new_tag):
-                self._tags.create_tag(new_tag)
-
-            self._auto_tagging.follow_category_rename(old_tag, new_tag)
+        if old_tag.namespace == CATEGORY_NAMESPACE and self._tags.tag_exists(new_tag):
+            self._auto_tagging.follow_category_merge(old_tag, new_tag)
 
         changed_ids = self._media.replace_tag(old_tag, new_tag)
         if old_tag.namespace == CATEGORY_NAMESPACE:

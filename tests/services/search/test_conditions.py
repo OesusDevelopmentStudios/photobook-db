@@ -9,11 +9,11 @@ import pytest
 from sqlalchemy import select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, MediaItem, Namespace, Tag
+from photobook_db.db.models import Media, MediaItem
 from photobook_db.services.search import TagMatch, matching_condition, parse_query, tag_matches
 from photobook_db.services.tags import TagName
 
-from ...helpers import NAMESPACES, link_tag
+from ...helpers import NAMESPACES, store_tag
 
 # name → (tags, taken_at)
 LIBRARY = {
@@ -37,10 +37,6 @@ LIBRARY = {
 @pytest.fixture
 def library(database: Database) -> Database:
     with database.session() as session:
-        namespace_rows = session.execute(select(Namespace.name, Namespace.id))
-        namespace_ids = {name: namespace_id for name, namespace_id in namespace_rows}
-        existing = session.execute(select(Namespace.name, Tag.name, Tag.id).join(Tag, Tag.namespace_id == Namespace.id))
-        tag_ids = {f"{namespace}:{name}": tag_id for namespace, name, tag_id in existing}  # e.g. the ratings
         for number, (name, (tags, taken_at)) in enumerate(LIBRARY.items()):
             image = MediaItem(
                 media=Media(),
@@ -59,14 +55,7 @@ def library(database: Database) -> Database:
             session.add(image)
             session.flush()
             for tag_text in tags:
-                if tag_text not in tag_ids:
-                    namespace, tag_name = tag_text.split(":")
-                    tag = Tag(namespace_id=namespace_ids[namespace], name=tag_name)
-                    session.add(tag)
-                    session.flush()
-                    tag_ids[tag_text] = tag.id
-
-                link_tag(session, image, tag_ids[tag_text])
+                store_tag(session, tag_text, image)
 
         session.commit()
 
@@ -95,6 +84,9 @@ def found(database: Database, query: str) -> set[str]:
         ("character:*", {"family"}),
         ("(category:photo,rating:public)|(category:artwork,author:sample_artist)", {"beach", "family", "sunset_art"}),
         ("(category:photo,-rating:public)|category:artwork", {"sunset_art", "duo"}),
+        ("category:art*", {"sunset_art", "duo"}),
+        ("-category:*", {"untagged"}),
+        ("category:photo@sample_studio", set()),  # categories have no owners
         ("year:2025", {"sunset_art", "duo", "family"}),
         ("year:2024|2023", {"beach", "untagged"}),
         ("month:2025-07", {"family"}),

@@ -218,6 +218,8 @@ def test_a_renamed_category_keeps_its_settings(library: Library) -> None:
 
     library.rename("category:scraps", "category:notes")
 
+    assert category(library, "photo").mode == "off"
+
     renamed = category(library, "notes")
     assert (renamed.mode, renamed.model, renamed.skip, renamed.never) == ("tagging", "photos", ["general:sketch"], [])
 

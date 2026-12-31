@@ -111,6 +111,31 @@ def test_counts_leave_out_deleted_variants(library: Library, variants: VariantsS
     assert library.tags.media_count(TagName("author", "sample_artist")) == 2
 
 
+@pytest.mark.parametrize("new_tag", ["category:sketch", "category:photo"], ids=["rename", "merge"])
+def test_the_taggers_tags_stay_when_their_category_is_renamed_or_merged(library: Library, new_tag: str) -> None:
+    item = library.add_media("red", ("beach",)).id
+    library.give(item, "auto", "general:beach")
+    told: list[tuple[str, list[int]]] = []
+    library.media.add_listener(lambda event, item_ids: told.append((event, item_ids)))
+    before = library.media.get_media(item).updated_at
+
+    library.rename("category:artwork", new_tag)
+
+    assert library.origins(item) == {"general:beach": "auto"}
+    assert shared(library, item) == [new_tag]
+    assert told == [("tags", [item])]
+    assert library.media.get_media(item).updated_at > before
+
+
+def test_a_deleted_category_takes_the_taggers_tags_with_it(library: Library) -> None:
+    item = library.add_media("red", ("beach", "sea")).id
+    library.give(item, "auto", "general:beach")
+
+    library.media.replace_tag(TagName("category", "artwork"), None)
+
+    assert library.origins(item) == {"general:sea": "user"}
+
+
 def test_a_renamed_or_merged_author_is_that_of_all_variants(library: Library, variants: VariantsService) -> None:
     items = [library.add_media(colour, ("author:old_name", "author:sample_artist")).id for colour in ("red", "green")]
     variants.link(items, EVERYTHING)

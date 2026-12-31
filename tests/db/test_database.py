@@ -19,6 +19,8 @@ from photobook_db.db._connection import create_sqlite_engine
 from photobook_db.db._migrations import migrate as migrate_database
 from photobook_db.db.models import Base, Media, MediaItem, Namespace, Tag, item_tag
 
+from ..helpers import store_tag
+
 
 @pytest.fixture
 def database_path(tmp_path: Path) -> Path:
@@ -403,14 +405,8 @@ def test_undoing_0_2_0_gives_back_the_0_1_0_database(database_path: Path, tmp_pa
 def test_undoing_0_2_0_drops_meta_and_the_values_no_photo_has(database: Database, database_path: Path) -> None:
     media_id = add_media_with_tag(database)  # general:summer
     with database.session() as session:
-        for namespace, name in [("rating", "public"), ("category", "photo"), ("meta", "hi_res")]:
-            tag = session.scalars(select(Tag).join(Namespace).where(Namespace.name == namespace, Tag.name == name))
-            found = tag.one_or_none() or Tag(
-                namespace_id=session.scalars(select(Namespace.id).where(Namespace.name == namespace)).one(), name=name
-            )
-            session.add(found)
-            session.flush()
-            session.execute(item_tag.insert().values(item_id=media_id, tag_id=found.id, added_at=now()))
+        for tag in ("rating:public", "category:photo", "meta:hi_res"):
+            store_tag(session, tag, session.get_one(MediaItem, media_id))
         session.commit()
     database.close()
 
@@ -419,7 +415,7 @@ def test_undoing_0_2_0_drops_meta_and_the_values_no_photo_has(database: Database
     assert rows(database_path, (
         "SELECT namespace.name || ':' || tag.name FROM image_tag JOIN tag ON tag.id = image_tag.tag_id "
         "JOIN namespace ON namespace.id = tag.namespace_id ORDER BY tag.id"
-    )) == [("rating:public",), ("category:photo",), ("general:summer",)]
+    )) == [("rating:public",), ("general:summer",), ("category:photo",)]
     assert "meta" not in {name for (name,) in rows(database_path, "SELECT name FROM namespace")}
     assert tag_names(database_path, "rating") == ["public"]  # private was a value only
     assert tag_names(database_path, "category") == ["photo"]  # so was artwork
@@ -1095,7 +1091,7 @@ def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_pa
     assert rows(database_path, "SELECT kind FROM job") == []
 
 
-RELEASE_0_5_0 = "0010_shared_tags"
+RELEASE_0_5_0 = "0011_category"
 # The tables that hold files or point to them, by their names in 0.4.0, with their names now
 RENAMED_TABLES = {
     "media": "media_item", "media_tag": "item_tag", "file_move": "file_move", "auto_tag_block": "auto_tag_block",
@@ -1210,20 +1206,19 @@ def test_the_update_to_0_5_0_takes_authors_and_categories_out_of_implications(da
     assert rows(database_path, "SELECT tag_id, implied_tag_id FROM tag_implication") == [(90, 91)]
 
 
-def add_variants(database_path: Path, *variants: tuple[str, str], deleted: tuple[int, ...] = ()) -> dict[int, str]:
+def add_variants(database_path: Path, *variants: tuple[str, str], deleted: tuple[int, ...] = ()) -> None:
     """A 0.4.0 database whose items 1, 2… are variants of each other in this order, each with its authors and its
-    category, as "ab" and "p". Gives the tags' letters by id."""
+    category, as "ab" and "p"."""
     add_ratings(database_path)
     migrate(database_path, RELEASE_0_4_0)
     namespaces = dict(rows(database_path, "SELECT name, id FROM namespace"))
-    letters = {90: "a", 91: "b", 92: "p", 93: "q"}
-    tag_ids = {letter: tag_id for tag_id, letter in letters.items()}
+    tag_ids = {"a": 90, "b": 91, "p": 92, "q": 93}
     execute(
         database_path,
         f"DELETE FROM media_tag WHERE tag_id IN (SELECT id FROM tag WHERE namespace_id = {namespaces['category']})",
         *(f"INSERT INTO tag (id, namespace_id, name) VALUES ({tag_id}, "
           f"{namespaces['author' if letter in 'ab' else 'category']}, 'sample_{letter}')"
-          for tag_id, letter in letters.items()),
+          for letter, tag_id in tag_ids.items()),
         "INSERT INTO deletion (id, created_at) VALUES (5, '2026-04-01')",
         *(f"UPDATE media SET deletion_id = 5 WHERE id = {item}" for item in deleted),
         *(f"UPDATE media SET variant_group = 1, variant_rank = {item - 1} WHERE id = {item}"
@@ -1232,7 +1227,6 @@ def add_variants(database_path: Path, *variants: tuple[str, str], deleted: tuple
           f"VALUES ({item}, {tag_ids[letter]}, '2026-03-01', '{'auto' if item == 1 else 'user'}')"
           for item, (authors, category) in enumerate(variants, start=1) for letter in authors + category),
     )
-    return letters
 
 
 @pytest.mark.parametrize(
@@ -1250,7 +1244,7 @@ def add_variants(database_path: Path, *variants: tuple[str, str], deleted: tuple
 def test_the_update_to_0_5_0_splits_variants_that_differ_in_what_they_share(
     database_path: Path, variants: list[tuple[str, str]], deleted: tuple[int, ...], expected: dict[tuple[int, ...], str]
 ) -> None:
-    letters = add_variants(database_path, *variants, deleted=deleted)
+    add_variants(database_path, *variants, deleted=deleted)
 
     migrate(database_path, RELEASE_0_5_0)
 
@@ -1258,8 +1252,10 @@ def test_the_update_to_0_5_0_splits_variants_that_differ_in_what_they_share(
     for media_id, item in rows(database_path, "SELECT media_id, id FROM media_item WHERE id <= 3 ORDER BY rank, id"):
         found.setdefault(media_id, []).append(item)
     shared = {
-        tuple(items): "".join(letters[tag_id] for (tag_id,) in rows(
-            database_path, f"SELECT tag_id FROM media_tag WHERE media_id = {media_id} ORDER BY tag_id"
+        tuple(items): "".join(name.removeprefix("sample_") for (name,) in rows(
+            database_path, f"SELECT name FROM media_tag JOIN tag ON tag.id = tag_id WHERE media_id = {media_id} "
+            f"UNION ALL SELECT name FROM media JOIN category ON category.id = category_id WHERE media.id = {media_id} "
+            "ORDER BY name"
         ))
         for media_id, items in found.items()
     }
@@ -1277,12 +1273,67 @@ def test_undoing_0_5_0_gives_every_variant_what_they_shared(database_path: Path)
 
     migrate(database_path, RELEASE_0_4_0, downgrade=True)
 
-    links = "SELECT media_id, tag_id, origin FROM media_tag WHERE tag_id >= 90 ORDER BY 1, 2"
+    links = (
+        "SELECT media_id, name, origin FROM media_tag JOIN tag ON tag.id = tag_id WHERE name LIKE 'sample_%' "
+        "ORDER BY 1, 2"
+    )
     assert rows(database_path, links) == [
-        (1, 90, "auto"), (1, 92, "user"), (2, 90, "auto"), (2, 92, "user"), (3, 91, "user"), (3, 92, "user")
+        (1, "sample_a", "auto"), (1, "sample_p", "user"), (2, "sample_a", "auto"), (2, "sample_p", "user"),
+        (3, "sample_b", "user"), (3, "sample_p", "user"),
     ]
     groups = "SELECT id FROM media WHERE variant_group IS NOT NULL ORDER BY variant_rank"
     assert rows(database_path, groups) == [(1,), (2,)]
+
+
+def add_0_4_0_categories(database_path: Path) -> None:
+    """Three, the last first by name; the tagger is on in photo; a general tag and an author have a category's name."""
+    add_0_4_0_rows(database_path)
+    add_category_settings(database_path)
+    execute(
+        database_path,
+        "INSERT INTO tag (id, namespace_id, name) SELECT 90, id, 'archive' FROM namespace WHERE name = 'category'",
+        "INSERT INTO tag (id, namespace_id, name) SELECT 91, id, 'photo' FROM namespace WHERE name = 'general'",
+        "INSERT INTO tag (id, namespace_id, name) SELECT 92, id, 'archive' FROM namespace WHERE name = 'author'",
+        "INSERT INTO media_tag (media_id, tag_id, added_at) "
+        "VALUES (1, 90, '2026-03-01'), (2, 91, '2026-03-01'), (2, 92, '2026-03-01')",
+        "INSERT INTO auto_tag_block (media_id, tag_id, created_at) VALUES (2, 90, '2026-03-05')",
+    )
+
+
+CATEGORY_TAGS = "SELECT tag.id FROM tag JOIN namespace ON namespace.id = namespace_id WHERE namespace.name = 'category'"
+
+
+def test_the_update_to_0_5_0_moves_the_categories_into_a_table_of_their_own(database_path: Path) -> None:
+    add_0_4_0_categories(database_path)
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    assert rows(database_path, "SELECT name FROM category ORDER BY id") == [("photo",), ("artwork",), ("archive",)]
+    assert rows(database_path, CATEGORY_TAGS) == []
+    of_items = (
+        "SELECT media_item.id, category.name FROM media_item JOIN media ON media.id = media_id "
+        "JOIN category ON category.id = category_id ORDER BY 1"
+    )
+    assert rows(database_path, of_items) == [(1, "archive"), (3, "archive")]  # they are variants
+    assert rows(database_path, "SELECT item_id FROM item_tag WHERE tag_id = 91") == [(2,)]
+    settings = "SELECT name, mode, model, kind, term FROM category JOIN auto_tag_category ON category_id = id " \
+        "JOIN auto_tag_term USING (category_id)"
+    assert rows(database_path, settings) == [("photo", "tagging", "photos", "never", "rating:*")]
+
+
+def test_undoing_0_5_0_makes_the_categories_tags_again(database_path: Path) -> None:
+    add_0_4_0_categories(database_path)
+    migrate(database_path, RELEASE_0_5_0)
+
+    migrate(database_path, RELEASE_0_4_0, downgrade=True)
+
+    assert tag_names(database_path, "category") == ["photo", "artwork", "archive"]
+    links = "SELECT media_id, namespace.name FROM media_tag JOIN tag ON tag.id = tag_id " \
+        "JOIN namespace ON namespace.id = namespace_id WHERE tag.name = 'archive' ORDER BY 1"
+    assert rows(database_path, links) == [(1, "category"), (2, "author"), (3, "category")]
+    settings = f"SELECT name, mode, model, kind, term FROM ({CATEGORY_TAGS}) AS of JOIN tag ON tag.id = of.id " \
+        "JOIN auto_tag_category ON category_tag_id = tag.id JOIN auto_tag_term USING (category_tag_id)"
+    assert rows(database_path, settings) == [("photo", "tagging", "photos", "never", "rating:*")]
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:
@@ -1292,11 +1343,11 @@ def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: 
 @pytest.mark.parametrize(
     "statement",
     [
-        "INSERT INTO auto_tag_category (category_tag_id, mode) SELECT id, 'sometimes' FROM tag LIMIT 1",
-        "INSERT INTO auto_tag_category (category_tag_id, mode, model) SELECT id, 'off', 'paintings' FROM tag LIMIT 1",
-        "INSERT INTO auto_tag_category (category_tag_id, mode) SELECT id, 'off' FROM tag LIMIT 1; "
-        "INSERT INTO auto_tag_term (category_tag_id, kind, term) "
-        "SELECT category_tag_id, 'maybe', 'x' FROM auto_tag_category",
+        "INSERT INTO auto_tag_category (category_id, mode) SELECT id, 'sometimes' FROM category LIMIT 1",
+        "INSERT INTO auto_tag_category (category_id, mode, model) SELECT id, 'off', 'paintings' FROM category LIMIT 1",
+        "INSERT INTO auto_tag_category (category_id, mode) SELECT id, 'off' FROM category LIMIT 1; "
+        "INSERT INTO auto_tag_term (category_id, kind, term) "
+        "SELECT category_id, 'maybe', 'x' FROM auto_tag_category",
     ],
 )
 def test_refuses_unknown_modes_models_and_kinds(database: Database, statement: str) -> None:

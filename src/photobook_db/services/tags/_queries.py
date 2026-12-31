@@ -4,7 +4,7 @@
 """Query parts for tags with their owners, shared with the media service, which stores the media's tags."""
 
 from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, or_, select, union_all
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
 from photobook_db.db.models import Album, MediaItem, Namespace, Tag, TagImplication, item_tag, media_tag
 from photobook_db.services.tags._names import TagName
@@ -14,7 +14,7 @@ ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
 AUTHOR_NAMESPACE = "author"
 CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
 COPYRIGHT_NAMESPACE = "copyright"  # its tags are the owners of other tags
-SHARED_NAMESPACES = (AUTHOR_NAMESPACE, CATEGORY_NAMESPACE)  # a media's variants have these tags together: media_tag
+SHARED_NAMESPACES = (AUTHOR_NAMESPACE, CATEGORY_NAMESPACE)  # a media's variants have these together
 
 _LAST_CHARACTER = "\U0010ffff"  # sorts after every other character
 
@@ -22,7 +22,7 @@ _LAST_CHARACTER = "\U0010ffff"  # sorts after every other character
 Owner = aliased(Tag, name="owner")
 
 _Variant = aliased(MediaItem, name="variant")
-# Every tag of every item: its own, and those it shares with its variants
+# Every tag of every item: its own, and those it shares with its variants; not its category, which is no row of Tag
 tag_links = union_all(
     select(item_tag.c.item_id, item_tag.c.tag_id, item_tag.c.origin),
     select(_Variant.id, media_tag.c.tag_id, media_tag.c.origin).join(
@@ -51,9 +51,9 @@ def is_tag(tag: TagName) -> ColumnElement[bool]:
     return and_(Namespace.name == tag.namespace, Tag.name == tag.name, owned_by(tag.owner))
 
 
-def name_starts_with(prefix: str) -> ColumnElement[bool]:
+def name_starts_with(prefix: str, name: InstrumentedAttribute[str] = Tag.name) -> ColumnElement[bool]:
     """A range, which uses the index. Not LIKE: '_' is in many tag names and would be a wildcard there."""
-    return and_(Tag.name >= prefix, Tag.name < prefix + _LAST_CHARACTER)
+    return and_(name >= prefix, name < prefix + _LAST_CHARACTER)
 
 
 def owned_by(owner: str | None) -> ColumnElement[bool]:
@@ -136,7 +136,10 @@ def new_tag_id(
     session: Session, namespace: str, name: str, owner_id: int | None = None, level: int | None = None
 ) -> int:
     """The only place that makes tags: an album: tag comes with its album. Does not commit; fails with IntegrityError if
-    the tag exists."""
+    the tag exists. Not for categories, which are no rows of Tag."""
+    if namespace == CATEGORY_NAMESPACE:
+        raise ValueError(f"A category is not stored as a tag: {name}")
+
     namespace_id = session.scalar(select(Namespace.id).where(Namespace.name == namespace))
     tag = Tag(namespace_id=namespace_id, name=name, owner_id=owner_id, level=level)
     session.add(tag)

@@ -11,7 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, MediaItem, Namespace, Tag, TagImplication, item_tag, media_tag
+from photobook_db.db.models import (
+    NOT_DELETED, Category, MediaItem, Namespace, Tag, TagImplication, item_tag, media_tag,
+)
+from photobook_db.services.tags._categories import category_counts, category_id_of, new_category_id
 from photobook_db.services.tags._names import (
     TagName,
     normalized_name_prefix,
@@ -23,6 +26,7 @@ from photobook_db.services.tags._names import (
 )
 from photobook_db.services.tags._queries import (
     ALBUM_NAMESPACE,
+    CATEGORY_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     Owner,
     is_tag,
@@ -163,6 +167,8 @@ class TagsService:
             for namespace_name, tag_name in session.execute(query):
                 values[namespace_name].append(tag_name)
 
+            values[CATEGORY_NAMESPACE] = list(session.scalars(select(Category.name).order_by(Category.id)))
+
         return values
 
     def ratings(self) -> list[TagName]:
@@ -199,6 +205,9 @@ class TagsService:
 
     def tag_exists(self, tag: TagName) -> bool:
         with self._database.session() as session:
+            if tag.namespace == CATEGORY_NAMESPACE:
+                return category_id_of(session, tag.name) is not None
+
             return session.scalar(tag_id_query(is_tag(tag))) is not None
 
     def implications(self) -> dict[TagName, list[TagName]]:
@@ -317,6 +326,9 @@ class TagsService:
         """Counts all media, also hidden ones, but not deleted ones; None if the tag does not exist."""
         tags = select(_MEDIA_COUNT).select_from(Tag).join(Namespace, Tag.namespace_id == Namespace.id)
         with self._database.session() as session:
+            if tag.namespace == CATEGORY_NAMESPACE:
+                return category_counts(session, Category.name == tag.name).get(tag.name)
+
             return session.scalar(_with_deleted_links(tags).where(is_tag(tag)))
 
     def media_counts(self, tags: list[TagName]) -> list[TagCount]:
@@ -331,10 +343,14 @@ class TagsService:
                 .join(Namespace, Tag.namespace_id == Namespace.id)
             )
         ).where(or_(*(is_tag(tag) for tag in dict.fromkeys(tags))))
+        categories = [tag.name for tag in tags if tag.namespace == CATEGORY_NAMESPACE]
         with self._database.session() as session:
             counts = {
                 TagName(namespace, name, owner): count for namespace, name, owner, count in session.execute(query)
             }
+            if categories:
+                in_category = category_counts(session, Category.name.in_(categories))
+                counts |= {TagName(CATEGORY_NAMESPACE, name): count for name, count in in_category.items()}
 
         return [TagCount(tag, counts.get(tag, 0)) for tag in tags]
 
@@ -367,7 +383,11 @@ class TagsService:
                 level = 0 if strictest is None else strictest + 1
 
             try:
-                new_tag_id(session, tag.namespace, tag.name, owner_tag, level)
+                if tag.namespace == CATEGORY_NAMESPACE:
+                    new_category_id(session, tag.name)
+                else:
+                    new_tag_id(session, tag.namespace, tag.name, owner_tag, level)
+
                 session.commit()
             except IntegrityError:
                 raise Problem(409, "already_exists", "Tag exists", f"The tag {tag} exists already.") from None
@@ -387,11 +407,10 @@ class TagsService:
         if len(namespaces) > 1:
             return []  # the namespace filter and the prefix's namespace disagree
 
+        only_namespace = next(iter(namespaces), None)
         if owner_prefix is not None:
-            found = self._owned_tags_starting(next(iter(namespaces), None), name_prefix, owner_prefix, is_hidden)
-            ordered = sorted(found, key=lambda one: _sort_key(one, sort))
-            later = [one for one in ordered if after is None or _sort_key(one, sort) > _sort_key(after, sort)]
-            return later[:limit]
+            owned = self._owned_tags_starting(only_namespace, name_prefix, owner_prefix, is_hidden)
+            return _sorted_after(owned, after, sort)[:limit]
 
         by_name = (Namespace.name, Tag.name, owner_sort_key())
         by_count = {TagSort.MOST_USED: [_MEDIA_COUNT.desc()], TagSort.LEAST_USED: [_MEDIA_COUNT.asc()]}.get(sort, [])
@@ -402,8 +421,8 @@ class TagsService:
                 )
             )
         ).order_by(*by_count, *by_name)
-        if namespaces:
-            query = query.where(Namespace.name == namespaces.pop())
+        if only_namespace is not None:
+            query = query.where(Namespace.name == only_namespace)
 
         if name_prefix:
             query = query.where(name_starts_with(name_prefix))
@@ -437,7 +456,19 @@ class TagsService:
 
                 offset += batch_size
 
+        if only_namespace in (None, CATEGORY_NAMESPACE):
+            categories = _sorted_after(self._categories_starting(name_prefix, is_hidden), after, sort)
+            found = sorted([*found, *categories], key=lambda one: _sort_key(one, sort))
+
         return found[:limit]
+
+    def _categories_starting(self, prefix: str, is_hidden: Callable[[TagName], bool] | None) -> list[TagCount]:
+        """All of them: an admin adds a few."""
+        with self._database.session() as session:
+            counts = category_counts(session, name_starts_with(prefix, Category.name))
+
+        found = [TagCount(TagName(CATEGORY_NAMESPACE, name), count) for name, count in counts.items()]
+        return [one for one in found if is_hidden is None or not is_hidden(one.tag)]
 
     def _owned_tags_starting(
         self, namespace: str | None, name: str, owner_prefix: str, is_hidden: Callable[[TagName], bool] | None
@@ -552,6 +583,12 @@ class TagsService:
                 raise Problem(409, "namespace_in_use", "Namespace is in use", reason)
 
     def namespace_usage(self, name: str) -> tuple[int, int]:
+        """How many tags it has, and how many items have one of them."""
+        if name == CATEGORY_NAMESPACE:
+            with self._database.session() as session:
+                counts = category_counts(session)
+                return len(counts), sum(counts.values())
+
         tag_ids = tag_id_query(Namespace.name == name)
         media_count = (
             select(func.count(tag_links.c.item_id.distinct()))
@@ -623,6 +660,11 @@ def _sort_key(tag_count: TagCount, sort: TagSort) -> tuple[int | str, ...]:
         return (-tag_count.media_count, *by_name)
 
     return (tag_count.media_count, *by_name) if sort == TagSort.LEAST_USED else by_name
+
+
+def _sorted_after(tags: list[TagCount], after: TagCount | None, sort: TagSort) -> list[TagCount]:
+    ordered = sorted(tags, key=lambda one: _sort_key(one, sort))
+    return [one for one in ordered if after is None or _sort_key(one, sort) > _sort_key(after, sort)]
 
 
 def _cursor_after(last: TagCount) -> str:

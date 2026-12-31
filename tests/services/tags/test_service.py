@@ -5,7 +5,14 @@ import pytest
 
 from photobook_db.db import Database
 from photobook_db.db.models import Namespace, Tag
-from photobook_db.services.tags import MergedImplications, TagName, TagsService, implied_tags, merged_implications
+from photobook_db.services.tags import (
+    MergedImplications,
+    TagName,
+    TagsService,
+    implied_tags,
+    merged_implications,
+    stored_tag_id,
+)
 
 from ...helpers import raised_problem, recorded_queries
 
@@ -22,6 +29,21 @@ def add_tag(database: Database, namespace_name: str, tag_name: str) -> None:
         namespace = session.query(Namespace).filter_by(name=namespace_name).one()
         session.add(Tag(namespace_id=namespace.id, name=tag_name))
         session.commit()
+
+
+def test_a_category_is_there_once_and_only_as_a_category(database: Database, tags: TagsService) -> None:
+    sketch = TagName("category", "sketch")
+    assert not tags.tag_exists(sketch) and tags.media_count(sketch) is None
+
+    tags.create_tag(sketch)
+
+    assert tags.tag_exists(sketch) and tags.media_count(sketch) == 0
+    assert tags.fixed_values()["category"] == ["photo", "artwork", "sketch"]
+    assert not tags.tag_exists(TagName("general", "sketch"))
+    problem = raised_problem(lambda: tags.create_tag(sketch))
+    assert (problem.status, problem.code) == (409, "already_exists")
+    with database.session() as session, pytest.raises(ValueError):
+        stored_tag_id(session, sketch)
 
 
 def test_refuses_tags_only_the_server_sets(tags: TagsService) -> None:

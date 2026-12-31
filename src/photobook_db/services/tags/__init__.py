@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
+from photobook_db.services.tags._categories import category_id_of, stored_category_id
 from photobook_db.services.tags._names import (
     GENERAL_NAMESPACE,
     OWNER_SEPARATOR,
@@ -68,6 +69,7 @@ __all__ = [
     "TagSort",
     "TagsService",
     "YEAR_TAG_PATTERN",
+    "category_id_of",
     "conflicting_values",
     "default_album_name",
     "implied_tags",
@@ -82,6 +84,7 @@ __all__ = [
     "owner_copyright_tags",
     "split_owner",
     "split_tag",
+    "stored_category_id",
     "stored_copyright_owners",
     "stored_implications",
     "stored_tag_id",

@@ -12,12 +12,12 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database, SettingsStore
-from photobook_db.db.models import AUTO_TAG_MODES, PICTURE_MODELS, AutoTagCategory, AutoTagTerm, Namespace, Tag
+from photobook_db.db.models import AUTO_TAG_MODES, PICTURE_MODELS, AutoTagCategory, AutoTagTerm
 from photobook_db.services.access import AccessService
 from photobook_db.services.auto_tagging._availability import HardwareCheck, Suitability
 from photobook_db.services.media import CategoryRules
 from photobook_db.services.search import TermRewrite
-from photobook_db.services.tags import CATEGORY_NAMESPACE, TagName, TagsService
+from photobook_db.services.tags import CATEGORY_NAMESPACE, TagName, TagsService, category_id_of
 from photobook_db.utils.problems import Problem, validation_error
 
 SWITCH_SETTING = "auto_tagging"  # on unless an admin turns it off; the categories are off at first
@@ -69,11 +69,11 @@ class AutoTaggingSettings:
         self._listeners.append(listener)
 
     def add_gone_listener(self, listener: Callable[[TagName], None]) -> None:
-        """Called with each category renamed, merged or deleted, once its tag is gone; it must return at once."""
+        """Called with each category renamed, merged or deleted, once its name is gone; it must return at once."""
         self._gone_listeners.append(listener)
 
     def category_gone(self, category: TagName) -> None:
-        """For the tag admin, after the category's tag went."""
+        """For the tag admin, after the category's name went."""
         for listener in self._gone_listeners:
             listener(category)
 
@@ -146,8 +146,8 @@ class AutoTaggingSettings:
         """Raises as check_category() does."""
         terms = self._checked_terms(category, mode, model, skip, never)
         with self._database.session() as session:
-            category_id = _tag_id(session, category)
-            session.merge(AutoTagCategory(category_tag_id=category_id, mode=mode, model=model))
+            category_id = category_id_of(session, category.name)
+            session.merge(AutoTagCategory(category_id=category_id, mode=mode, model=model))
             _replace_terms(session, category_id, terms)
             session.commit()
 
@@ -194,7 +194,7 @@ class AutoTaggingSettings:
         """Its picture model and terms; its mode stays. Raises 404 not_found for a tag that is no category."""
         self._check_category(category)
         with self._database.session() as session:
-            category_id = _tag_id(session, category)
+            category_id = category_id_of(session, category.name)
             row = session.get(AutoTagCategory, category_id)
             if row is None:  # never changed: it has the defaults
                 return
@@ -210,7 +210,7 @@ class AutoTaggingSettings:
         with self._database.session() as session:
             terms: dict[tuple[int, str], list[str]] = {}
             for row in session.scalars(select(AutoTagTerm)):
-                terms.setdefault((row.category_tag_id, row.kind), []).append(row.term)
+                terms.setdefault((row.category_id, row.kind), []).append(row.term)
 
             for (category_id, kind), old_terms in terms.items():
                 new_terms = self._access.rewritten_terms(old_terms, rewrite)
@@ -219,30 +219,30 @@ class AutoTaggingSettings:
 
             session.commit()
 
-    def follow_category_rename(self, old_category: TagName, new_category: TagName) -> None:
-        """Before the old category tag goes: its settings go to the new one, unless that has settings of its own (a
-        merge into a category set up already)."""
+    def follow_category_merge(self, old_category: TagName, new_category: TagName) -> None:
+        """Before the old category goes: its settings go to the other one, unless that has settings of its own. A
+        renamed category just keeps its settings."""
         with self._database.session() as session:
-            old_id = _tag_id(session, old_category)
-            new_id = _tag_id(session, new_category)
+            old_id = category_id_of(session, old_category.name)
+            new_id = category_id_of(session, new_category.name)
             if old_id is None or new_id is None or session.get(AutoTagCategory, new_id) is not None:
                 return
 
             session.execute(
-                update(AutoTagCategory).where(AutoTagCategory.category_tag_id == old_id).values(category_tag_id=new_id)
+                update(AutoTagCategory).where(AutoTagCategory.category_id == old_id).values(category_id=new_id)
             )
             session.commit()
 
     def _category_settings(self, category: TagName) -> CategorySettings:
         with self._database.session() as session:
-            category_id = _tag_id(session, category)
+            category_id = category_id_of(session, category.name)
             row = None if category_id is None else session.get(AutoTagCategory, category_id)
             if row is None:
                 return CategorySettings(category, "off", None, [], list(DEFAULT_NEVER))
 
             terms = session.execute(
                 select(AutoTagTerm.kind, AutoTagTerm.term)
-                .where(AutoTagTerm.category_tag_id == category_id)
+                .where(AutoTagTerm.category_id == category_id)
                 .order_by(AutoTagTerm.term)
             ).all()
             return CategorySettings(
@@ -269,20 +269,12 @@ class AutoTaggingSettings:
             raise Problem(404, "not_found", "Not found", f"There is no category {category}.")
 
 
-def _tag_id(session: Session, tag: TagName) -> int | None:
-    return session.scalar(
-        select(Tag.id)
-        .join(Namespace)
-        .where(Namespace.name == tag.namespace, Tag.name == tag.name, Tag.owner_id.is_(None))
-    )
-
-
 def _replace_terms(session: Session, category_id: int, terms: dict[str, list[str]]) -> None:
     for kind, kind_terms in terms.items():
         session.execute(
-            delete(AutoTagTerm).where(AutoTagTerm.category_tag_id == category_id, AutoTagTerm.kind == kind)
+            delete(AutoTagTerm).where(AutoTagTerm.category_id == category_id, AutoTagTerm.kind == kind)
         )
-        session.add_all(AutoTagTerm(category_tag_id=category_id, kind=kind, term=term) for term in kind_terms)
+        session.add_all(AutoTagTerm(category_id=category_id, kind=kind, term=term) for term in kind_terms)
 
 
 def _check_numbers(model: str, numbers: ModelNumbers) -> None:
