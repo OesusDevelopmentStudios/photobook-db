@@ -73,6 +73,7 @@ class TagSort(StrEnum):
 
 META_NAMESPACE = "meta"
 RATING_NAMESPACE = "rating"  # single-valued; every media item has one, and they have an order, the most open first
+AUTHOR_NAMESPACE = "author"
 CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
 # Besides these, namespaces with fixed values (ratings) have no owners. A copyright tag has one at most, and only if it
 # owns no other copyright tag: two levels, as sample_game@sample_studio.

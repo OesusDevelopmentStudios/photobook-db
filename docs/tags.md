@@ -91,10 +91,10 @@ A tag can **imply** others: every photo and video with `house` also gets `buildi
 - Implied tags are ordinary tags. While `house` is on a photo, `building` cannot be taken off it: it comes back. When
   the implication or `house` goes, the photo keeps `building`.
 - In a namespace with one tag per photo or video, an implied value replaces the photo's value: if `sketch` implies
-  `category:artwork`, a photo tagged `sketch` becomes an artwork.
-- Refused: a tag implying itself, also through others (a cycle); album, meta and copyright tags on either side; a tag
-  that would imply two values of a one-tag namespace (`category:photo` and `category:artwork`), or give that to any
-  photo or video that has it. The page says why.
+  `medium:pencil`, a photo tagged `sketch` gets that instead of `medium:ink`.
+- Refused: a tag implying itself, also through others (a cycle); author, category, album, meta and copyright tags on
+  either side; a tag that would imply two values of a one-tag namespace (`medium:pencil` and `medium:ink`), or give
+  that to any photo or video that has it. The page says why.
 - An implied tag that a user may not see (a restricted tag) makes the user's change fail, as if they had added that
   tag themselves.
 

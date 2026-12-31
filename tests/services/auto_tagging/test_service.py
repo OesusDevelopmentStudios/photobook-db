@@ -348,10 +348,13 @@ def test_learning_only_shows_what_it_would_add(setup: Setup) -> None:
 def test_asks_to_learn_the_tags_of_the_learned_kinds_from_its_items(setup: Setup) -> None:
     library = setup.library
     change_numbers(library.auto_tagging, "drawings", 20, 90)
+    library.tags.create_namespace("place", single_value=True)
+    library.storage.set_path_template("{category}/{place}")
     skipped = library.add_media("white", ("general:sketch",)).id
     items = [
         library.add_media(f"#{index * 9:02x}6060", (
-            "general:house", "album:trip", "author:sample_artist", "character:hero@sample_studio", "rating:public"
+            "general:house", "album:trip", "author:sample_artist", "place:coast", "character:hero@sample_studio",
+            "rating:public",
         )).id
         for index in range(20)
     ]
@@ -371,7 +374,7 @@ def test_asks_to_learn_the_tags_of_the_learned_kinds_from_its_items(setup: Setup
     places = {item.id: place for place, item in enumerate(looked_at)}
     assert skipped not in places and few in places
     assert request.numbers == {"drawings": (20, 90), "photos": (100, 90)}
-    assert list(request.tags) == ["general:house"]  # album, author (the path's), never added, rating, too few
+    assert list(request.tags) == ["general:house"]  # album, author, the path's, never added, rating, too few
     house = request.tags["general:house"]
     assert (house.automatic, house.removed) == ([places[items[0]]], [])
     assert len(house.yes) == 20  # 18 of the items, the black and the grey one

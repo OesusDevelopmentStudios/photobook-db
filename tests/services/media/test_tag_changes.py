@@ -395,23 +395,25 @@ def test_an_implied_owned_tag_brings_its_owner(library: Library) -> None:
 
 
 def test_an_implied_value_replaces_the_items_value_of_a_single_value_namespace(library: Library) -> None:
-    imply(library, ("sketch", "category:artwork"))
-    image = library.add_media("red", ("category:photo",))
+    library.tags.create_namespace("form", single_value=True)
+    imply(library, ("sketch", "form:artwork"))
+    image = library.add_media("red", ("form:photo",))
 
     changed = library.change_tags(image.id, add_tags=["sketch"], remove_tags=[])
 
-    assert tag_texts(changed) == ["category:artwork", "general:sketch"]
+    assert tag_texts(changed) == ["form:artwork", "general:sketch"]
 
 
 def test_two_implied_values_of_a_single_value_namespace_are_refused(library: Library) -> None:
-    imply(library, ("sketch", "category:artwork"), ("snapshot", "category:photo"))
+    library.tags.create_namespace("form", single_value=True)
+    imply(library, ("sketch", "form:artwork"), ("snapshot", "form:photo"))
     image = library.add_media("red", ("sketch",))
 
     problem = raised_problem(lambda: library.change_tags(image.id, add_tags=["snapshot"], remove_tags=[]))
 
-    assert (problem.status, problem.code, problem.extra["namespace"]) == (422, "implication_conflict", "category")
-    assert problem.extra["tags"] == ["category:artwork", "category:photo"]
-    assert tag_texts(library.media.get_media(image.id)) == ["category:artwork", "general:sketch"]
+    assert (problem.status, problem.code, problem.extra["namespace"]) == (422, "implication_conflict", "form")
+    assert problem.extra["tags"] == ["form:artwork", "form:photo"]
+    assert tag_texts(library.media.get_media(image.id)) == ["form:artwork", "general:sketch"]
 
 
 def test_an_implied_restricted_tag_is_refused_as_any_restricted_tag(library: Library) -> None:
@@ -425,9 +427,10 @@ def test_an_implied_restricted_tag_is_refused_as_any_restricted_tag(library: Lib
 
 
 def test_a_restriction_comes_before_a_conflict_that_would_name_the_restricted_tag(library: Library) -> None:
-    imply(library, ("sketch", "category:artwork"), ("snapshot", "category:photo"))
+    library.tags.create_namespace("form", single_value=True)
+    imply(library, ("sketch", "form:artwork"), ("snapshot", "form:photo"))
     image = library.add_media("red", ("summer",))
-    restricted = Restrictions([TagMatch("category", "photo")])
+    restricted = Restrictions([TagMatch("form", "photo")])
 
     problem = raised_problem(lambda: library.media.change_tags(image.id, ["sketch", "snapshot"], [], restricted))
 

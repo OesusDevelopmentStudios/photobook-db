@@ -176,23 +176,24 @@ def test_a_merge_asks_first(admin_browser: TestClient, tags: TagsService, librar
 def test_a_merge_lists_the_implications_it_drops(
     admin_browser: TestClient, tags: TagsService, library: None
 ) -> None:
+    tags.create_namespace("form", single_value=True)
     tag_admin = admin_browser.app.state.tag_admin
-    tag_admin.add_implication(TagName("general", "q&a?#1"), "category:artwork", None)
-    tag_admin.add_implication(TagName("general", "summer"), "category:artwork", None)
+    tag_admin.add_implication(TagName("general", "q&a?#1"), "form:artwork", None)
+    tag_admin.add_implication(TagName("general", "summer"), "form:artwork", None)
     tag_admin.add_implication(TagName("general", "summer"), "warm", None)
     tag_admin.create_tag("general:holiday")
-    tag_admin.add_implication(TagName("general", "holiday"), "category:photo", None)
+    tag_admin.add_implication(TagName("general", "holiday"), "form:photo", None)
     before = tags.implications()
 
     page = post(admin_browser, "/admin/namespaces/general/tags/summer/rename", new_tag="holiday").text
 
-    assert "<code>general:holiday</code> keeps its own and will imply:</p>\n<ul><li><code>category:photo</code>" in page
-    dropped = ("category:artwork", "general:warm")
+    assert "<code>general:holiday</code> keeps its own and will imply:</p>\n<ul><li><code>form:photo</code>" in page
+    dropped = ("form:artwork", "general:warm")
     assert "Dropped, as they clash with those, would repeat one or go round in a circle:</p>\n<ul>" + "".join(
         f"<li><code>general:summer</code> → <code>{implied}</code></li>" for implied in dropped
     ) in page
     assert "Dropped from other tags, as they would give the same photos and videos another value:</p>\n<ul>" + (
-        "<li><code>general:q&amp;a?#1</code> → <code>category:artwork</code></li>"
+        "<li><code>general:q&amp;a?#1</code> → <code>form:artwork</code></li>"
     ) in page
     assert tags.implications() == before
 
@@ -434,16 +435,17 @@ def test_offers_only_owners_a_tag_may_have(admin_browser: TestClient, tags: Tags
 
 
 def test_an_owner_change_that_merges_says_so(admin_browser: TestClient, tags: TagsService, library: None) -> None:
+    tags.create_namespace("form", single_value=True)
     tag_admin = admin_browser.app.state.tag_admin
     tag_admin.create_tag("general:summer@studio_a")
-    tag_admin.add_implication(TagName("general", "summer"), "category:artwork", None)
-    tag_admin.add_implication(TagName("general", "summer", "studio_a"), "category:photo", None)
+    tag_admin.add_implication(TagName("general", "summer"), "form:artwork", None)
+    tag_admin.add_implication(TagName("general", "summer", "studio_a"), "form:photo", None)
 
     question = post(admin_browser, "/admin/namespaces/general/tags/summer/owner", owner="studio_a").text
 
     assert "exists already (0 photos and videos\nhave it), so the two merge, and" in question
     assert "Their copyright tags follow the owner: <code>copyright:studio_a</code>." in question  # not new
-    assert "<li><code>general:summer</code> → <code>category:artwork</code></li>" in question
+    assert "<li><code>general:summer</code> → <code>form:artwork</code></li>" in question
 
 
 def test_removing_the_owner_asks_then_takes_it_off(admin_browser: TestClient, tags: TagsService, library: None) -> None:
@@ -567,11 +569,13 @@ def test_adds_an_implication_on_the_tag_page(admin_browser: TestClient, tags: Ta
 
 
 def test_an_implied_folder_tag_links_to_the_job_that_moves_the_files(admin_browser: TestClient, library: None) -> None:
+    admin_browser.app.state.tags.create_namespace("place", single_value=True)
+    admin_browser.app.state.storage.set_path_template("{place}/{year}")
     path = "/admin/namespaces/general/tags/summer/implications"
-    response = post(admin_browser, path, implied_namespace="author", implied="sample_artist")
+    response = post(admin_browser, path, implied_namespace="place", implied="coast")
 
     location = response.headers["location"]
-    assert location.startswith("/admin/namespaces/general/tags/summer?implied=author%3Asample_artist&relayout_job=")
+    assert location.startswith("/admin/namespaces/general/tags/summer?implied=place%3Acoast&relayout_job=")
     assert "moves the affected files to their new folders" in admin_browser.get(location).text
 
 
@@ -589,22 +593,23 @@ def test_picks_the_implied_tags_namespace(admin_browser: TestClient, tags: TagsS
 
     options = re.findall(r'<option value="(\w+)"( selected)?>\w+:</option>', page)
     assert [name for name, selected in options if selected] == ["general"]
-    assert {name for name, _selected in options}.isdisjoint({"album", "meta", "copyright"})  # these imply nothing
+    imply_nothing = {"author", "category", "album", "meta", "copyright"}
+    assert {name for name, _selected in options}.isdisjoint(imply_nothing)
     assert '<option value="summer">' in page  # suggested without the script too
 
     path = "/admin/namespaces/general/tags/summer/implications"
-    refused = post(admin_browser, path, implied_namespace="category", implied="painting").text
+    refused = post(admin_browser, path, implied_namespace="rating", implied="painting").text
 
-    assert "category is one of: " in refused
-    assert '<option value="category" selected>' in refused and '<option value="artwork">' in refused
+    assert "rating is one of: " in refused
+    assert '<option value="rating" selected>' in refused and '<option value="private">' in refused
 
 
 def test_a_namespace_typed_before_the_implied_tag_counts(admin_browser: TestClient, library: None) -> None:
     path = "/admin/namespaces/general/tags/summer/implications"
 
-    response = post(admin_browser, path, implied_namespace="general", implied="category:artwork")
+    response = post(admin_browser, path, implied_namespace="general", implied="character:hero")
 
-    assert "implied=category%3Aartwork" in response.headers["location"]
+    assert "implied=character%3Ahero" in response.headers["location"]
 
 
 def test_removes_an_implication_on_the_tag_page(admin_browser: TestClient, tags: TagsService, library: None) -> None:

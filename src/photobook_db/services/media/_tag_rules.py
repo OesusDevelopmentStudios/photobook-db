@@ -68,15 +68,12 @@ def tag_change(
     if by_user:
         changed, blocked = _without_automatic_implying(changed, old_tags, removals, rules.implications)
 
+    outdated = _of_the_old_category(old_tags, changed) - set(rules.brought) if rules.merged is None else set()
+    changed = [tag for tag in changed if tag not in outdated]
     rating = _rating_of(old_tags)
     if rating is None or (rating in removals and not by_user):
         rating = rules.default_rating
     new_tags = completed_tags_of(changed, rules, rating)
-    # The category after the implications: one may bring another
-    outdated = _of_the_old_category(old_tags, new_tags) - set(rules.brought) if rules.merged is None else set()
-    if outdated:
-        changed = [tag for tag in changed if tag not in outdated]
-        new_tags = completed_tags_of(changed, rules, rating)
     origins = _origins(new_tags, _merged_origins(old_tags, rules), additions, rules.implications, rules.by)
     origins |= {tag: "owner" for tag in new_tags if follows_from_owners(tag, changed)}
     if by_user:

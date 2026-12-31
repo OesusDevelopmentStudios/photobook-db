@@ -281,14 +281,16 @@ def test_interrupted_uploads_are_removed(library: Library) -> None:
 
 
 def test_an_implied_tag_chooses_the_folder_too(library: Library) -> None:
-    library.tags.add_implication(TagName("general", "painting"), TagName("category", "artwork"))
+    library.tags.create_namespace("form", single_value=True)
+    library.storage.set_path_template("{form}/{author}/{year}")
+    library.tags.add_implication(TagName("general", "painting"), TagName("form", "artwork"))
 
     record = library.import_media(library.incoming_image(taken="2024:07:14 18:30:05"), UploadMetadata(
-        "beach.jpg", tags=("category:photo", "painting")
+        "beach.jpg", tags=("form:photo", "painting")
     ), user_id=None)
 
     assert record.storage_path.startswith("artwork/_unknown/2024/")
-    assert user_tags(record.tags) == ["category:artwork", "general:painting"]
+    assert user_tags(record.tags) == ["form:artwork", "general:painting"]
 
 
 def test_an_implied_restricted_tag_refuses_the_upload(library: Library) -> None:

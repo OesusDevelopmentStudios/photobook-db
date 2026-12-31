@@ -23,6 +23,7 @@ from photobook_db.services.search import (
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
+    AUTHOR_NAMESPACE,
     CATEGORY_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     META_NAMESPACE,
@@ -37,7 +38,7 @@ from photobook_db.utils.problems import Problem
 
 
 # Albums are named by users, meta tags describe the file, copyright tags come with owners
-_WITHOUT_IMPLICATIONS = (ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
+_WITHOUT_IMPLICATIONS = (AUTHOR_NAMESPACE, CATEGORY_NAMESPACE, ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE)
 
 
 @dataclass(frozen=True)
@@ -229,12 +230,13 @@ class TagAdmin:
     def add_implication(self, tag: TagName, implied_text: str, user_id: int | None) -> JobInfo | None:
         """Every item with the tag gets the implied tag (created if new), now and from now on. Returns the job that
         moves the affected files, if any. Raises 404 not_found for an unknown tag, or 422 invalid_implication: a tag
-        implying itself, also through others; album, meta or copyright tags; a fixed value that does not exist; two
+        implying itself, also through others; a tag of _WITHOUT_IMPLICATIONS; a fixed value that does not exist; two
         values of a single-value namespace for the tag, or for an item that has it."""
         self._check_exists(tag)
         implied = self._tags.parse_tag(implied_text)
         if not (self.takes_implications(tag.namespace) and self.takes_implications(implied.namespace)):
-            raise _invalid_implication("Album, meta and copyright tags neither imply nor are implied.")
+            detail = "Author, category, album, meta and copyright tags neither imply nor are implied."
+            raise _invalid_implication(detail)
 
         try:
             [implied] = self._tags.resolve_tags([implied_text])  # a rating must be one of the ratings

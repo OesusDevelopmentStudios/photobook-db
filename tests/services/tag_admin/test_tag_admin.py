@@ -429,9 +429,11 @@ def test_a_new_implication_reaches_the_items_that_have_the_tag(library: Library)
 
 
 def test_an_implied_folder_tag_moves_the_files(library: Library) -> None:
-    image = library.add_media("red", ("category:photo", "painting"))
+    library.tags.create_namespace("form", single_value=True)
+    library.storage.set_path_template("{form}/{author}/{year}")
+    image = library.add_media("red", ("form:photo", "painting"))
 
-    job = add_implication(library, "painting", "category:artwork")
+    job = add_implication(library, "painting", "form:artwork")
 
     assert library.wait_for(job).result == {"moved": 1, "unchanged": 0, "failed": []}
     assert library.folder_of(image) == "artwork/_unknown/2024"
@@ -460,23 +462,27 @@ def test_a_removed_implication_leaves_the_items_their_tags(library: Library) -> 
             [("house", "building"), ("building", "structure")], "structure", "house", "cannot imply itself",
             id="a_longer_cycle",
         ),
+        pytest.param([], "house", "author:sample_artist", "neither imply nor are implied", id="an_author"),
+        pytest.param([], "house", "category:photo", "neither imply nor are implied", id="a_category"),
+        pytest.param([], "category:photo", "house", "neither imply nor are implied", id="of_a_category"),
         pytest.param([], "house", "album:trip", "neither imply nor are implied", id="an_album"),
         pytest.param([], "house", "copyright:sample_studio", "neither imply nor are implied", id="an_owner"),
         pytest.param([], "house", "meta:video", "neither imply nor are implied", id="a_meta_tag"),
         pytest.param([], "house", "rating:secret", "rating is one of", id="an_unknown_rating"),
         pytest.param(
-            [("house", "category:photo")], "house", "category:artwork", "two values of category", id="two_values"
+            [("house", "form:photo")], "house", "form:artwork", "two values of form", id="two_values"
         ),
         pytest.param(
-            [("house", "building"), ("building", "category:photo")], "house", "category:artwork",
-            "two values of category", id="two_values_through_another_tag",
+            [("house", "building"), ("building", "form:photo")], "house", "form:artwork",
+            "two values of form", id="two_values_through_another_tag",
         ),
     ],
 )
 def test_refuses_an_implication_that_cannot_hold(
     library: Library, implications: list[tuple[str, str]], tag: str, implied: str, detail: str
 ) -> None:
-    library.add_media("red", ("house", "building", "structure"))
+    library.tags.create_namespace("form", single_value=True)
+    library.add_media("red", ("house", "building", "structure", "category:photo"))
     for implying, implied_tag in implications:
         add_implication(library, implying, implied_tag)
     before = library.tags.implications()
@@ -489,15 +495,16 @@ def test_refuses_an_implication_that_cannot_hold(
 
 
 def test_refuses_an_implication_that_gives_an_item_two_values(library: Library) -> None:
+    library.tags.create_namespace("form", single_value=True)
     image = library.add_media("red", ("sketch", "snapshot"))
-    add_implication(library, "sketch", "category:artwork")
+    add_implication(library, "sketch", "form:artwork")
 
-    problem = raised_problem(lambda: add_implication(library, "snapshot", "category:photo"))
+    problem = raised_problem(lambda: add_implication(library, "snapshot", "form:photo"))
 
     assert (problem.status, problem.code) == (422, "invalid_implication")
-    assert "Some items with general:snapshot would get two values of category" in problem.detail
+    assert "Some items with general:snapshot would get two values of form" in problem.detail
     assert TagName("general", "snapshot") not in library.tags.implications()
-    assert library.tags_of(image) == ["category:artwork", "general:sketch", "general:snapshot"]
+    assert library.tags_of(image) == ["form:artwork", "general:sketch", "general:snapshot"]
 
 
 def create_tags(library: Library, *tags: str) -> None:
@@ -544,30 +551,33 @@ def test_a_merge_drops_an_implication_that_would_close_a_cycle(library: Library)
 
 
 def test_a_merge_that_would_imply_two_values_keeps_the_merged_tags_own(library: Library) -> None:
+    library.tags.create_namespace("form", single_value=True)
+    library.storage.set_path_template("{form}/{author}/{year}")
     image = library.add_media("red", ("sketch",))
     create_tags(library, "snapshot")
-    add_implication(library, "sketch", "category:artwork")
+    add_implication(library, "sketch", "form:artwork")
     add_implication(library, "sketch", "pencil")
-    add_implication(library, "snapshot", "category:photo")
+    add_implication(library, "snapshot", "form:photo")
 
     _new_tag, job = library.rename("general:sketch", "snapshot")
 
-    assert implications(library) == {"general:snapshot": ["category:photo"]}
-    assert library.tags_of(image) == ["category:photo", "general:pencil", "general:snapshot"]  # pencil: kept as tag
+    assert implications(library) == {"general:snapshot": ["form:photo"]}
+    assert library.tags_of(image) == ["form:photo", "general:pencil", "general:snapshot"]  # pencil: kept as tag
     library.wait_for(job)
     assert library.folder_of(image) == "photo/_unknown/2024"
 
 
 def test_a_merge_drops_another_tags_implication_that_would_clash_on_an_item(library: Library) -> None:
+    library.tags.create_namespace("form", single_value=True)
     image = library.add_media("red", ("sketch", "drawing"))
     create_tags(library, "snapshot")
-    add_implication(library, "snapshot", "category:photo")
-    add_implication(library, "drawing", "category:artwork")
+    add_implication(library, "snapshot", "form:photo")
+    add_implication(library, "drawing", "form:artwork")
 
     library.rename("general:sketch", "snapshot")
 
-    assert implications(library) == {"general:snapshot": ["category:photo"]}
-    assert library.tags_of(image) == ["category:photo", "general:drawing", "general:snapshot"]
+    assert implications(library) == {"general:snapshot": ["form:photo"]}
+    assert library.tags_of(image) == ["form:photo", "general:drawing", "general:snapshot"]
 
 
 def test_implications_follow_the_tags_of_a_renamed_owner(library: Library) -> None:
@@ -603,18 +613,19 @@ def test_removing_a_namespace_takes_the_implications_of_its_tags(library: Librar
 
 
 def test_a_merge_preview_changes_nothing(library: Library) -> None:
+    library.tags.create_namespace("form", single_value=True)
     image = library.add_media("red", ("sketch", "drawing"))
     create_tags(library, "snapshot")
-    add_implication(library, "snapshot", "category:photo")
-    add_implication(library, "drawing", "category:artwork")
+    add_implication(library, "snapshot", "form:photo")
+    add_implication(library, "drawing", "form:artwork")
     sketch = TagName("general", "sketch")
 
     preview = library.tag_admin.merge_preview(sketch, "general:snapshot")
 
     assert preview is not None
-    assert (preview.old_media_count, preview.new_media_count, preview.implied) == (1, 0, [TagName("category", "photo")])
-    assert preview.dropped_of_others == [(TagName("general", "drawing"), TagName("category", "artwork"))]
-    assert implications(library) == {"general:snapshot": ["category:photo"], "general:drawing": ["category:artwork"]}
-    assert library.tags_of(image) == ["category:artwork", "general:drawing", "general:sketch"]
+    assert (preview.old_media_count, preview.new_media_count, preview.implied) == (1, 0, [TagName("form", "photo")])
+    assert preview.dropped_of_others == [(TagName("general", "drawing"), TagName("form", "artwork"))]
+    assert implications(library) == {"general:snapshot": ["form:photo"], "general:drawing": ["form:artwork"]}
+    assert library.tags_of(image) == ["form:artwork", "general:drawing", "general:sketch"]
     assert library.tag_admin.merge_preview(sketch, "general:new_name") is None  # a rename merges nothing
     assert library.tag_admin.merge_preview(sketch, "general:sketch") is None

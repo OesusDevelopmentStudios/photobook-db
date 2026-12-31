@@ -39,6 +39,7 @@ from photobook_db.services.previews import PreviewsService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
+    AUTHOR_NAMESPACE,
     CATEGORY_NAMESPACE,
     COPYRIGHT_NAMESPACE,
     META_NAMESPACE,
@@ -55,9 +56,11 @@ IDLE_WAIT_SECONDS = 30.0  # between looks, when nothing told the thread of work
 READ_AT_ONCE = 8  # pictures in one request to the tagger process
 READ_IN_ONE_STEP = 64  # by each model; then new items have their turn
 THUMBNAIL_SIZE = 1024  # what the tagger reads, not the original file
-# Never learned: the category itself, albums, meta tags (they describe the file), copyright tags (they come with their
-# owners' tags), ratings (every item has one); nor the namespaces of the path template, which would move files
-_NOT_LEARNED = {CATEGORY_NAMESPACE, ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE, RATING_NAMESPACE}
+# Never learned: the author, the category itself, albums, meta tags (they describe the file), copyright tags (they come
+# with their owners' tags), ratings (every item has one); nor the path template's namespaces, which would move files
+_NOT_LEARNED = {
+    AUTHOR_NAMESPACE, CATEGORY_NAMESPACE, ALBUM_NAMESPACE, META_NAMESPACE, COPYRIGHT_NAMESPACE, RATING_NAMESPACE,
+}
 
 _logger = logging.getLogger(__name__)
 

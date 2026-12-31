@@ -28,6 +28,7 @@ from photobook_db.services.tags._queries import (
     with_owner,
 )
 from photobook_db.services.tags._service import (
+    AUTHOR_NAMESPACE,
     CATEGORY_NAMESPACE,
     META_NAMESPACE,
     RATING_NAMESPACE,
@@ -47,6 +48,7 @@ from photobook_db.services.tags._service import (
 
 __all__ = [
     "ALBUM_NAMESPACE",
+    "AUTHOR_NAMESPACE",
     "CATEGORY_NAMESPACE",
     "COPYRIGHT_NAMESPACE",
     "GENERAL_NAMESPACE",

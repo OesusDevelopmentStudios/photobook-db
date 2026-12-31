@@ -433,14 +433,15 @@ def test_says_why_tags_cannot_be_merged(edition: Edition, app_user: dict[str, st
     browser = edition.browser
     a, b = media_ids[:2]
     find(browser, (a, b, 1.0))
-    change_tags(browser, app_user, a, ["category:scraps"])
-    change_tags(browser, app_user, b, ["category:sketchbook", "drawing"])
     tags = browser.app.state.tags
-    tags.add_implication(tags.parse_tag("drawing"), tags.parse_tag("category:sketchbook"))
+    tags.create_namespace("form", single_value=True)
+    change_tags(browser, app_user, a, ["form:ink"])
+    change_tags(browser, app_user, b, ["form:pencil", "drawing"])
+    tags.add_implication(tags.parse_tag("drawing"), tags.parse_tag("form:pencil"))
 
     response = post(
-        browser, f"/admin/duplicates/{a}/merge", shown=[str(a), str(b)], **{"value-category": "category:scraps"}
+        browser, f"/admin/duplicates/{a}/merge", shown=[str(a), str(b)], **{"value-form": "form:ink"}
     )
 
-    assert response.status_code == 409 and "category:scraps cannot be kept" in response.text
+    assert response.status_code == 409 and "form:ink cannot be kept" in response.text
     assert sets(browser) == [[a, b]]

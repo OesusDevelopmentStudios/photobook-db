@@ -1095,7 +1095,7 @@ def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_pa
     assert rows(database_path, "SELECT kind FROM job") == []
 
 
-RELEASE_0_5_0 = "0008_media"
+RELEASE_0_5_0 = "0009_no_author_implications"
 # The tables that hold files or point to them, by their names in 0.4.0, with their names now
 RENAMED_TABLES = {
     "media": "media_item", "media_tag": "item_tag", "file_move": "file_move", "auto_tag_block": "auto_tag_block",
@@ -1192,6 +1192,23 @@ def test_undoing_0_5_0_gives_back_the_0_4_0_database(database_path: Path, tmp_pa
     variants = "SELECT id, variant_rank FROM media WHERE variant_rank IS NOT NULL ORDER BY variant_rank"
     assert rows(database_path, variants) == [(3, 0), (1, 2)]  # not the one left alone
     assert len(rows(database_path, "SELECT DISTINCT variant_group FROM media WHERE variant_group IS NOT NULL")) == 1
+
+
+def test_the_update_to_0_5_0_takes_authors_and_categories_out_of_implications(database_path: Path) -> None:
+    migrate(database_path, RELEASE_0_4_0)
+    namespaces = dict(rows(database_path, "SELECT name, id FROM namespace"))
+    tags = {90: "general", 91: "general", 92: "author", 93: "category"}
+    execute(
+        database_path,
+        *(f"INSERT INTO tag (id, namespace_id, name) VALUES ({tag}, {namespaces[name]}, 'sample_{tag}')"
+          for tag, name in tags.items()),
+        "INSERT INTO tag_implication (tag_id, implied_tag_id, created_at) VALUES (90, 91, '2026-03-01'), "
+        "(90, 92, '2026-03-01'), (91, 93, '2026-03-01'), (92, 90, '2026-03-01'), (93, 91, '2026-03-01')",
+    )
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    assert rows(database_path, "SELECT tag_id, implied_tag_id FROM tag_implication") == [(90, 91)]
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:
