@@ -1095,7 +1095,7 @@ def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_pa
     assert rows(database_path, "SELECT kind FROM job") == []
 
 
-RELEASE_0_5_0 = "0009_no_author_implications"
+RELEASE_0_5_0 = "0010_shared_tags"
 # The tables that hold files or point to them, by their names in 0.4.0, with their names now
 RENAMED_TABLES = {
     "media": "media_item", "media_tag": "item_tag", "file_move": "file_move", "auto_tag_block": "auto_tag_block",
@@ -1160,7 +1160,6 @@ def test_the_update_to_0_5_0_keeps_every_row_under_the_new_names(database_path: 
     migrate(database_path, RELEASE_0_5_0)
 
     assert {old: rows_by_column(database_path, new) for old, new in RENAMED_TABLES.items()} == before
-    assert "media_tag" not in structure(database_path)
 
 
 def test_the_update_to_0_5_0_gives_every_item_a_media_with_its_variants(database_path: Path) -> None:
@@ -1209,6 +1208,81 @@ def test_the_update_to_0_5_0_takes_authors_and_categories_out_of_implications(da
     migrate(database_path, RELEASE_0_5_0)
 
     assert rows(database_path, "SELECT tag_id, implied_tag_id FROM tag_implication") == [(90, 91)]
+
+
+def add_variants(database_path: Path, *variants: tuple[str, str], deleted: tuple[int, ...] = ()) -> dict[int, str]:
+    """A 0.4.0 database whose items 1, 2… are variants of each other in this order, each with its authors and its
+    category, as "ab" and "p". Gives the tags' letters by id."""
+    add_ratings(database_path)
+    migrate(database_path, RELEASE_0_4_0)
+    namespaces = dict(rows(database_path, "SELECT name, id FROM namespace"))
+    letters = {90: "a", 91: "b", 92: "p", 93: "q"}
+    tag_ids = {letter: tag_id for tag_id, letter in letters.items()}
+    execute(
+        database_path,
+        f"DELETE FROM media_tag WHERE tag_id IN (SELECT id FROM tag WHERE namespace_id = {namespaces['category']})",
+        *(f"INSERT INTO tag (id, namespace_id, name) VALUES ({tag_id}, "
+          f"{namespaces['author' if letter in 'ab' else 'category']}, 'sample_{letter}')"
+          for tag_id, letter in letters.items()),
+        "INSERT INTO deletion (id, created_at) VALUES (5, '2026-04-01')",
+        *(f"UPDATE media SET deletion_id = 5 WHERE id = {item}" for item in deleted),
+        *(f"UPDATE media SET variant_group = 1, variant_rank = {item - 1} WHERE id = {item}"
+          for item in range(1, len(variants) + 1)),
+        *(f"INSERT INTO media_tag (media_id, tag_id, added_at, origin) "
+          f"VALUES ({item}, {tag_ids[letter]}, '2026-03-01', '{'auto' if item == 1 else 'user'}')"
+          for item, (authors, category) in enumerate(variants, start=1) for letter in authors + category),
+    )
+    return letters
+
+
+@pytest.mark.parametrize(
+    "variants, deleted, expected",
+    [
+        ([("a", "p"), ("a", "p"), ("a", "p")], (), {(1, 2, 3): "ap"}),
+        ([("a", "p"), ("b", "p"), ("a", "p")], (), {(1, 3): "ap", (2,): "bp"}),
+        ([("a", "p"), ("a", "q"), ("a", "p")], (), {(1, 3): "ap", (2,): "aq"}),
+        ([("a", "p"), ("ab", "p"), ("ab", "p")], (), {(1,): "ap", (2,): "abp", (3,): "abp"}),
+        ([("", "p"), ("a", ""), ("b", "p")], (), {(1, 2): "ap", (3,): "bp"}),  # an empty value agrees
+        ([("", ""), ("", ""), ("", "")], (), {(1, 2, 3): ""}),
+        ([("a", "p"), ("b", "p"), ("b", "p")], (1,), {(1,): "ap", (2, 3): "bp"}),  # a deleted one decides nothing
+    ],
+)
+def test_the_update_to_0_5_0_splits_variants_that_differ_in_what_they_share(
+    database_path: Path, variants: list[tuple[str, str]], deleted: tuple[int, ...], expected: dict[tuple[int, ...], str]
+) -> None:
+    letters = add_variants(database_path, *variants, deleted=deleted)
+
+    migrate(database_path, RELEASE_0_5_0)
+
+    found: dict[int, list[int]] = {}
+    for media_id, item in rows(database_path, "SELECT media_id, id FROM media_item WHERE id <= 3 ORDER BY rank, id"):
+        found.setdefault(media_id, []).append(item)
+    shared = {
+        tuple(items): "".join(letters[tag_id] for (tag_id,) in rows(
+            database_path, f"SELECT tag_id FROM media_tag WHERE media_id = {media_id} ORDER BY tag_id"
+        ))
+        for media_id, items in found.items()
+    }
+    assert shared == expected
+    firsts = "SELECT sum(rank = 0) FROM media_item GROUP BY media_id"
+    assert {count for (count,) in rows(database_path, firsts)} == {1}
+    assert rows(database_path, "SELECT * FROM media WHERE id NOT IN (SELECT media_id FROM media_item)") == []
+    assert rows(database_path, "SELECT media_id FROM media_item WHERE media_id IN (SELECT id FROM media_item)") == []
+    assert rows(database_path, "SELECT * FROM item_tag WHERE tag_id >= 90") == []
+
+
+def test_undoing_0_5_0_gives_every_variant_what_they_shared(database_path: Path) -> None:
+    add_variants(database_path, ("a", "p"), ("", "p"), ("b", "p"))
+    migrate(database_path, RELEASE_0_5_0)
+
+    migrate(database_path, RELEASE_0_4_0, downgrade=True)
+
+    links = "SELECT media_id, tag_id, origin FROM media_tag WHERE tag_id >= 90 ORDER BY 1, 2"
+    assert rows(database_path, links) == [
+        (1, 90, "auto"), (1, 92, "user"), (2, 90, "auto"), (2, 92, "user"), (3, 91, "user"), (3, 92, "user")
+    ]
+    groups = "SELECT id FROM media WHERE variant_group IS NOT NULL ORDER BY variant_rank"
+    assert rows(database_path, groups) == [(1,), (2,)]
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:

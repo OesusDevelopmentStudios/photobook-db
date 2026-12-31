@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
+
+from collections.abc import Collection
+
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from photobook_db.db import Database, lock_for_writing
+from photobook_db.db.models import Media, MediaItem
+from photobook_db.services.access import Restrictions
+from photobook_db.services.media._service import MediaService
+from photobook_db.services.media._stored_tags import set_shared_tags, shared_tags_of
+from photobook_db.services.media._variant_order import (
+    Member,
+    all_variants,
+    in_new_order,
+    not_found,
+    order_when_linked,
+    save_order,
+    variants_in,
+    visible_variants,
+)
+from photobook_db.services.tags import SHARED_NAMESPACES, TagName
+from photobook_db.utils.problems import Problem, validation_error
+
+
+class VariantsService:
+    """A media's items are variants of each other, in one order, the same for everyone. The first is shown for the
+    media; whoever may not see that one gets the first they may see, and is never told of the others. They share
+    their authors and category; each keeps its other tags. Deleted ones keep their place, for when they come back."""
+
+    def __init__(self, database: Database, media: MediaService) -> None:
+        self._database = database
+        self._media = media
+
+    def variants_of(self, item_id: int, restrictions: Restrictions) -> list[int]:
+        """Those the user sees, this one included, in their order; empty if the user sees no other. Raises 404
+        not_found."""
+        with self._database.session() as session:
+            return visible_variants(all_variants(session, item_id, restrictions))
+
+    def visible_counts(self, media_ids: Collection[int], restrictions: Restrictions) -> dict[int, int]:
+        """How many variants the user sees of each of these media; without media of which they see fewer than two."""
+        counts = (
+            select(MediaItem.media_id, func.count())
+            .where(MediaItem.media_id.in_(media_ids), restrictions.visible_media_filter())
+            .group_by(MediaItem.media_id)
+            .having(func.count() > 1)
+        )
+        with self._database.session() as session:
+            return dict(session.execute(counts).all())
+
+    def link(self, item_ids: list[int], restrictions: Restrictions) -> list[int]:
+        """The media they belong to become one, with all their variants; the first of item_ids then is the first the
+        user sees. Those without authors get the others', and so with the category. Gives them as variants_of() does.
+        All or nothing: raises 404 not_found, without saying which id, for one the user cannot see, 409
+        variants_differ if they have other authors or categories, and 422 validation_error for fewer than two."""
+        unique_ids = list(dict.fromkeys(item_ids))
+        if len(unique_ids) < 2:
+            raise validation_error("body.media_ids", "At least two photos or videos")
+
+        with self._database.session() as session:
+            lock_for_writing(session)
+            linked = order_when_linked(session, unique_ids, restrictions)
+            shared = _agreed_tags(session, linked)
+            changed_ids = self._media.join_variants(session, linked, shared)
+            session.commit()
+
+        self._media.move_files_to_layout(changed_ids)
+        return visible_variants(linked)
+
+    def set_order(self, media_id: int, item_ids: list[int], restrictions: Restrictions) -> None:
+        """item_ids: all variants the user sees, in their new order. The others keep their places. Raises 404 not_found
+        for a media the user sees nothing of, and 409 variants_changed if these are not the ones they see."""
+        with self._database.session() as session:
+            lock_for_writing(session)
+            variants = variants_in(session, media_id, restrictions)
+            visible_ids = [member.item_id for member in variants if member.is_visible]
+            if not visible_ids:
+                raise not_found()
+
+            if sorted(item_ids) != sorted(visible_ids):
+                detail = "Look at them again, then order them."
+                raise Problem(409, "variants_changed", "The variants have changed", detail)
+
+            save_order(session, media_id, in_new_order(variants, item_ids))
+            session.commit()
+
+    def put_first(self, item_id: int, restrictions: Restrictions) -> list[int]:
+        """Ahead of all variants the user sees. Gives them as variants_of() does; nothing changes if there is no other.
+        Raises 404 not_found."""
+        with self._database.session() as session:
+            lock_for_writing(session)
+            variants = all_variants(session, item_id, restrictions)
+            visible_ids = visible_variants(variants)
+            if visible_ids:
+                visible_ids.remove(item_id)
+                visible_ids.insert(0, item_id)
+                save_order(session, variants[0].media_id, in_new_order(variants, visible_ids))
+                session.commit()
+
+        return visible_ids
+
+    def unlink(self, item_id: int, restrictions: Restrictions) -> None:
+        """It becomes a media of its own, with the same authors and category; the others stay linked. Nothing
+        changes if the user sees no other variant, as they do not know of any. Raises 404 not_found."""
+        with self._database.session() as session:
+            lock_for_writing(session)
+            variants = all_variants(session, item_id, restrictions)
+            if visible_variants(variants):
+                own_media = Media()
+                session.add(own_media)
+                session.flush()
+                session.execute(
+                    update(MediaItem).where(MediaItem.id == item_id).values(media_id=own_media.id, rank=0)
+                )
+                set_shared_tags(session, own_media.id, shared_tags_of(session, variants[0].media_id))
+                session.commit()
+
+
+def _agreed_tags(session: Session, variants: list[Member]) -> dict[TagName, str]:
+    """The authors and the category for all of them, with their origins; a media without either leaves it to the
+    others. Raises 409 variants_differ."""
+    of_media = [shared_tags_of(session, media_id) for media_id in dict.fromkeys(one.media_id for one in variants)]
+    agreed: dict[TagName, str] = {}
+    differing: list[str] = []
+    for namespace in SHARED_NAMESPACES:
+        given = [
+            values for tags in of_media
+            if (values := {tag: origin for tag, origin in tags.items() if tag.namespace == namespace})
+        ]
+        if any(values.keys() != given[0].keys() for values in given):
+            differing.append(namespace)
+        elif given:
+            agreed |= given[0]
+
+    if differing:
+        detail = f"Variants have the same {' and '.join(differing)}. Change the tags first, then link them."
+        raise Problem(409, "variants_differ", "They differ", detail, namespaces=differing)
+
+    return agreed

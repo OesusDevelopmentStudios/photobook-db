@@ -14,12 +14,14 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from PIL import Image
-from sqlalchemy import Engine, event, update
+from sqlalchemy import Engine, event, insert, update
+from sqlalchemy.orm import Session
 
 from photobook_db.db.models import MediaItem as MediaModel
+from photobook_db.db.models import Namespace, Tag, item_tag, media_tag
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService
-from photobook_db.services.tags import TagsService
+from photobook_db.services.tags import SHARED_NAMESPACES, TagsService
 from photobook_db.services.jobs import JobInfo, JobsService, JobStatus
 from photobook_db.utils.problems import Problem
 
@@ -35,6 +37,15 @@ def user_tags(tags: Iterable[object]) -> list[str]:
     """The tags as text, without those the server gives every file it stores: the meta tags, and the most open rating
     where nobody gave one."""
     return [str(tag) for tag in tags if not str(tag).startswith("meta:") and str(tag) != "rating:public"]
+
+
+def link_tag(session: Session, item: MediaModel, tag_id: int) -> None:
+    """As the server stores it, for a test that makes its own rows"""
+    namespace = session.get_one(Namespace, session.get_one(Tag, tag_id).namespace_id)
+    if namespace.name in SHARED_NAMESPACES:
+        session.execute(insert(media_tag).values(media_id=item.media_id, tag_id=tag_id))
+    else:
+        session.execute(insert(item_tag).values(item_id=item.id, tag_id=tag_id))
 
 
 def raised_problem(action: Callable[[], object]) -> Problem:

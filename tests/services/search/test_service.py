@@ -8,12 +8,12 @@ from sqlalchemy import select, true
 
 from photobook_db.db import Database
 from photobook_db.db._connection import shuffled_position
-from photobook_db.db.models import Media, MediaItem, Namespace, Tag, item_tag
+from photobook_db.db.models import Media, MediaItem, Namespace, Tag
 from photobook_db.services.search import Order, SearchPage, SearchRequest, SearchService, Sort
 from photobook_db.utils.cursor import encode_cursor
 from photobook_db.utils.problems import Problem
 
-from ...helpers import NAMESPACES
+from ...helpers import NAMESPACES, link_tag
 
 FIRST_DAY = datetime(2025, 1, 1, 12, 0)
 
@@ -46,7 +46,7 @@ def add_media(database: Database, number: int, taken_at: datetime, tags: list[st
                 session.add(tag)
                 session.flush()
 
-            session.execute(item_tag.insert().values(item_id=image.id, tag_id=tag.id))
+            link_tag(session, image, tag.id)
 
         session.commit()
         return image.id

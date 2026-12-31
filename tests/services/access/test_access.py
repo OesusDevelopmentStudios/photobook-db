@@ -7,13 +7,13 @@ import pytest
 from sqlalchemy import delete, select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, MediaItem, Namespace, Tag, User, item_tag
+from photobook_db.db.models import Media, MediaItem, Namespace, Tag, User
 from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.auth import AuthService, Role, UserInfo, UserLimits
 from photobook_db.services.tags import TagName, TagsService
 from photobook_db.utils.problems import Problem
 
-from ...helpers import NAMESPACES, PASSWORD
+from ...helpers import NAMESPACES, PASSWORD, link_tag
 
 # name → (tags, taken_at)
 LIBRARY = {
@@ -72,7 +72,7 @@ def library(database: Database) -> Database:
                     session.flush()
                     tag_ids[tag_text] = tag.id
 
-                session.execute(item_tag.insert().values(item_id=image.id, tag_id=tag_ids[tag_text]))
+                link_tag(session, image, tag_ids[tag_text])
 
         session.commit()
 

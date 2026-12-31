@@ -10,7 +10,7 @@ from photobook_db.services.access import AccessService, Restrictions
 from photobook_db.services.album_library import AlbumLibrary
 from photobook_db.services.albums import AlbumsService
 from photobook_db.services.auth import AuthService, Authentication, Role, StreamService, not_authenticated
-from photobook_db.services.media import DeletionsService, MediaService, RotationService
+from photobook_db.services.media import DeletionsService, MediaService, RotationService, VariantsService
 from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
 from photobook_db.services.previews import PreviewsService
 from photobook_db.services.video_probe import VideoProbe
@@ -19,7 +19,6 @@ from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import TagsService
-from photobook_db.services.variants import VariantsService
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem
 

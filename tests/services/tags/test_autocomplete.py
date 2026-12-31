@@ -7,8 +7,10 @@ import pytest
 from sqlalchemy import select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, MediaItem, Namespace, Tag, item_tag
+from photobook_db.db.models import Media, MediaItem, Namespace, Tag
 from photobook_db.services.tags import TagName, TagSort, TagsService
+
+from ...helpers import link_tag
 
 # tag → number of media that carry it
 TAGGED_IMAGES = {
@@ -35,7 +37,7 @@ def add_tagged_media(database: Database, image_counts: dict[str, int]) -> None:
                 image = new_image(f"{image_number:02}{copy_number:02}")
                 session.add(image)
                 session.flush()
-                session.execute(item_tag.insert().values(item_id=image.id, tag_id=tag.id))
+                link_tag(session, image, tag.id)
 
         session.commit()
 

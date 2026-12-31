@@ -13,7 +13,10 @@ from photobook_db.services.tags._names import (
 )
 from photobook_db.services.tags._queries import (
     ALBUM_NAMESPACE,
+    AUTHOR_NAMESPACE,
+    CATEGORY_NAMESPACE,
     COPYRIGHT_NAMESPACE,
+    SHARED_NAMESPACES,
     Owner,
     default_album_name,
     is_tag,
@@ -25,11 +28,10 @@ from photobook_db.services.tags._queries import (
     stored_implications,
     stored_tag_id,
     tag_id_query,
+    tag_links,
     with_owner,
 )
 from photobook_db.services.tags._service import (
-    AUTHOR_NAMESPACE,
-    CATEGORY_NAMESPACE,
     META_NAMESPACE,
     RATING_NAMESPACE,
     Implication,
@@ -54,6 +56,7 @@ __all__ = [
     "GENERAL_NAMESPACE",
     "META_NAMESPACE",
     "RATING_NAMESPACE",
+    "SHARED_NAMESPACES",
     "Implication",
     "MergedImplications",
     "OWNER_SEPARATOR",
@@ -83,6 +86,7 @@ __all__ = [
     "stored_implications",
     "stored_tag_id",
     "tag_id_query",
+    "tag_links",
     "with_owner",
     "year_tag",
 ]

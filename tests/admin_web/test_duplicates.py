@@ -332,6 +332,19 @@ def test_links_the_set_with_the_chosen_one_first(edition: Edition, media_ids: li
     assert sets(edition.browser) == [[d, e]]
 
 
+def test_says_why_a_set_cannot_be_linked(edition: Edition, media_ids: list[int]) -> None:
+    a, b = media_ids[:2]
+    find(edition.browser, (a, b, 1.0))
+    for media_id, author in ((a, "first_artist"), (b, "second_artist")):
+        edition.browser.app.state.media.change_tags(media_id, [f"author:{author}"], [], Restrictions([]))
+
+    response = decide(edition.browser, a, "link")
+
+    assert response.status_code == 409 and response.headers["content-type"].startswith("text/html")
+    assert "Variants have the same author." in response.text
+    assert sets(edition.browser) == [[a, b]]
+
+
 def test_one_is_different_from_all_others_until_undone(edition: Edition, media_ids: list[int]) -> None:
     a, b, c = media_ids[:3]
     find(edition.browser, (a, b, 1.0), (b, c, 0.99), (a, c, 0.98))

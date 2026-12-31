@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
-from photobook_db.db.models import NOT_DELETED, MediaItem, Namespace, Tag, TagImplication, item_tag
+from photobook_db.db.models import NOT_DELETED, MediaItem, Namespace, Tag, TagImplication, item_tag, media_tag
 from photobook_db.services.tags._names import (
     TagName,
     normalized_name_prefix,
@@ -36,6 +36,7 @@ from photobook_db.services.tags._queries import (
     stored_copyright_owners,
     stored_tag_id,
     tag_id_query,
+    tag_links,
     with_owner,
 )
 from photobook_db.utils.cursor import decode_cursor, encode_cursor
@@ -73,8 +74,6 @@ class TagSort(StrEnum):
 
 META_NAMESPACE = "meta"
 RATING_NAMESPACE = "rating"  # single-valued; every media item has one, and they have an order, the most open first
-AUTHOR_NAMESPACE = "author"
-CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
 # Besides these, namespaces with fixed values (ratings) have no owners. A copyright tag has one at most, and only if it
 # owns no other copyright tag: two levels, as sample_game@sample_studio.
 _WITHOUT_OWNERS = (ALBUM_NAMESPACE, META_NAMESPACE)
@@ -86,16 +85,26 @@ def year_tag(taken_at: datetime) -> TagName:
     return TagName(META_NAMESPACE, f"{taken_at.year:04}")
 
 
-# How many media have each tag, but not deleted ones. All its links, which SQLite counts in the index alone, less those
-# of the few deleted media: looking up every linked media item instead takes ten times as long.
+# How many items have each tag, but not deleted ones. All its links, which SQLite counts in the index alone, less those
+# of the few deleted items: looking up every linked item instead takes ten times as long.
 _DELETED_LINKS = (
-    select(item_tag.c.tag_id, func.count().label("media_count"))
-    .where(item_tag.c.item_id.in_(select(MediaItem.id).where(MediaItem.deletion_id.is_not(None))))
-    .group_by(item_tag.c.tag_id)
+    select(tag_links.c.tag_id, func.count().label("media_count"))
+    .where(tag_links.c.item_id.in_(select(MediaItem.id).where(MediaItem.deletion_id.is_not(None))))
+    .group_by(tag_links.c.tag_id)
     .subquery("deleted_links")
 )
 _LINK_COUNT = select(func.count()).select_from(item_tag).where(item_tag.c.tag_id == Tag.id).correlate(Tag)
-_MEDIA_COUNT = (_LINK_COUNT.scalar_subquery() - func.coalesce(_DELETED_LINKS.c.media_count, 0)).label("media_count")
+_SHARED_LINK_COUNT = (
+    select(func.count())
+    .select_from(media_tag)
+    .join(MediaItem, MediaItem.media_id == media_tag.c.media_id)
+    .where(media_tag.c.tag_id == Tag.id)
+    .correlate(Tag)
+)
+_MEDIA_COUNT = (
+    _LINK_COUNT.scalar_subquery() + _SHARED_LINK_COUNT.scalar_subquery()
+    - func.coalesce(_DELETED_LINKS.c.media_count, 0)
+).label("media_count")
 
 
 class TagsService:
@@ -455,9 +464,9 @@ class TagsService:
 
             counts = {
                 tag: session.scalar(
-                    select(func.count(item_tag.c.item_id.distinct()))
-                    .join(MediaItem, MediaItem.id == item_tag.c.item_id)
-                    .where(item_tag.c.tag_id.in_(ids), NOT_DELETED)
+                    select(func.count(tag_links.c.item_id.distinct()))
+                    .join(MediaItem, MediaItem.id == tag_links.c.item_id)
+                    .where(tag_links.c.tag_id.in_(ids), NOT_DELETED)
                 ) or 0
                 for tag, ids in tag_ids.items()
             }
@@ -545,9 +554,9 @@ class TagsService:
     def namespace_usage(self, name: str) -> tuple[int, int]:
         tag_ids = tag_id_query(Namespace.name == name)
         media_count = (
-            select(func.count(item_tag.c.item_id.distinct()))
-            .join(MediaItem, MediaItem.id == item_tag.c.item_id)
-            .where(item_tag.c.tag_id.in_(tag_ids), NOT_DELETED)
+            select(func.count(tag_links.c.item_id.distinct()))
+            .join(MediaItem, MediaItem.id == tag_links.c.item_id)
+            .where(tag_links.c.tag_id.in_(tag_ids), NOT_DELETED)
         )
         with self._database.session() as session:
             tag_count = session.scalar(select(func.count()).select_from(tag_ids.subquery())) or 0

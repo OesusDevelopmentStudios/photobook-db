@@ -7,14 +7,14 @@ from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Literal
 
-from sqlalchemy import Select, delete, func, insert, or_, select, update
+from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
 from photobook_db.db.models import (
     MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Deletion, Media, MediaItem, Namespace, Tag, TagImplication, User,
-    item_tag,
+    item_tag, media_tag,
 )
 from photobook_db.services.access import Restrictions
 from photobook_db.services.albums import follow_renamed_tag, merge_into
@@ -22,7 +22,6 @@ from photobook_db.services.auth import UserInfo
 from photobook_db.services.media._album_order import (
     album_order,
     move_in_album,
-    new_links,
     place_in_album,
     take_album_places,
 )
@@ -37,13 +36,17 @@ from photobook_db.services.media._automatic_tags import (
 from photobook_db.services.media._merging import brought_tags, differing_values
 from photobook_db.services.media._records import MediaRecord, NewMedia, record_of, record_with_tags
 from photobook_db.services.media._stored_tags import (
+    add_tag_links,
     added_times_of,
     blocks_of,
     delete_implications,
+    is_shared,
     keep_level,
     move_blocks,
     save_tag_changes,
     set_added_times,
+    set_shared_tags,
+    shared_tags_of,
     tag_ids_of,
     tags_of,
     tags_with_origins_of,
@@ -59,6 +62,7 @@ from photobook_db.services.media._tag_rules import (
     no_check,
     tag_change,
 )
+from photobook_db.services.media._variant_order import Member, order_after_merge, save_order
 from photobook_db.services.storage import StorageService
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
@@ -74,10 +78,10 @@ from photobook_db.services.tags import (
     normalized_tag_name,
     stored_implications,
     tag_id_query,
+    tag_links,
     with_owner,
     year_tag,
 )
-from photobook_db.services.variants import take_places
 from photobook_db.utils.problems import Problem, validation_error
 from photobook_db.utils.time import utc_now
 
@@ -232,7 +236,7 @@ class MediaService:
             new_tag_ids = tag_ids_of(session, additions)
             keep_level(session, old_tag_id, new_tag_ids)
             # The media of the new tag too: it may imply more now.
-            tagged_ids = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_([old_tag_id, *new_tag_ids]))
+            tagged_ids = select(tag_links.c.item_id).where(tag_links.c.tag_id.in_([old_tag_id, *new_tag_ids]))
             item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
             added_times = added_times_of(session, old_tag_id)
             had_new_tag = set(added_times_of(session, new_tag_ids[0])) if new_tag_ids else set()
@@ -277,7 +281,7 @@ class MediaService:
         """After a merge brought blocks and tags of the tag together: a block goes where a human gave the tag, and the
         tagger's tag goes where it is blocked. Returns the ids of the media whose tags changed."""
         table = AutoTagBlock.__table__
-        links = item_tag.c
+        links = tag_links.c
         given = select(links.item_id).where(links.tag_id == tag_id, links.origin != "auto")
         session.execute(delete(table).where(table.c.tag_id == tag_id, table.c.item_id.in_(given)))
         blocked = select(table.c.item_id).where(table.c.tag_id == tag_id)
@@ -296,7 +300,7 @@ class MediaService:
             )
             rows = session.execute(namespace_tags).all()
             tag_ids = [tag_id for tag_id, _name, _owner in rows]
-            tagged_ids = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_(tag_ids)).distinct()
+            tagged_ids = select(tag_links.c.item_id).where(tag_links.c.tag_id.in_(tag_ids)).distinct()
             item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
             removals = {TagName(namespace, name, owner) for _tag_id, name, owner in rows}
             delete_implications(session, tag_ids)
@@ -316,10 +320,10 @@ class MediaService:
         self, item_id: int, other_ids: list[int], chosen: dict[str, TagName], user: UserInfo
     ) -> None:
         """For the admin: the item gets the others' tags, as brought_tags() says, their places in the albums it is not
-        in, and their places among their variants; the others are deleted as one deletion. All or nothing: raises 404
-        not_found for one that does not exist or is deleted, 409 value_not_chosen without one of differing_values() for
-        each namespace there, 409 value_implied if another of the tags implies another value, and what a change of tags
-        raises."""
+        in, and their places among their variants, which get its authors and category; the others are deleted as one
+        deletion. All or nothing: raises 404 not_found for one that does not exist or is deleted, 409 value_not_chosen
+        without one of differing_values() for each namespace there, 409 value_implied if another of the tags implies
+        another value, and what a change of tags raises."""
         everything = Restrictions([])
         with self._database.session() as session:
             delete_together(session, other_ids, user, everything)  # first, for the write lock
@@ -344,7 +348,9 @@ class MediaService:
             )
             _check_kept(tags_of(session, [item_id])[item_id], [chosen[namespace] for namespace in differing])
             take_album_places(session, item_id, other_ids, [tag for tag in brought if tag not in kept])
-            take_places(session, item_id, other_ids)
+            variants = order_after_merge(session, item_id, other_ids)
+            if variants:
+                changed_ids += self.join_variants(session, variants, shared_tags_of(session, media.media_id))
             session.commit()
 
         self.move_files_to_layout(changed_ids)
@@ -466,11 +472,10 @@ class MediaService:
                 raise duplicate_media(new_media.sha256, existing_item_id) from None
 
             completed = self.completed_tags(tags)
-            if completed:
-                rows = new_links(session, [(media.id, tag_id) for tag_id in tag_ids_of(session, completed)])
-                origins = ["owner" if follows_from_owners(tag, tags) else "user" for tag in completed]
-                session.execute(insert(item_tag), [{**row, "origin": origin} for row, origin in zip(rows, origins)])
-
+            links = [
+                (media.id, tag, "owner" if follows_from_owners(tag, tags) else "user") for tag in completed
+            ]
+            add_tag_links(session, links, dict(zip(completed, tag_ids_of(session, completed))))
             session.commit()
             record = record_of(session, media)
 
@@ -489,7 +494,8 @@ class MediaService:
         merged: tuple[TagName, TagName] | None = None,
         brought: dict[TagName, str] | None = None,
     ) -> list[int]:
-        """Does not commit. Returns the ids of the media whose tags changed. merged: (old tag, new tag), the new one
+        """Does not commit. Returns the ids of the items whose tags changed: also of their other variants, seen by the
+        user or not, if authors or the category change, as they share them. merged: (old tag, new tag), the new one
         replacing the old one, with the stronger origin of the two. brought: additions that keep these origins."""
         rules = replace(self._rules(session, check, by, merged), brought=brought or {})
         current_tags = tags_with_origins_of(session, item_ids)
@@ -498,6 +504,38 @@ class MediaService:
             for media in item_rows
             if (change := tag_change(media.id, dict(current_tags.get(media.id, [])), additions, removals, rules))
         ]
+        shared_additions = [tag for tag in additions if is_shared(tag)]
+        shared_removals = {tag for tag in removals if is_shared(tag)}
+        if shared_additions or shared_removals:
+            media_ids = select(MediaItem.media_id).where(MediaItem.id.in_(item_ids))
+            others = select(MediaItem).where(MediaItem.media_id.in_(media_ids), MediaItem.id.not_in(item_ids))
+            changes += _changes_following(
+                session, session.scalars(others).all(), shared_additions, shared_removals, rules
+            )
+        return self._save_changes(session, changes)
+
+    def join_variants(self, session: Session, variants: list[Member], shared: dict[TagName, str]) -> list[int]:
+        """All variants of one or more media become those of one, in this order, with these authors and this category,
+        given with their origins. Does not commit. Returns the ids of the items whose tags changed."""
+        item_ids = [member.item_id for member in variants]
+        item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(item_ids))).all()
+        before = {
+            media_id: shared_tags_of(session, media_id) for media_id in {member.media_id for member in variants}
+        }
+        rules = self._rules(session, no_check, "admin")
+        changes: list[TagChange] = []
+        for media_id, tags in before.items():
+            if tags != shared:
+                following = [media for media in item_rows if media.media_id == media_id]
+                changes += _changes_following(session, following, list(shared), [], rules)
+
+        changed_ids = self._save_changes(session, changes)
+        media_id = variants[0].media_id
+        save_order(session, media_id, variants)
+        set_shared_tags(session, media_id, shared)  # whatever the media had, or an item's own tags refused
+        return changed_ids
+
+    def _save_changes(self, session: Session, changes: list[TagChange]) -> list[int]:
         save_tag_changes(session, changes)
         changed_ids = [change.item_id for change in changes]
         self.tell("tags", changed_ids)  # a user's or an admin's: the tagger's own go another way
@@ -537,17 +575,17 @@ class MediaService:
     def categories_of(self, item_ids: Collection[int]) -> dict[int, TagName]:
         """Of those of the media that have a category and are not deleted."""
         query = (
-            select(item_tag.c.item_id, Tag.name)
-            .join(Tag, Tag.id == item_tag.c.tag_id)
+            select(MediaItem.id, Tag.name)
+            .join(media_tag, media_tag.c.media_id == MediaItem.media_id)
+            .join(Tag, Tag.id == media_tag.c.tag_id)
             .join(Namespace, Namespace.id == Tag.namespace_id)
-            .join(MediaItem, MediaItem.id == item_tag.c.item_id)
             .where(Namespace.name == CATEGORY_NAMESPACE, NOT_DELETED)
         )
         with self._database.session() as session:
             return {
                 item_id: TagName(CATEGORY_NAMESPACE, name)
                 for chunk in _chunks(item_ids)
-                for item_id, name in session.execute(query.where(item_tag.c.item_id.in_(chunk)))
+                for item_id, name in session.execute(query.where(MediaItem.id.in_(chunk)))
             }
 
     def _rules(
@@ -628,7 +666,7 @@ class MediaService:
         auto tagging was turned off. Tags a human kept stay, and so do the blocks. In short transactions; files are not
         moved: returns what changed, for a relayout."""
         with self._database.session() as session:
-            item_ids = list(session.scalars(_with_automatic_tags(category).order_by(item_tag.c.item_id)))
+            item_ids = list(session.scalars(_with_automatic_tags(category).order_by(tag_links.c.item_id)))
 
         saved: list[TagChange] = []
         for start in range(0, len(item_ids), _TAGGER_BATCH):
@@ -661,9 +699,9 @@ class MediaService:
         query = with_owner(
             select(Namespace.name, Tag.name, Owner.name, func.count())
             .join(Tag, Tag.namespace_id == Namespace.id)
-            .join(item_tag, item_tag.c.tag_id == Tag.id)
+            .join(tag_links, tag_links.c.tag_id == Tag.id)
         )
-        query = query.where(item_tag.c.origin == "auto", item_tag.c.item_id.in_(shown)).group_by(Tag.id)
+        query = query.where(tag_links.c.origin == "auto", tag_links.c.item_id.in_(shown)).group_by(Tag.id)
         with self._database.session() as session:
             return {TagName(namespace, name, owner): count for namespace, name, owner, count in session.execute(query)}
 
@@ -683,7 +721,7 @@ class MediaService:
         implication_conflict, and then nothing changes."""
         with self._database.session() as session:
             tag_id = tag_id_query(is_tag(tag)).scalar_subquery()
-            tagged_ids = select(item_tag.c.item_id).where(item_tag.c.tag_id == tag_id)
+            tagged_ids = select(tag_links.c.item_id).where(tag_links.c.tag_id == tag_id)
             item_rows = session.scalars(select(MediaItem).where(MediaItem.id.in_(tagged_ids))).all()
             changed_ids = self.change_tags_in(session, item_rows, tagged_ids, [], set(), no_check)
             session.commit()
@@ -713,7 +751,7 @@ class MediaService:
         """The implications replace_tag(old_tag, new_tag) would leave, and those it would drop; changes nothing."""
         with self._database.session() as session:
             tag_ids = tag_id_query(or_(is_tag(old_tag), is_tag(new_tag)))
-            item_ids = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_(tag_ids))
+            item_ids = select(tag_links.c.item_id).where(tag_links.c.tag_id.in_(tag_ids))
             return self._merge_plan(session, old_tag, new_tag, item_ids)
 
     def _merge_plan(
@@ -760,7 +798,7 @@ def duplicate_media(sha256: str, existing_item_id: int | None) -> Problem:
 
 def _with_automatic_tags(category: TagName | None) -> Select[tuple[int]]:
     """The ids of the items with a tag the tagger gave, of a category or all."""
-    links = item_tag.c
+    links = tag_links.c
     query = select(links.item_id).where(links.origin == "auto").distinct()
     if category is None:
         return query
@@ -769,15 +807,38 @@ def _with_automatic_tags(category: TagName | None) -> Select[tuple[int]]:
 
 
 def _media_of_category(category: TagName) -> Select[tuple[int]]:
-    """The ids of the media with that category tag, deleted ones too."""
+    """The ids of the items of that category, deleted ones too."""
     category_id = tag_id_query(is_tag(category)).scalar_subquery()
-    return select(item_tag.c.item_id).where(item_tag.c.tag_id == category_id)
+    media_ids = select(media_tag.c.media_id).where(media_tag.c.tag_id == category_id)
+    return select(MediaItem.id).where(MediaItem.media_id.in_(media_ids))
 
 
 def _chunks(item_ids: Collection[int]) -> list[list[int]]:
     """So many that each fits into one statement."""
     ordered = sorted(item_ids)
     return [ordered[start:start + _IDS_AT_ONCE] for start in range(0, len(ordered), _IDS_AT_ONCE)]
+
+
+def _changes_following(
+    session: Session,
+    item_rows: Sequence[MediaItem],
+    additions: Collection[TagName],
+    removals: Collection[TagName],
+    rules: ChangeRules,
+) -> list[TagChange]:
+    """What a change of the tags they share means for variants nobody named: a new category takes the tagger's tags
+    off each. Nobody is told of them, so nothing they have on their own refuses it."""
+    rules = replace(
+        rules, check=no_check, brought={tag: origin for tag, origin in rules.brought.items() if is_shared(tag)}
+    )
+    current_tags = tags_with_origins_of(session, [media.id for media in item_rows])
+    changes = [
+        change_unless_conflicting(
+            media.id, dict(current_tags.get(media.id, [])), list(additions), set(removals), rules
+        )
+        for media in item_rows
+    ]
+    return [change for change in changes if change is not None]
 
 
 def _automatic_changes(changes: list[TagChange]) -> AutomaticChanges:

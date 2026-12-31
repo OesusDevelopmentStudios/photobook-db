@@ -14,7 +14,7 @@ from photobook_db.services.auth import AuthService
 from photobook_db.services.auto_tagging import FINGERPRINTS_FILE_NAME, Fingerprints
 from photobook_db.services.auto_tagging._fingerprints import DuplicatePair
 from photobook_db.services.duplicates import DuplicatesService
-from photobook_db.services.variants import VariantsService
+from photobook_db.services.media import VariantsService
 
 from ...helpers import PASSWORD
 from ..library_services import LibraryServices
@@ -88,7 +88,7 @@ def test_leaves_out_what_is_deleted(library: Library) -> None:
 
 def test_leaves_out_pairs_that_are_variants(library: Library) -> None:
     library.find(("red", "green", 0.99), ("green", "blue", 0.985), ("teal", "navy", 0.98))
-    variants = VariantsService(library.database)
+    variants = VariantsService(library.database, library.media.media)
     for pair in (("red", "green"), ("teal", "blue")):  # the second one links none of the pairs
         variants.link([library.records[colour].id for colour in pair], EVERYTHING)
 

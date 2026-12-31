@@ -9,11 +9,11 @@ import pytest
 from sqlalchemy import select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Media, MediaItem, Namespace, Tag, item_tag
+from photobook_db.db.models import Media, MediaItem, Namespace, Tag
 from photobook_db.services.search import TagMatch, matching_condition, parse_query, tag_matches
 from photobook_db.services.tags import TagName
 
-from ...helpers import NAMESPACES
+from ...helpers import NAMESPACES, link_tag
 
 # name → (tags, taken_at)
 LIBRARY = {
@@ -66,7 +66,7 @@ def library(database: Database) -> Database:
                     session.flush()
                     tag_ids[tag_text] = tag.id
 
-                session.execute(item_tag.insert().values(item_id=image.id, tag_id=tag_ids[tag_text]))
+                link_tag(session, image, tag_ids[tag_text])
 
         session.commit()
 

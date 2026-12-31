@@ -31,7 +31,7 @@ from photobook_db.services.previews import PreviewsService
 from photobook_db.services.same_machine import SameMachine
 from photobook_db.services.search import SearchService
 from photobook_db.services.server_settings import ServerSettings
-from photobook_db.services.media import DeletionsService, MediaService, RotationService
+from photobook_db.services.media import DeletionsService, MediaService, RotationService, VariantsService
 from photobook_db.services.jobs import CameraInfoReading, JobKind, JobsService, MetaTagging, Purge, Relayout
 from photobook_db.services.importer import ImportFailures, ImporterService, UploadsInProgress
 from photobook_db.services.video_probe import VideoProbe
@@ -41,7 +41,6 @@ from photobook_db.services.tags import TagsService
 from photobook_db.services.server_management import ServerManagement
 from photobook_db.services.updates import UpdateCheck
 from photobook_db.services.duplicates import DuplicatesService
-from photobook_db.services.variants import VariantsService
 from photobook_db.utils.access_log import hide_signatures_in_access_log
 from photobook_db.utils.problems import install_problem_handlers
 from photobook_db.utils.time import utc_now
@@ -90,7 +89,7 @@ def _lifespan(config: Config) -> Callable[[FastAPI], AbstractAsyncContextManager
         app.state.media = MediaService(database, app.state.tags, app.state.storage)
         app.state.deletions = DeletionsService(database, settings, app.state.media)
         app.state.rotation = RotationService(app.state.media, app.state.storage, app.state.previews)
-        app.state.variants = VariantsService(database)
+        app.state.variants = VariantsService(database, app.state.media)
         fingerprints = Fingerprints(config.data_dir / FINGERPRINTS_FILE_NAME)
         app.state.duplicates = DuplicatesService(database, fingerprints)
         app.state.search = SearchService(database, app.state.tags.namespace_names)

@@ -6,9 +6,15 @@ from datetime import datetime, time, timedelta
 
 from sqlalchemy import ColumnElement, and_, not_, or_, select, true
 
-from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag
+from photobook_db.db.models import MediaItem, Namespace, Tag, item_tag, media_tag
 from photobook_db.services.search._parser import All, DateMatch, Node, Not, TagMatch
-from photobook_db.services.tags import ALBUM_NAMESPACE, name_starts_with, owned_through, tag_id_query
+from photobook_db.services.tags import (
+    ALBUM_NAMESPACE,
+    SHARED_NAMESPACES,
+    name_starts_with,
+    owned_through,
+    tag_id_query,
+)
 
 
 def matching_condition(node: Node, hidden_albums: Collection[str] = ()) -> ColumnElement[bool]:
@@ -42,6 +48,9 @@ def _has_tag(match: TagMatch, hidden_albums: Collection[str]) -> ColumnElement[b
 
     if match.owner is not None:
         matching_tags = matching_tags.where(owned_through(match.owner))
+
+    if match.namespace in SHARED_NAMESPACES:
+        return MediaItem.media_id.in_(select(media_tag.c.media_id).where(media_tag.c.tag_id.in_(matching_tags)))
 
     media_with_tag = select(item_tag.c.item_id).where(item_tag.c.tag_id.in_(matching_tags))
     return MediaItem.id.in_(media_with_tag)

@@ -5,14 +5,14 @@
 
 from datetime import datetime
 
-from sqlalchemy import Select, and_, bindparam, delete, insert, or_, select, update
+from sqlalchemy import Integer, Select, String, and_, bindparam, delete, insert, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from photobook_db.db.models import AutoTagBlock, MediaItem, Namespace, Tag, TagImplication, item_tag
+from photobook_db.db.models import AutoTagBlock, MediaItem, Namespace, Tag, TagImplication, item_tag, media_tag
 from photobook_db.services.media._album_order import new_links
 from photobook_db.services.media._tag_rules import TagChange
-from photobook_db.services.tags import Owner, TagName, stored_tag_id, with_owner
+from photobook_db.services.tags import SHARED_NAMESPACES, Owner, TagName, stored_tag_id, tag_links, with_owner
 from photobook_db.utils.time import utc_now
 
 
@@ -22,11 +22,11 @@ def tags_with_origins_of(
     """A query for the ids avoids SQLite's limit on the number of values in one statement."""
     tag_rows = session.execute(
         with_owner(
-            select(item_tag.c.item_id, Namespace.name, Tag.name, Owner.name, item_tag.c.origin)
+            select(tag_links.c.item_id, Namespace.name, Tag.name, Owner.name, tag_links.c.origin)
             .join(Tag, Tag.namespace_id == Namespace.id)
-            .join(item_tag, item_tag.c.tag_id == Tag.id)
+            .join(tag_links, tag_links.c.tag_id == Tag.id)
         )
-        .where(item_tag.c.item_id.in_(item_ids))
+        .where(tag_links.c.item_id.in_(item_ids))
         .order_by(Namespace.name, Tag.name, Owner.name)  # SQLite sorts NULL first: a tag without owner first
     )
     tags: dict[int, list[tuple[TagName, str]]] = {}
@@ -47,8 +47,60 @@ def tag_ids_of(session: Session, tags: list[TagName]) -> list[int]:
     return [stored_tag_id(session, tag) for tag in dict.fromkeys(tags)]
 
 
+def is_shared(tag: TagName) -> bool:
+    """Whether a media's variants have it together"""
+    return tag.namespace in SHARED_NAMESPACES
+
+
+def shared_tags_of(session: Session, media_id: int) -> dict[TagName, str]:
+    """With their origins"""
+    rows = session.execute(
+        with_owner(
+            select(Namespace.name, Tag.name, Owner.name, media_tag.c.origin)
+            .join(Tag, Tag.namespace_id == Namespace.id)
+            .join(media_tag, media_tag.c.tag_id == Tag.id)
+        )
+        .where(media_tag.c.media_id == media_id)
+        .order_by(Namespace.name, Tag.name, Owner.name)
+    )
+    return {TagName(namespace, name, owner): origin for namespace, name, owner, origin in rows}
+
+
+def set_shared_tags(session: Session, media_id: int, tags: dict[TagName, str]) -> None:
+    """In the place of those it has. Not for tags that its variants must follow: MediaService sees to that."""
+    session.execute(delete(media_tag).where(media_tag.c.media_id == media_id))
+    if tags:
+        tag_ids = tag_ids_of(session, list(tags))
+        rows = [
+            {"media_id": media_id, "tag_id": tag_id, "origin": origin} for tag_id, origin in zip(tag_ids, tags.values())
+        ]
+        session.execute(insert(media_tag), rows)
+
+
+def add_tag_links(session: Session, links: list[tuple[int, TagName, str]], tag_ids: dict[TagName, int]) -> None:
+    """links: item id, tag and origin, of tags the items do not have. A shared one goes to the item's media, once."""
+    own = [link for link in links if not is_shared(link[1])]
+    if own:
+        rows = new_links(session, [(item_id, tag_ids[tag]) for item_id, tag, _origin in own])
+        session.execute(
+            insert(item_tag), [{**row, "origin": origin} for row, (_item_id, _tag, origin) in zip(rows, own)]
+        )
+
+    shared = [
+        {"link_item_id": item_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
+        for item_id, tag, origin in links if is_shared(tag)
+    ]
+    if shared:
+        of_media = select(
+            MediaItem.media_id, bindparam("link_tag_id", type_=Integer), bindparam("new_origin", type_=String)
+        ).where(MediaItem.id == bindparam("link_item_id"))
+        added = sqlite_insert(media_tag).from_select(["media_id", "tag_id", "origin"], of_media)
+        session.execute(added.on_conflict_do_nothing(), shared)
+
+
 def save_tag_changes(session: Session, changes: list[TagChange]) -> None:
-    """In a few statements for all media, so that renaming a tag on thousands of media stays quick."""
+    """In a few statements for all media, so that renaming a tag on thousands of media stays quick. A change of a
+    shared tag is one of the media: the changes of its other variants, if they are here, say the same."""
     if not changes:
         return
 
@@ -58,24 +110,25 @@ def save_tag_changes(session: Session, changes: list[TagChange]) -> None:
     tag_ids = dict(zip(tags, tag_ids_of(session, tags)))
     links = item_tag.c
     is_link = and_(links.item_id == bindparam("link_item_id"), links.tag_id == bindparam("link_tag_id"))
-    removed_links = [
-        {"link_item_id": change.item_id, "link_tag_id": tag_ids[tag]} for change in changes for tag in change.removed
-    ]
-    if removed_links:
-        session.execute(delete(item_tag).where(is_link), removed_links)
+    media_of_item = select(MediaItem.media_id).where(MediaItem.id == bindparam("link_item_id")).scalar_subquery()
+    is_shared_link = and_(media_tag.c.media_id == media_of_item, media_tag.c.tag_id == bindparam("link_tag_id"))
+    for table, is_its_link, shared in ((item_tag, is_link, False), (media_tag, is_shared_link, True)):
+        removed = [
+            {"link_item_id": change.item_id, "link_tag_id": tag_ids[tag]}
+            for change in changes for tag in change.removed if is_shared(tag) == shared
+        ]
+        if removed:
+            session.execute(delete(table).where(is_its_link), removed)
 
-    added = [(change.item_id, tag_ids[tag]) for change in changes for tag in change.added]
-    if added:
-        rows = new_links(session, added)
-        origins = [origin for change in changes for origin in change.added.values()]
-        session.execute(insert(item_tag), [{**row, "origin": origin} for row, origin in zip(rows, origins)])
+        marked = [
+            {"link_item_id": change.item_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
+            for change in changes for tag, origin in change.marked.items() if is_shared(tag) == shared
+        ]
+        if marked:
+            session.execute(update(table).where(is_its_link).values(origin=bindparam("new_origin")), marked)
 
-    marked = [
-        {"link_item_id": change.item_id, "link_tag_id": tag_ids[tag], "new_origin": origin}
-        for change in changes for tag, origin in change.marked.items()
-    ]
-    if marked:
-        session.execute(update(item_tag).where(is_link).values(origin=bindparam("new_origin")), marked)
+    added = [(change.item_id, tag, origin) for change in changes for tag, origin in change.added.items()]
+    add_tag_links(session, added, tag_ids)
 
     _save_blocks(session, changes, tag_ids)
 

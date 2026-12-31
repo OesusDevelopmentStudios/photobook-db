@@ -22,6 +22,7 @@ from photobook_db.services.media._service import (
     MediaService,
     duplicate_media,
 )
+from photobook_db.services.media._variants import VariantsService
 
 __all__ = [
     "AutomaticChange",
@@ -38,6 +39,7 @@ __all__ = [
     "NewMedia",
     "RotationService",
     "TaggingItem",
+    "VariantsService",
     "duplicate_media",
     "matches",
 ]

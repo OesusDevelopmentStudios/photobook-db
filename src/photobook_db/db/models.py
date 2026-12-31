@@ -225,9 +225,20 @@ item_tag = Table(
     Column("position", Integer, nullable=True),
     Column("origin", String, nullable=False, server_default="user"),
     CheckConstraint(f"origin IN ({_TAG_ORIGINS_SQL})", name="origin"),
-    Index(None, "tag_id", "item_id"),  # finds the media with a tag
+    Index(None, "tag_id", "item_id"),  # finds the items with a tag
     Index(None, "tag_id", "added_at", "item_id"),
     Index(None, "tag_id", "position"),  # an album's media, in their order
+)
+
+# The tags that all variants of a media have together: its authors and its category
+media_tag = Table(
+    "media_tag",
+    Base.metadata,
+    Column("media_id", ForeignKey("media.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("tag.id"), primary_key=True),
+    Column("origin", String, nullable=False, server_default="user"),
+    CheckConstraint(f"origin IN ({_TAG_ORIGINS_SQL})", name="origin"),
+    Index(None, "tag_id", "media_id"),
 )
 
 

@@ -3,20 +3,32 @@
 
 """Query parts for tags with their owners, shared with the media service, which stores the media's tags."""
 
-from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, or_, select
+from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, func, or_, select, union_all
 from sqlalchemy.orm import Session, aliased
 
-from photobook_db.db.models import Album, Namespace, Tag, TagImplication
+from photobook_db.db.models import Album, MediaItem, Namespace, Tag, TagImplication, item_tag, media_tag
 from photobook_db.services.tags._names import TagName
 from photobook_db.utils.time import utc_now
 
 ALBUM_NAMESPACE = "album"  # its tags are albums, whose media keep an order
+AUTHOR_NAMESPACE = "author"
+CATEGORY_NAMESPACE = "category"  # single-valued; the tagger learns and tags each category on its own
 COPYRIGHT_NAMESPACE = "copyright"  # its tags are the owners of other tags
+SHARED_NAMESPACES = (AUTHOR_NAMESPACE, CATEGORY_NAMESPACE)  # a media's variants have these tags together: media_tag
 
 _LAST_CHARACTER = "\U0010ffff"  # sorts after every other character
 
 # A tag's owner, joined by with_owner()
 Owner = aliased(Tag, name="owner")
+
+_Variant = aliased(MediaItem, name="variant")
+# Every tag of every item: its own, and those it shares with its variants
+tag_links = union_all(
+    select(item_tag.c.item_id, item_tag.c.tag_id, item_tag.c.origin),
+    select(_Variant.id, media_tag.c.tag_id, media_tag.c.origin).join(
+        media_tag, media_tag.c.media_id == _Variant.media_id
+    ),
+).subquery("tag_link")
 
 
 def with_owner(query: Select) -> Select:

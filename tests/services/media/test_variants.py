@@ -16,8 +16,8 @@ from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Media, MediaItem
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import AuthService, UserInfo
+from photobook_db.services.media import VariantsService
 from photobook_db.services.search import TagMatch
-from photobook_db.services.variants import VariantsService
 
 from ...helpers import PASSWORD, raised_problem
 from ..library_services import LibraryServices
@@ -32,7 +32,7 @@ class Library:
 
     def __init__(self, database: Database, tmp_path: Path) -> None:
         self.services = LibraryServices(database, tmp_path)
-        self.variants = VariantsService(database)
+        self.variants = VariantsService(database, self.services.media)
         self.database = database
         self.user: UserInfo = AuthService(database).create_user("some_user", PASSWORD, may_delete_media=True)
         self.ids: dict[str, int] = {}

@@ -29,12 +29,11 @@ from photobook_db.api.v1.dependencies import (
 )
 from photobook_db.api.v1.tags import TagWithCount
 from photobook_db.services.access import Restrictions
-from photobook_db.services.media import MediaRecord, MediaService
+from photobook_db.services.media import MediaRecord, MediaService, VariantsService
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
 from photobook_db.services.search import DEFAULT_LIMIT, MAX_LIMIT, MediaKind, Order, SearchRequest, Sort
 from photobook_db.services.storage import StorageService
-from photobook_db.services.variants import VariantsService
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem, problem_responses, validation_error, validation_errors
 from photobook_db.utils.time import as_utc
