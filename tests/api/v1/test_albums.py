@@ -82,20 +82,27 @@ def test_an_album_says_all_about_itself(request_albums: Request, photos: dict[st
         ("general:summer", {"trip_2015", "beach"}),
         ("summer -category:comic", {"beach"}),
         ("category:*", {"trip_2015"}),
-        ("DAYS", {"beach"}),  # a part of the name
-        ("ip_20", {"trip_2015"}),  # a part of the tag
-        ("trip 2015", {"trip_2015"}),
-        ("general:days", set()),  # a tag only
+        ("SUM*", {"trip_2015", "beach"}),
+        ("days", set()),  # a part of a name: only in quotes
+        ("zoo", set()),  # a whole name
+        ("beach", set()),  # the album's own tag
+        ("summer@sample_artist", set()),
         ('"NY days"', {"beach"}),  # a part of the name, with a space
+        ('"DAYS"', {"beach"}),
         ('"p 2015"', {"trip_2015"}),
         ('"days sunny"', set()),
-        ('"ip_20"', {"trip_2015"}),
-        ('-"ny days" "Summer"', {"trip_2015"}),
+        ('"ip_20"', set()),  # the name has a space there
+        ('"beach"', set()),  # the album's own tag
+        ('"summer"', set()),  # a tag
+        ('"sunny"*', {"beach"}),  # how the name starts
+        ('"days"*', set()),
+        ('-"ny days" summer', {"trip_2015"}),
+        ('"zoo"|"days"', {"beach", "zoo"}),
+        ('"zoo"|category:comic', {"trip_2015", "zoo"}),
+        ('general:"Summer"', {"trip_2015", "beach"}),  # a tag, as it has a namespace
         ('category:"Comic"', {"trip_2015"}),
         ('category:"com"*', {"trip_2015"}),
         ('category:"sunny days"', set()),
-        ("zoo|days", {"beach", "zoo"}),
-        ("zoo@sample_artist", set()),
         ("year:2015", {"trip_2015"}),
         ("meta:2015", {"trip_2015"}),
         ("meta:2019", set()),  # its newest photo's
