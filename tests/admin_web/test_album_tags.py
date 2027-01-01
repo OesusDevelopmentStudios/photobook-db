@@ -85,6 +85,7 @@ def test_creates_a_namespace_albums_can_use(
         ("general", 409, "Namespace exists."),
         ("year", 422, "'year' is a search field"),
         ("Rating", 422, "'rating' is taken"),
+        ("Author", 422, "'author' is taken"),
         ("two words", 422, "1 to 32 characters"),
     ],
 )

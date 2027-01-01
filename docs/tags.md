@@ -46,6 +46,9 @@ Albums have tags of their own too, on the **Album Tags** page: `category` (one; 
 from the photos' and videos' tags, even where a namespace has the same name, and have no owners or implications. The
 `album` tags of photos and videos stay under **Media Tags**.
 
+An album's authors are those of its photos and videos, unless others are chosen for it. `author:sample_artist` finds its
+albums among the albums, as it finds its photos and videos among those.
+
 An album is as strict as its strictest photo or video. For a user below that, the album does not exist: not in the
 list, not as a tag and not in a search. Its photos and videos they may see are still there, outside of it. An album
 can also have a rating of its own; a more open one shows the album, but never a photo or video above the user's highest

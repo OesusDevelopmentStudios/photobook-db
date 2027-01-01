@@ -61,6 +61,49 @@ def test_tell_of_no_media_the_user_does_not_see(albums: AlbumLibrary, restrictio
     assert seen(albums, restrictions)["trip"] == ("ann",)
 
 
+def found(albums: AlbumLibrary, query: str, restrictions: Restrictions = EVERYTHING) -> set[str]:
+    return {album.details.tag for album in albums.list_albums(restrictions, query)}
+
+
+@pytest.mark.parametrize(
+    ("query", "tags"),
+    [
+        ("author:ann", {"trip"}),
+        ("author:BOB", {"trip"}),
+        ("author:ann,bob", {"trip"}),
+        ("author:ann,cleo", set()),
+        ("author:bob|cleo", {"trip", "zoo"}),
+        ("author:cl*", {"zoo"}),
+        ('author:"Cleo"', {"zoo"}),
+        ("-author:ann", {"zoo"}),
+        ("(rating:public,-author:cleo)", {"trip"}),
+        ("author:an", set()),
+        ("author:ann@sample_studio", set()),
+        ("ann", set()),  # a general tag
+        ('"ann"', set()),  # a name
+    ],
+)
+def test_find_their_albums(albums: AlbumLibrary, query: str, tags: set[str]) -> None:
+    assert found(albums, query) == tags
+
+
+@pytest.mark.parametrize("restrictions", [NOT_BOB, NO_DRAFTS])
+def test_find_no_album_by_one_the_user_is_not_told(albums: AlbumLibrary, restrictions: Restrictions) -> None:
+    assert found(albums, "author:bob", restrictions) == set()
+    assert found(albums, "-author:bob", restrictions) == {"trip", "zoo"}
+
+
+def test_find_it_by_the_chosen_ones_only(albums: AlbumLibrary) -> None:
+    choose(albums, "cleo", "dora")
+
+    assert found(albums, "author:dora") == {"trip"}
+    assert found(albums, "author:cleo") == {"trip", "zoo"}
+    assert found(albums, "author:ann") == set()
+
+    choose(albums)
+    assert found(albums, "-author:*") == {"trip"}
+
+
 def test_an_empty_album_has_none(albums: AlbumLibrary) -> None:
     assert albums.create("garden", None, None, [], EVERYTHING).authors == ()
 

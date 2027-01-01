@@ -1881,14 +1881,14 @@
             "schema": {
               "type": "string",
               "maxLength": 2000,
-              "description": "As for media, but over the album tags and the album's rating. Text in quotes without namespace finds a part of an album's name, or with a * after it how the name starts: \"Summer trip\"; a date finds albums with photos or videos around that time.",
+              "description": "As for media, but over the album tags and the album's authors and rating. Text in quotes without namespace finds a part of an album's name, or with a * after it how the name starts: \"Summer trip\"; a date finds albums with photos or videos around that time.",
               "examples": [
                 "category:comic summer \"trip to\""
               ],
               "default": "",
               "title": "Q"
             },
-            "description": "As for media, but over the album tags and the album's rating. Text in quotes without namespace finds a part of an album's name, or with a * after it how the name starts: \"Summer trip\"; a date finds albums with photos or videos around that time."
+            "description": "As for media, but over the album tags and the album's authors and rating. Text in quotes without namespace finds a part of an album's name, or with a * after it how the name starts: \"Summer trip\"; a date finds albums with photos or videos around that time."
           },
           {
             "name": "sort",

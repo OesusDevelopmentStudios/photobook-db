@@ -115,7 +115,9 @@ class AlbumLibrary:
         found = [
             album
             for album in albums
-            if album_matches(condition, album.details, album.media.taken_from.date(), album.media.taken_to.date())
+            if album_matches(
+                condition, album.details, album.authors, album.media.taken_from.date(), album.media.taken_to.date()
+            )
         ]
         descending = sort != AlbumSort.NAME if order is None else order == Order.DESC
         return self._labelled(sorted(found, key=_SORT_KEYS[sort], reverse=descending), albums)

@@ -11,6 +11,7 @@ from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, AlbumNamespace, AlbumTag, MediaItem, album_media, album_tag_link
 from photobook_db.services.albums._service import AlbumNamespaceInfo, AlbumsService
 from photobook_db.services.tags import (
+    AUTHOR_NAMESPACE,
     META_NAMESPACE,
     RATING_NAMESPACE,
     TagName,
@@ -49,6 +50,9 @@ class AlbumTagAdmin:
         name = normalized_namespace_name(name)
         if name == RATING_NAMESPACE:
             raise validation_error("name", "'rating' is taken: an album has a rating of its own")
+
+        if name == AUTHOR_NAMESPACE:
+            raise validation_error("name", "'author' is taken: an album has authors of its own")
 
         with self._database.session() as session:
             session.add(
