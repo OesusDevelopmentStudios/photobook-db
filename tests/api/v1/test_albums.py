@@ -14,16 +14,24 @@ from sqlalchemy import update
 
 from photobook_db.db.models import MediaItem
 
-from ...helpers import change_tags, upload_jpeg
+from ...helpers import album_id, change_tags, upload_jpeg
 
 Request = Callable[..., Response]
 
 
 @pytest.fixture
 def request_albums(client: TestClient, user_headers: dict[str, str]) -> Request:
-    """As a user who is no admin: request_albums("GET", "/trip")"""
+    """As a user who is no admin: request_albums("GET", "/trip") for the album with that tag; "albums" in a
+    body are tags too"""
 
     def send(method: str, path: str = "", body: dict[str, object] | None = None, **params: object) -> Response:
+        _, *parts = path.split("/")
+        if parts and parts[0] != "bulk-change":
+            path = "/".join(["", str(album_id(client.app.state.database, parts[0])), *parts[1:]])
+        if body is not None and "albums" in body:
+            ids = [album_id(client.app.state.database, tag) for tag in body["albums"]]
+            body = {**{name: value for name, value in body.items() if name != "albums"}, "album_ids": ids}
+
         return client.request(method, f"/api/v1/albums{path}", json=body, params=params, headers=user_headers)
 
     return send
@@ -53,13 +61,21 @@ def photos(client: TestClient, admin_headers: dict[str, str]) -> dict[str, int]:
     return ids
 
 
-def test_an_album_says_all_about_itself(request_albums: Request, photos: dict[str, int]) -> None:
+def test_an_album_says_all_about_itself(
+    client: TestClient, admin_headers: dict[str, str], request_albums: Request, photos: dict[str, int]
+) -> None:
+    change_tags(client, admin_headers, photos["blue"], ["author:sample_artist"])
     album = request_albums("GET", "/trip_2015").json()
 
     assert album.pop("last_changed_at").endswith("Z")
     assert album == {
+        "id": album_id(client.app.state.database, "trip_2015"),
         "tag": "trip_2015",
         "name": "trip 2015",
+        "label": {"authors": [], "year": None, "category": None},
+        "looks_like": [],
+        "authors": ["sample_artist"],
+        "authors_are_chosen": False,
         "rating": "public",
         "rating_is_chosen": False,
         "tags": ["category:comic", "general:summer", "meta:2015"],  # the year of its oldest photo
@@ -236,7 +252,7 @@ def test_a_new_tag_keeps_the_photos_and_their_order(
     assert response.status_code == 200
     assert (response.json()["tag"], response.json()["name"]) == ("our_journey", "our journey")  # nobody had named it
     assert request_albums("GET", "/trip_2015").status_code == 404
-    params = {"album": "our_journey", "sort": "album"}
+    params = {"album": response.json()["id"], "sort": "album"}
     found = client.get("/api/v1/media", params=params, headers=user_headers).json()["items"]
     assert [item["id"] for item in found] == [photos["blue"], photos["green"], photos["yellow"]]
 
@@ -249,7 +265,7 @@ def test_a_name_given_with_a_new_tag_stays_as_given(request_albums: Request, pho
 
 
 def test_the_same_tag_written_otherwise_is_no_new_one(request_albums: Request, photos: dict[str, int]) -> None:
-    response = request_albums("PATCH", "/Trip 2015", {"tag": "Trip 2015"})
+    response = request_albums("PATCH", "/trip_2015", {"tag": "Trip 2015"})
 
     assert (response.status_code, response.json()["tag"]) == (200, "trip_2015")
 
@@ -281,7 +297,7 @@ def test_changes_many_albums_at_once(request_albums: Request, photos: dict[str, 
     request_albums("POST", "", {"tag": "empty"})
 
     def change(**changes: object) -> list[tuple[object, ...]]:
-        body = {"albums": ["zoo", "Trip 2015", "empty", "zoo"], **changes}
+        body = {"albums": ["zoo", "trip_2015", "empty", "zoo"], **changes}
         response = request_albums("POST", "/bulk-change", body)
         assert response.status_code == 200
         items = response.json()["items"]
@@ -312,7 +328,6 @@ def test_changes_many_albums_at_once(request_albums: Request, photos: dict[str, 
     ("changes", "status", "code"),
     [
         ({"albums": ["beach", "nowhere"]}, 404, "not_found"),
-        ({"albums": ["beach", "a/b"]}, 422, "invalid_tag"),
         ({"albums": []}, 422, "validation_error"),
         ({"albums": ["beach"] * 1001}, 422, "validation_error"),
         ({"rating": "nonsense"}, 422, "validation_error"),
@@ -330,6 +345,73 @@ def test_a_change_of_many_that_will_not_do_changes_nothing(
 
     assert (response.status_code, response.json()["code"]) == (status, code)
     assert request_albums("GET").json() == before
+
+
+def test_its_authors_can_be_chosen_and_be_automatic_again(
+    client: TestClient, admin_headers: dict[str, str], request_albums: Request, photos: dict[str, int]
+) -> None:
+    change_tags(client, admin_headers, photos["pink"], ["author:sample_artist"])
+
+    def authors(**changes: object) -> tuple[list[str], bool]:
+        album = request_albums("PATCH", "/zoo", changes).json()
+        assert request_albums("GET", "/zoo").json() == album
+        return album["authors"], album["authors_are_chosen"]
+
+    assert authors(authors=["Other Artist", "another"]) == (["another", "other_artist"], True)
+    assert authors(name="The zoo") == (["another", "other_artist"], True)
+    assert authors(authors=[]) == ([], True)
+    assert authors(authors=None) == (["sample_artist"], False)
+
+    made = request_albums("POST", body={"tag": "party", "authors": ["sample_artist"]}).json()
+    assert (made["authors"], made["authors_are_chosen"]) == (["sample_artist"], True)
+    refused = request_albums("PATCH", "/zoo", {"name": "Zoo", "authors": ["a|b"]})
+    assert (refused.status_code, refused.json()["code"]) == (422, "invalid_tag")
+    assert request_albums("GET", "/zoo").json()["name"] == "The zoo"
+
+
+@pytest.fixture
+def twins(client: TestClient, request_albums: Request, photos: dict[str, int]) -> tuple[int, int]:
+    """The ids of beach and zoo, which look the same now"""
+    with client.app.state.database.session() as session:
+        session.execute(update(MediaItem).where(MediaItem.id == photos["pink"]).values(taken_at=datetime(2018, 3, 1)))
+        session.commit()
+    request_albums("PATCH", "/zoo", {"name": "sunny days"})
+    return album_id(client.app.state.database, "beach"), album_id(client.app.state.database, "zoo")
+
+
+def test_albums_that_look_the_same_know_of_each_other(request_albums: Request, twins: tuple[int, int]) -> None:
+    beach, zoo = twins
+    assert request_albums("GET", "/beach").json()["looks_like"] == [zoo]
+    assert request_albums("GET", "/zoo").json()["label"] == {"authors": [], "year": 2018, "category": None}
+
+    response = request_albums("POST", "/beach/distinct", {"other_id": zoo})
+
+    assert response.status_code == 204
+    listed = {album["id"]: album["looks_like"] for album in request_albums("GET").json()["items"]}
+    assert listed[beach] == listed[zoo] == []
+
+
+def test_merges_an_album_into_another(
+    client: TestClient, request_albums: Request, photos: dict[str, int], user_headers: dict[str, str],
+    twins: tuple[int, int],
+) -> None:
+    beach, zoo = twins
+
+    merged = request_albums("POST", "/beach/merge", {"other_id": zoo})
+
+    assert merged.status_code == 200
+    assert merged.json() == request_albums("GET", "/beach").json()
+    assert (merged.json()["name"], merged.json()["media_count"], merged.json()["looks_like"]) == ("Sunny Days", 3, [])
+    found = client.get("/api/v1/media", params={"album": beach, "sort": "album"}, headers=user_headers).json()["items"]
+    assert [item["id"] for item in found] == [photos["red"], photos["grey"], photos["pink"]]
+    assert zoo not in [album["id"] for album in request_albums("GET").json()["items"]]
+
+
+@pytest.mark.parametrize("action", ["merge", "distinct"])
+def test_it_takes_two_albums(request_albums: Request, twins: tuple[int, int], action: str) -> None:
+    for other, status, code in ((twins[0], 422, "validation_error"), (999_999, 404, "not_found")):
+        response = request_albums("POST", f"/beach/{action}", {"other_id": other})
+        assert (response.status_code, response.json()["code"]) == (status, code)
 
 
 def test_an_unknown_album_is_not_found(request_albums: Request) -> None:

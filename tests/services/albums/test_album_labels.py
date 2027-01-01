@@ -10,10 +10,11 @@ from sqlalchemy import update
 
 from photobook_db.db.models import MediaItem
 from photobook_db.services.access import Restrictions
-from photobook_db.services.album_library import AlbumLabel, AlbumLibrary
+from photobook_db.services.album_library import AlbumLabel, AlbumLibrary, UserAlbum
 from photobook_db.services.albums import AlbumsService, AuthorChoice
 from photobook_db.services.search import TagMatch
 
+from ...helpers import album_id
 from ..media.origins_library import Library
 
 EVERYTHING = Restrictions([])
@@ -42,11 +43,17 @@ class Albums:
             session.execute(update(MediaItem).where(MediaItem.id == item_id).values(taken_at=datetime(year, 5, 1)))
             session.commit()
 
+    def id(self, tag: str) -> int:
+        return album_id(self._library.database, tag)
+
+    def change(self, tag: str, **changes: object) -> UserAlbum:
+        return self.library.change(self.id(tag), EVERYTHING, 0, **changes)
+
     def labels(self, restrictions: Restrictions = EVERYTHING) -> dict[str, AlbumLabel]:
         """The same in the list, for each, and for several at once"""
         listed = {album.details.tag: album.label for album in self.library.list_albums(restrictions)}
-        assert {tag: self.library.album(tag, restrictions).label for tag in listed} == listed
-        together = self.library.change_many(list(listed), restrictions)
+        assert {tag: self.library.album(self.id(tag), restrictions).label for tag in listed} == listed
+        together = self.library.change_many([self.id(tag) for tag in listed], restrictions)
         assert {album.details.tag: album.label for album in together} == listed
         return listed
 
@@ -95,7 +102,7 @@ def test_all_authors_count(albums: Albums) -> None:
     albums.add("one", "author:ann", "author:bob")
     albums.add("two", "author:ann")
     albums.add("three", "author:cleo")
-    albums.library.change("three", EVERYTHING, 0, authors=AuthorChoice(("bob", "ann")))
+    albums.change("three", authors=AuthorChoice(("bob", "ann")))
 
     assert albums.labels() == {
         "one": AlbumLabel(("ann", "bob"), 2024),
@@ -146,8 +153,8 @@ def test_an_empty_album_does_not_count(albums: Albums) -> None:
     albums.library.create("new", "Sketches", None, [], EVERYTHING, AuthorChoice(("bob",)))
 
     assert albums.labels() == {"one": NAME_ONLY}
-    assert albums.library.album("new", EVERYTHING).label == AlbumLabel(("bob",))
-    [new] = albums.library.change_many(["new"], EVERYTHING)
+    assert albums.library.album(albums.id("new"), EVERYTHING).label == AlbumLabel(("bob",))
+    [new] = albums.library.change_many([albums.id("new")], EVERYTHING)
     assert new.label == AlbumLabel(("bob",))
 
 
@@ -155,5 +162,5 @@ def test_a_new_name_brings_a_new_label(albums: Albums) -> None:
     albums.add("one", "author:ann")
     albums.add("two", "author:bob", name="Holiday")
 
-    assert albums.library.change("two", EVERYTHING, 0, name="sketches").label == AlbumLabel(("bob",))
-    assert albums.library.change("two", EVERYTHING, 0, name="Holiday").label == NAME_ONLY
+    assert albums.change("two", name="sketches").label == AlbumLabel(("bob",))
+    assert albums.change("two", name="Holiday").label == NAME_ONLY

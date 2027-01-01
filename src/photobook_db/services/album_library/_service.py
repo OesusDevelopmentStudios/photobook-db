@@ -33,7 +33,6 @@ from photobook_db.services.tags import (
     TagName,
     TagsService,
     normalized_name_prefix,
-    normalized_tag_name,
     year_tag,
 )
 from photobook_db.utils.problems import Problem, validation_error
@@ -64,7 +63,7 @@ class UserAlbum:
     details: AlbumDetails  # with the year of its oldest media among its tags; without authors hidden from the user
     media: AlbumMedia | None  # None: it is empty
     label: AlbumLabel = AlbumLabel()  # only what it needs beside its name, among the albums the user sees
-    looks_like: tuple[str, ...] = ()  # the album: tags of those with the same name that the label does not tell it from
+    looks_like: tuple[int, ...] = ()  # the ids of those with the same name that the label does not tell it from
 
     @property
     def authors(self) -> tuple[str, ...]:
@@ -96,7 +95,8 @@ class AlbumTagCount:
 
 class AlbumLibrary:
     """An album the user may not see, or sees nothing in, is not found, and its tag is refused as if malformed: nothing
-    says that it exists. An empty one is found, but not listed. Whoever finds an album may change it."""
+    says that it exists. An empty one is found, but not listed. Whoever finds an album may change it.
+    Albums are named by their id here; inside, by the album: tag their media have."""
 
     def __init__(self, database: Database, albums: AlbumsService, tags: TagsService, tag_admin: TagAdmin) -> None:
         self._database = database
@@ -133,9 +133,10 @@ class AlbumLibrary:
         descending = sort != AlbumSort.NAME if order is None else order == Order.DESC
         return self._labelled(sorted(found, key=_SORT_KEYS[sort], reverse=descending), albums)
 
-    def album(self, tag: str, restrictions: Restrictions) -> UserAlbum:
-        """By the name of its album: tag, as typed. Raises 404 not_found, or 422 invalid_tag."""
-        album = self._find(normalized_tag_name(tag), restrictions)
+    def album(self, album_id: int, restrictions: Restrictions) -> UserAlbum:
+        """Raises 404 not_found."""
+        tag = self._albums.tags_by_id([album_id]).get(album_id)
+        album = None if tag is None else self._find(tag, restrictions)
         if album is None:
             raise Problem(404, "not_found", "Album not found")
 
@@ -163,11 +164,11 @@ class AlbumLibrary:
             _check_authors(authors, restrictions)
 
         self._albums.create(new_tag.name, name, rating, tags, authors)
-        return self.album(new_tag.name, restrictions)
+        return self.album(self._albums.details(new_tag.name).id, restrictions)
 
     def change(
         self,
-        tag: str,
+        album_id: int,
         restrictions: Restrictions,
         user_id: int,
         new_tag: str | None = None,
@@ -180,7 +181,7 @@ class AlbumLibrary:
         """As AlbumsService.change(). A new tag replaces the old one on all its media, also those the user cannot see;
         never a merge: raises 409 album_exists. Chosen authors hidden from the user stay beside the ones they choose.
         All is checked before anything changes."""
-        old_tag = TagName(ALBUM_NAMESPACE, self.album(tag, restrictions).details.tag)
+        old_tag = TagName(ALBUM_NAMESPACE, self.album(album_id, restrictions).details.tag)
         wanted_tag = old_tag if new_tag is None else self._checked_tag(new_tag, restrictions, old_tag)
         if authors is not None:
             _check_authors(authors, restrictions)
@@ -192,49 +193,49 @@ class AlbumLibrary:
         # The tag first: a name nobody chose follows it, but not one given now
         self._tag_admin.rename_tag(old_tag, str(wanted_tag), user_id)
         self._albums.change(wanted_tag.name, name, rating, add_tags, remove_tags, authors)
-        return self.album(wanted_tag.name, restrictions)
+        return self.album(album_id, restrictions)
 
     def change_many(
         self,
-        tags: Collection[str],
+        album_ids: Collection[int],
         restrictions: Restrictions,
         rating: str | None = None,
         add_tags: Collection[str] = (),
         remove_tags: Collection[str] = (),
     ) -> list[UserAlbum]:
         """As change(), of each album once, all or nothing. Raises 404 not_found without saying which album."""
-        names = list(dict.fromkeys(normalized_tag_name(tag) for tag in tags))
-        self._find_all(names, restrictions)
+        ids = list(dict.fromkeys(album_ids))
+        names = [album.details.tag for album in self._find_all(ids, restrictions)]
         self._check_new_rating(rating, names, restrictions)
         self._albums.change_many(names, rating, add_tags, remove_tags)
-        return self._find_all(names, restrictions)
+        return self._find_all(ids, restrictions)
 
-    def merge(self, tag: str, other_tag: str, restrictions: Restrictions, user_id: int) -> UserAlbum:
+    def merge(self, album_id: int, other_id: int, restrictions: Restrictions, user_id: int) -> UserAlbum:
         """The other album's media go to the end of this one, also those the user cannot see, and the other album goes.
         What is said about this one stays, with the other's tags added; of the chosen ratings the stricter one counts.
         Raises 404 not_found, 422 validation_error for one album given twice, or 409 album_too_strict if the user would
         not see it any more."""
-        kept, other = self._two_albums(tag, other_tag, restrictions)
+        kept, other = self._two_albums(album_id, other_id, restrictions)
         rating = self._albums.rating_after_merge(other.name, kept.name)
         if rating is not None and restrictions.is_tag_hidden(TagName(RATING_NAMESPACE, rating)):
             detail = "Together they would be an album you may not see."
             raise Problem(409, "album_too_strict", "These albums cannot be merged", detail)
 
         self._tag_admin.rename_tag(other, str(kept), user_id)
-        return self.album(kept.name, restrictions)
+        return self.album(album_id, restrictions)
 
-    def keep_both(self, tag: str, other_tag: str, restrictions: Restrictions) -> None:
+    def keep_both(self, album_id: int, other_id: int, restrictions: Restrictions) -> None:
         """Neither looks_like the other any more, for everyone. Raises 404 not_found, or 422 validation_error for one
         album given twice."""
-        one, other = self._two_albums(tag, other_tag, restrictions)
+        one, other = self._two_albums(album_id, other_id, restrictions)
         self._albums.keep_both(one.name, other.name)
 
-    def _two_albums(self, tag: str, other_tag: str, restrictions: Restrictions) -> tuple[TagName, TagName]:
+    def _two_albums(self, album_id: int, other_id: int, restrictions: Restrictions) -> tuple[TagName, TagName]:
         one, other = (
-            TagName(ALBUM_NAMESPACE, self.album(text, restrictions).details.tag) for text in (tag, other_tag)
+            TagName(ALBUM_NAMESPACE, self.album(one_id, restrictions).details.tag) for one_id in (album_id, other_id)
         )
         if one == other:
-            raise validation_error("body.other", "Another album")
+            raise validation_error("body.other_id", "Another album")
 
         return one, other
 
@@ -263,7 +264,6 @@ class AlbumLibrary:
         return sorted(found, key=lambda one: (-one.album_count, str(one.tag)))
 
     def _find(self, tag: str, restrictions: Restrictions) -> UserAlbum | None:
-        """The tag as the tag rules write it"""
         if restrictions.is_tag_hidden(TagName(ALBUM_NAMESPACE, tag)) or not self._exists(tag):
             return None
 
@@ -273,15 +273,16 @@ class AlbumLibrary:
 
         return _as_seen(self._albums.details(tag), media, restrictions)
 
-    def _find_all(self, tags: list[str], restrictions: Restrictions) -> list[UserAlbum]:
-        """As _find() for each, but reads them together. Raises 404 not_found."""
+    def _find_all(self, album_ids: list[int], restrictions: Restrictions) -> list[UserAlbum]:
+        """As album() for each, but reads them together. Raises 404 not_found."""
+        tags = self._albums.tags_by_id(album_ids)
         details = self._albums.all_details()
         seen_media = self._seen_media(restrictions)
         albums = []
-        for tag in tags:
+        for tag in (tags.get(album_id) for album_id in album_ids):
             media = seen_media.get(tag)
-            is_hidden = restrictions.is_tag_hidden(TagName(ALBUM_NAMESPACE, tag))
-            if is_hidden or tag not in details or (media is None and self._has_media(tag)):
+            is_known = tag in details and not restrictions.is_tag_hidden(TagName(ALBUM_NAMESPACE, tag))
+            if not is_known or (media is None and self._has_media(tag)):
                 raise Problem(404, "not_found", "Not found", "One of the albums does not exist.")
 
             albums.append(_as_seen(details[tag], media, restrictions))
@@ -298,13 +299,13 @@ class AlbumLibrary:
         kept_pairs = self._albums.kept_pairs()
         labelled = []
         for album in albums:
-            tag, own = album.details.tag, album.full_label
+            album_id, own = album.details.id, album.full_label
             others = {
-                one.details.tag: one.full_label
-                for one in same_name.get(album.details.name.casefold(), ()) if one.details.tag != tag
+                one.details.id: one.full_label
+                for one in same_name.get(album.details.name.casefold(), ()) if one.details.id != album_id
             }
             looks_like = sorted(
-                other for other, label in others.items() if label == own and {tag, other} not in kept_pairs
+                other for other, label in others.items() if label == own and {album_id, other} not in kept_pairs
             )
             label = needed_label(own, others.values())
             labelled.append(replace(album, label=label, looks_like=tuple(looks_like)))

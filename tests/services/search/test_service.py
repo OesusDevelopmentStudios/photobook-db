@@ -13,7 +13,7 @@ from photobook_db.services.search import Order, SearchPage, SearchRequest, Searc
 from photobook_db.utils.cursor import encode_cursor
 from photobook_db.utils.problems import Problem
 
-from ...helpers import NAMESPACES, store_tag
+from ...helpers import NAMESPACES, album_id, store_tag
 
 FIRST_DAY = datetime(2025, 1, 1, 12, 0)
 
@@ -130,8 +130,8 @@ def test_pages_together_hold_every_item_once(
 def test_items_of_the_same_moment_go_by_their_id(search: UnrestrictedSearch, database: Database) -> None:
     burst = [add_media(database, number, FIRST_DAY, ["album:trip"]) for number in range(5)]
 
-    assert all_pages(search, SearchRequest(album="trip", limit=2)) == burst[::-1]
-    assert all_pages(search, SearchRequest(album="trip", limit=2, order=Order.ASC)) == burst
+    assert all_pages(search, SearchRequest(album=album_id(database, "trip"), limit=2)) == burst[::-1]
+    assert all_pages(search, SearchRequest(album=album_id(database, "trip"), limit=2, order=Order.ASC)) == burst
 
 
 def test_last_page_has_no_cursor(search: UnrestrictedSearch, item_ids: list[int]) -> None:

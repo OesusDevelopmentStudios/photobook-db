@@ -18,7 +18,7 @@ from photobook_db.services.media import MediaService, VariantsService
 from photobook_db.services.search import SearchRequest, SearchService, Sort, parse_query
 from photobook_db.services.tags import TagName, TagsService
 
-from ...helpers import PASSWORD, album_link, raised_problem
+from ...helpers import PASSWORD, album_id, album_link, raised_problem
 from .conftest import add
 
 EVERYONE = Restrictions([])
@@ -26,14 +26,26 @@ TRIP = TagName("album", "trip")
 HOLIDAY = TagName("album", "holiday")
 
 
+class AlbumSearch:
+    def __init__(self, database: Database, tags: TagsService) -> None:
+        self._database = database
+        self._search = SearchService(database, tags.namespace_names)
+
+    def album_id(self, tag: str) -> int:
+        return album_id(self._database, tag)
+
+    def order(self, tag: str) -> list[int]:
+        request = SearchRequest(query="", album=self.album_id(tag), sort=Sort.ALBUM)
+        return self._search.search(request, EVERYONE.visible_media_filter()).item_ids
+
+
 @pytest.fixture
-def search(database: Database, tags: TagsService) -> SearchService:
-    return SearchService(database, tags.namespace_names)
+def search(database: Database, tags: TagsService) -> AlbumSearch:
+    return AlbumSearch(database, tags)
 
 
-def in_album(search: SearchService, album: str) -> list[int]:
-    request = SearchRequest(query="", album=album, sort=Sort.ALBUM)
-    return search.search(request, EVERYONE.visible_media_filter()).item_ids
+def in_album(search: AlbumSearch, tag: str) -> list[int]:
+    return search.order(tag)
 
 
 @pytest.fixture
@@ -59,7 +71,7 @@ def put_at(database: Database, item_id: int, position: int, album: str = "trip")
         session.commit()
 
 
-def test_a_new_item_goes_to_the_end(media: MediaService, search: SearchService, database: Database) -> None:
+def test_a_new_item_goes_to_the_end(media: MediaService, search: AlbumSearch, database: Database) -> None:
     first, second = add(media, 1, [TRIP]), add(media, 2, [TagName("general", "summer")])
 
     media.change_tags(second, ["album:trip"], [], EVERYONE)
@@ -69,7 +81,7 @@ def test_a_new_item_goes_to_the_end(media: MediaService, search: SearchService, 
     assert positions(database, TRIP) == [1024, 2048, 3072]
 
 
-def test_taken_out_and_put_back_it_goes_to_the_end(media: MediaService, search: SearchService) -> None:
+def test_taken_out_and_put_back_it_goes_to_the_end(media: MediaService, search: AlbumSearch) -> None:
     first, second = add(media, 1, [TRIP]), add(media, 2, [TRIP])
 
     media.change_tags(first, [], ["album:trip"], EVERYONE)
@@ -78,14 +90,14 @@ def test_taken_out_and_put_back_it_goes_to_the_end(media: MediaService, search: 
     assert in_album(search, "trip") == [second, first]
 
 
-def test_the_order_is_the_stored_one(media: MediaService, search: SearchService, database: Database) -> None:
+def test_the_order_is_the_stored_one(media: MediaService, search: AlbumSearch, database: Database) -> None:
     first, second, third = add(media, 1, [TRIP]), add(media, 2, [TRIP]), add(media, 3, [TRIP])
     put_at(database, first, 4000)
 
     assert in_album(search, "trip") == [second, third, first]
 
 
-def test_a_renamed_album_keeps_its_order(media: MediaService, search: SearchService, database: Database) -> None:
+def test_a_renamed_album_keeps_its_order(media: MediaService, search: AlbumSearch, database: Database) -> None:
     first, second = add(media, 1, [TRIP]), add(media, 2, [TRIP])
     put_at(database, second, 512)  # moved by the user: second first
 
@@ -94,9 +106,9 @@ def test_a_renamed_album_keeps_its_order(media: MediaService, search: SearchServ
     assert in_album(search, "journey") == [second, first]
 
 
-def test_a_merged_album_follows_the_other_in_its_order(media: MediaService, search: SearchService) -> None:
+def test_a_merged_album_follows_the_other_in_its_order(media: MediaService, search: AlbumSearch) -> None:
     trip_second, trip_first = add(media, 1, [TRIP]), add(media, 2, [TRIP])
-    media.move_in_album("trip", [trip_first], trip_second, EVERYONE)
+    media.move_in_album(search.album_id("trip"), [trip_first], trip_second, EVERYONE)
     holiday_first, both = add(media, 3, [HOLIDAY]), add(media, 4, [HOLIDAY, TRIP])
 
     media.replace_tag(TRIP, HOLIDAY)
@@ -104,47 +116,47 @@ def test_a_merged_album_follows_the_other_in_its_order(media: MediaService, sear
     assert in_album(search, "holiday") == [holiday_first, both, trip_first, trip_second]
 
 
-def album_of(media: MediaService, search: SearchService, count: int, extra: list[TagName] | None = None) -> list[int]:
+def album_of(media: MediaService, search: AlbumSearch, count: int, extra: list[TagName] | None = None) -> list[int]:
     return [add(media, number, [TRIP, *(extra or [])]) for number in range(1, count + 1)]
 
 
-def test_moves_one_before_another(media: MediaService, search: SearchService) -> None:
+def test_moves_one_before_another(media: MediaService, search: AlbumSearch) -> None:
     a, b, c, d = album_of(media, search, 4)
 
-    media.move_in_album("trip", [d], b, EVERYONE)
+    media.move_in_album(search.album_id("trip"), [d], b, EVERYONE)
 
     assert in_album(search, "trip") == [a, d, b, c]
 
 
-def test_moves_several_in_the_given_order_to_the_end(media: MediaService, search: SearchService) -> None:
+def test_moves_several_in_the_given_order_to_the_end(media: MediaService, search: AlbumSearch) -> None:
     a, b, c, d = album_of(media, search, 4)
 
-    media.move_in_album("trip", [b, a], None, EVERYONE)
+    media.move_in_album(search.album_id("trip"), [b, a], None, EVERYONE)
 
     assert in_album(search, "trip") == [c, d, b, a]
 
 
 def test_what_the_user_cannot_see_keeps_its_neighbours(
-    media: MediaService, search: SearchService, tags: TagsService
+    media: MediaService, search: AlbumSearch, tags: TagsService
 ) -> None:
     a = add(media, 1, [TRIP])
     private = add(media, 2, [TRIP, TagName("rating", "private")])
     b, c = add(media, 3, [TRIP]), add(media, 4, [TRIP])
     restricted = Restrictions([parse_query("rating:private", tags.namespace_names())])
 
-    media.move_in_album("trip", [c], a, restricted)
+    media.move_in_album(search.album_id("trip"), [c], a, restricted)
 
     assert in_album(search, "trip") == [c, a, private, b]  # still between a and b
 
 
 def test_numbers_the_album_afresh_when_a_gap_runs_out(
-    media: MediaService, search: SearchService, database: Database
+    media: MediaService, search: AlbumSearch, database: Database
 ) -> None:
     a, b, c = album_of(media, search, 3)
     for item_id, position in ((a, 1), (b, 2), (c, 3)):  # neighbours with no room between them
         put_at(database, item_id, position)
 
-    media.move_in_album("trip", [c], b, EVERYONE)
+    media.move_in_album(search.album_id("trip"), [c], b, EVERYONE)
 
     assert in_album(search, "trip") == [a, c, b]
     assert positions(database, TRIP) == [1024, 3072, 2048]  # by media id: a, b, c
@@ -161,21 +173,21 @@ def test_numbers_the_album_afresh_when_a_gap_runs_out(
     ids=["twice", "before itself", "not in the album", "before one not in the album"],
 )
 def test_refuses_a_move_that_makes_no_sense(
-    media: MediaService, search: SearchService, moved: list[int], before: int | None, status: int, field: str | None
+    media: MediaService, search: AlbumSearch, moved: list[int], before: int | None, status: int, field: str | None
 ) -> None:
     album_of(media, search, 2)
 
-    problem = raised_problem(lambda: media.move_in_album("trip", moved, before, EVERYONE))
+    problem = raised_problem(lambda: media.move_in_album(search.album_id("trip"), moved, before, EVERYONE))
 
     assert problem.status == status
     if field is not None:
         assert problem.extra["errors"][0]["field"] == field
 
 
-def test_an_unknown_album_is_not_found(media: MediaService, search: SearchService) -> None:
+def test_an_unknown_album_is_not_found(media: MediaService, search: AlbumSearch) -> None:
     (a,) = album_of(media, search, 1)
 
-    assert raised_problem(lambda: media.move_in_album("nowhere", [a], None, EVERYONE)).status == 404
+    assert raised_problem(lambda: media.move_in_album(search.album_id("nowhere"), [a], None, EVERYONE)).status == 404
 
 
 def every_item(database: Database, album: str) -> list[int]:
@@ -252,20 +264,22 @@ def test_one_taken_out_of_its_variants_stays_right_behind_them(
     assert len(set(positions(database, TRIP))) == 3
 
 
-def test_variants_move_as_one(media: MediaService, variants: VariantsService, database: Database) -> None:
+def test_variants_move_as_one(
+    media: MediaService, variants: VariantsService, search: AlbumSearch, database: Database
+) -> None:
     a, b, first, second = (add(media, number, [TRIP]) for number in (1, 2, 3, 4))
     variants.link([first, second], EVERYONE)
 
-    media.move_in_album("trip", [second, first], a, EVERYONE)
+    media.move_in_album(search.album_id("trip"), [second, first], a, EVERYONE)
     assert every_item(database, "trip") == [first, second, a, b]
 
-    media.move_in_album("trip", [b], second, EVERYONE)
+    media.move_in_album(search.album_id("trip"), [b], second, EVERYONE)
     assert every_item(database, "trip") == [b, first, second, a]
 
-    media.move_in_album("trip", [first, a, second], b, EVERYONE)  # at the first place it is given
+    media.move_in_album(search.album_id("trip"), [first, a, second], b, EVERYONE)  # at the first place it is given
     assert every_item(database, "trip") == [first, second, a, b]
 
-    problem = raised_problem(lambda: media.move_in_album("trip", [first], second, EVERYONE))
+    problem = raised_problem(lambda: media.move_in_album(search.album_id("trip"), [first], second, EVERYONE))
     assert (problem.status, problem.extra["errors"][0]["field"]) == (422, "body.before_media_id")
 
 

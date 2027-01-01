@@ -9,7 +9,7 @@ from datetime import datetime
 from sqlalchemy import Select, delete, func, insert, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
 from photobook_db.db import Database
 from photobook_db.db.models import (
@@ -53,6 +53,7 @@ class AlbumNamespaceInfo:
 
 @dataclass(frozen=True)
 class AlbumDetails:
+    id: int
     tag: str  # what album: names it by, unique
     name: str  # as people call it; albums may share one
     rating: str | None  # who sees it; None for an album without media or a chosen rating, which everyone sees
@@ -113,6 +114,11 @@ class AlbumsService:
                 for album in session.scalars(select(Album))
             }
 
+    def tags_by_id(self, album_ids: Collection[int]) -> dict[int, str]:
+        """The album: tags of those there are"""
+        with self._database.session() as session:
+            return dict(session.execute(select(Album.id, Album.tag).where(Album.id.in_(album_ids))).all())
+
     def tags_of_name(self, name: str) -> list[str]:
         """The album: tags of all albums called that, in any case"""
         with self._database.session() as session:
@@ -142,17 +148,11 @@ class AlbumsService:
             session.execute(pair.on_conflict_do_nothing())
             session.commit()
 
-    def kept_pairs(self) -> set[frozenset[str]]:
-        """The two album: tags of each keep_both()"""
-        first, second = aliased(Album), aliased(Album)
-        pairs = (
-            select(first.tag, second.tag)
-            .select_from(album_distinct)
-            .join(first, first.id == album_distinct.c.first_id)
-            .join(second, second.id == album_distinct.c.second_id)
-        )
+    def kept_pairs(self) -> set[frozenset[int]]:
+        """The ids of the two albums of each keep_both()"""
         with self._database.session() as session:
-            return {frozenset(pair) for pair in session.execute(pairs)}
+            pairs = session.execute(select(album_distinct.c.first_id, album_distinct.c.second_id))
+            return {frozenset(pair) for pair in pairs}
 
     def create(
         self,
@@ -404,6 +404,7 @@ def _details(session: Session, album: Album) -> AlbumDetails:
 
 def _album_details(album: Album, rating: str | None, tags: list[TagName], authors: list[str]) -> AlbumDetails:
     return AlbumDetails(
+        album.id,
         album.tag,
         album.name,
         rating,

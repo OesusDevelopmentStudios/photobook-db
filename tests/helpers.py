@@ -17,6 +17,7 @@ from PIL import Image
 from sqlalchemy import ColumnElement, Engine, and_, event, insert, select, update
 from sqlalchemy.orm import Session
 
+from photobook_db.db import Database
 from photobook_db.db.models import MediaItem as MediaModel
 from photobook_db.db.models import Album, Author, Category, Namespace, Tag, album_media, item_tag, media_author
 from photobook_db.services.access import AccessService
@@ -73,6 +74,16 @@ def store_tag(session: Session, text: str, *items: MediaModel) -> None:
     session.flush()
     for item in items:
         session.execute(insert(item_tag).values(item_id=item.id, tag_id=tag.id))
+
+
+def album_id(database: Database, tag: str) -> int:
+    """One that no album has for a tag that none has"""
+    with database.session() as session:
+        return session.scalar(select(Album.id).where(Album.tag == tag)) or 999_999
+
+
+def album_path(client: TestClient, tag: str) -> str:
+    return f"/api/v1/albums/{album_id(client.app.state.database, tag)}"
 
 
 def album_link(album: str, item_id: int) -> ColumnElement[bool]:

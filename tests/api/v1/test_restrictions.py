@@ -15,7 +15,7 @@ from photobook_db.config import Config
 from photobook_db.services.auth import Role
 from photobook_db.services.tags import TagName
 
-from ...helpers import PASSWORD, change_tags, jpeg_bytes, make_video, restrict, upload
+from ...helpers import PASSWORD, album_id, album_path, change_tags, jpeg_bytes, make_video, restrict, upload
 from .conftest import log_in, token_headers
 
 
@@ -101,7 +101,7 @@ def test_an_album_cannot_get_the_tag_of_a_restricted_one(client: TestClient, set
     restrict(client.app.state, setup.restricted_user_id, ["rating:private", "album:sweets"])
     change_tags(client, setup.admin, setup.safe_id, ["album:trip"])
 
-    changed = client.patch("/api/v1/albums/trip", json={"tag": "Sweets"}, headers=setup.restricted_user)
+    changed = client.patch(album_path(client, "trip"), json={"tag": "Sweets"}, headers=setup.restricted_user)
     made = client.post("/api/v1/albums", json={"tag": "Sweets"}, headers=setup.restricted_user)
 
     for response in (changed, made):
@@ -215,7 +215,7 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
         change_tags(client, setup.admin, media_id, ["album:trip"])
     client.app.state.albums.change("trip", rating="public")
 
-    move = "/api/v1/albums/trip/order"
+    move = album_path(client, "trip") + "/order"
     for body in ({"media_ids": [setup.private_id], "before_media_id": None},
                  {"media_ids": [setup.safe_id], "before_media_id": setup.private_id}):
         assert client.post(move, json=body, headers=setup.restricted_user).status_code == 404
@@ -235,9 +235,9 @@ def fill_albums(client: TestClient, setup: Setup) -> None:
 def check_album_leaves_it_out(client: TestClient, setup: Setup) -> None:
     fill_albums(client, setup)
 
-    album = client.get("/api/v1/albums/trip", headers=setup.restricted_user).json()
+    album = client.get(album_path(client, "trip"), headers=setup.restricted_user).json()
     assert (album["media_count"], album["cover"]["id"]) == (1, setup.safe_id)
-    assert client.get("/api/v1/albums/hidden", headers=setup.restricted_user).status_code == 404
+    assert client.get(album_path(client, "hidden"), headers=setup.restricted_user).status_code == 404
 
 
 def check_new_album_does_not_tell(client: TestClient, setup: Setup) -> None:
@@ -257,8 +257,8 @@ def check_album_change_needs_a_visible_item(client: TestClient, setup: Setup) ->
     fill_albums(client, setup)
 
     change = {"tag": "journey"}
-    assert client.patch("/api/v1/albums/hidden", json=change, headers=setup.restricted_user).status_code == 404
-    assert client.patch("/api/v1/albums/trip", json=change, headers=setup.restricted_user).status_code == 200
+    assert client.patch(album_path(client, "hidden"), json=change, headers=setup.restricted_user).status_code == 404
+    assert client.patch(album_path(client, "trip"), json=change, headers=setup.restricted_user).status_code == 200
     assert "album:journey" in tags_of(client, setup, setup.private_id)
 
 
@@ -266,12 +266,30 @@ def check_bulk_album_change_refuses(client: TestClient, setup: Setup) -> None:
     fill_albums(client, setup)
 
     def change(*albums: str) -> int:
-        body = {"albums": albums, "add_tags": ["seen"]}
+        body = {"album_ids": [album_id(client.app.state.database, tag) for tag in albums], "add_tags": ["seen"]}
         return client.post("/api/v1/albums/bulk-change", json=body, headers=setup.restricted_user).status_code
 
     assert change("trip", "hidden") == 404
     assert client.app.state.albums.details("trip").tags == (TagName("general", "about_trip"),)
     assert change("trip") == 200
+
+
+def check_merge_refuses(client: TestClient, setup: Setup) -> None:
+    refuses_a_hidden_album(client, setup, "merge")
+
+
+def refuses_a_hidden_album(client: TestClient, setup: Setup, action: str) -> None:
+    """Neither as the one that stays nor as the other"""
+    fill_albums(client, setup)
+    for tag, other in (("trip", "hidden"), ("hidden", "trip")):
+        body = {"other_id": album_id(client.app.state.database, other)}
+        path = f"{album_path(client, tag)}/{action}"
+        assert client.post(path, json=body, headers=setup.restricted_user).status_code == 404
+    assert len(client.get("/api/v1/albums", headers=setup.admin).json()["items"]) == 2
+
+
+def check_distinct_refuses(client: TestClient, setup: Setup) -> None:
+    refuses_a_hidden_album(client, setup, "distinct")
 
 
 def check_album_tags_leave_its_albums_out(client: TestClient, setup: Setup) -> None:
@@ -328,9 +346,11 @@ ACCESS_RULES = {
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
     ("POST", "/api/v1/albums"): check_new_album_does_not_tell,
     ("POST", "/api/v1/albums/bulk-change"): check_bulk_album_change_refuses,
-    ("GET", "/api/v1/albums/{tag}"): check_album_leaves_it_out,
-    ("PATCH", "/api/v1/albums/{tag}"): check_album_change_needs_a_visible_item,
-    ("POST", "/api/v1/albums/{tag}/order"): check_album_move_refuses,
+    ("GET", "/api/v1/albums/{album_id}"): check_album_leaves_it_out,
+    ("PATCH", "/api/v1/albums/{album_id}"): check_album_change_needs_a_visible_item,
+    ("POST", "/api/v1/albums/{album_id}/merge"): check_merge_refuses,
+    ("POST", "/api/v1/albums/{album_id}/distinct"): check_distinct_refuses,
+    ("POST", "/api/v1/albums/{album_id}/order"): check_album_move_refuses,
     ("GET", "/api/v1/album-tags"): check_album_tags_leave_its_albums_out,
     ("GET", "/api/v1/album-namespaces"): tells_of_no_item,
 }

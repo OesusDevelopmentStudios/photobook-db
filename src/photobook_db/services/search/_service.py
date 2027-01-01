@@ -14,7 +14,7 @@ from photobook_db.db.models import Album, MediaItem, album_media
 from photobook_db.services.search._conditions import matching_condition
 from photobook_db.services.search._meta_terms import SEARCH_ONLY_TAGS, media_with_several_items, meta_terms
 from photobook_db.services.search._parser import All, parse_query
-from photobook_db.services.tags import ALBUM_NAMESPACE, TagName, normalized_tag_name
+from photobook_db.services.tags import ALBUM_NAMESPACE, TagName
 from photobook_db.utils.cursor import decode_cursor, encode_cursor
 from photobook_db.utils.problems import validation_error
 
@@ -52,7 +52,7 @@ class SearchRequest:
     seed: int | None = None  # required for random
     limit: int = DEFAULT_LIMIT
     cursor: str | None = None
-    album: str | None = None
+    album: int | None = None  # its id
     media_kind: MediaKind | None = None  # None: both
     variants_of: int | None = None  # a media id: only this item and its variants
 
@@ -76,7 +76,7 @@ class SearchService:
         self, request: SearchRequest, visible_media: ColumnElement[bool], hidden_albums: Collection[str] = ()
     ) -> SearchPage:
         """Raises 400 invalid_query, 422 validation_error for a missing seed, a damaged cursor or sort=album without an
-        album, or 422 invalid_tag for an album name the tag rules refuse."""
+        album. Nothing is in an album that does not exist."""
         tree = self._parsed(request.query)
         links = None if request.album is None else _album_links(request.album, hidden_albums)
         sort_key = _sort_key(request.sort, request.seed, links)
@@ -106,12 +106,12 @@ class SearchService:
         self,
         query: str,
         visible_media: ColumnElement[bool],
-        album: str | None = None,
+        album: int | None = None,
         media_kind: MediaKind | None = None,
         hidden_albums: Collection[str] = (),
         variants_of: int | None = None,
     ) -> int:
-        """Raises 400 invalid_query or 422 invalid_tag."""
+        """Raises 400 invalid_query."""
         tree = self._parsed(query)
         links = None if album is None else _album_links(album, hidden_albums)
         statement = _in_album(select(func.count(MediaItem.id)), links)
@@ -149,11 +149,11 @@ def _in_media_of(item_id: int | None, visible_media: ColumnElement[bool]) -> Col
     return MediaItem.media_id == media_id.scalar_subquery()
 
 
-def _album_links(album: str, hidden_albums: Collection[str]) -> Subquery:
+def _album_links(album_id: int, hidden_albums: Collection[str]) -> Subquery:
     return (
         select(album_media.c.media_id, album_media.c.position)
         .join(Album, Album.id == album_media.c.album_id)
-        .where(Album.tag == normalized_tag_name(album), Album.tag.not_in(hidden_albums))
+        .where(Album.id == album_id, Album.tag.not_in(hidden_albums))
         .subquery()
     )
 

@@ -79,7 +79,6 @@ from photobook_db.services.tags import (
     is_tag,
     items_with_shared_tag,
     merged_implications,
-    normalized_tag_name,
     shared_name_id,
     stored_implications,
     tag_id_query,
@@ -399,7 +398,7 @@ class MediaService:
         return differing_values(kept, others, self._tags.single_value_namespace_names(), self._tags.ratings())
 
     def move_in_album(
-        self, album: str, item_ids: list[int], before_item_id: int | None, restrictions: Restrictions
+        self, album_id: int, item_ids: list[int], before_item_id: int | None, restrictions: Restrictions
     ) -> None:
         """Puts item_ids, in this order, just before before_item_id, or at the album's end for None. Media the user
         cannot see keep their places, between the same neighbours. Raises 404 not_found, without saying which, for an
@@ -411,11 +410,8 @@ class MediaService:
         if before_item_id in item_ids:
             raise validation_error("body.before_media_id", "Not one of the photos and videos that move")
 
-        if normalized_tag_name(album) in restrictions.hidden_albums:
-            raise Problem(404, "not_found", "Not found", "A photo or video is not in this album.")
-
         with self._database.session() as session:
-            move_in_album(session, album, item_ids, before_item_id, restrictions)
+            move_in_album(session, album_id, item_ids, before_item_id, restrictions)
             session.commit()
 
     def remove_media_record(self, item_id: int) -> None:

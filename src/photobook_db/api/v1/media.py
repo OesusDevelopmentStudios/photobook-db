@@ -51,9 +51,7 @@ SearchText = Annotated[
         "album, but meta:in_album finds what is in one you may see, meta:has_variants what has variants you may see",
     ),
 ]
-AlbumName = Annotated[
-    str | None, Query(max_length=200, description="Only this album's media: the name of an album: tag, e.g. trip")
-]
+AlbumId = Annotated[Int64 | None, Query(description="Only this album's media; none if you do not see the album")]
 Revision = Annotated[
     Int64 | None, Query(description="Its `revision`, as the media object's links give it: caches fetch a changed file")
 ]
@@ -231,7 +229,7 @@ def search_media(
     seed: Annotated[Int64 | None, Query(description="Required for sort=random: same seed, same order")] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: Annotated[str | None, Query(max_length=500, description="next_cursor of the previous page")] = None,
-    album: AlbumName = None,
+    album: AlbumId = None,
     media_kind: MediaKindFilter = None,
     variants_of: Annotated[
         Int64 | None,

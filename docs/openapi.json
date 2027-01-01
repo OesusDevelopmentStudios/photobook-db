@@ -396,17 +396,17 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string",
-                  "maxLength": 200
+                  "type": "integer",
+                  "format": "int64"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Only this album's media: the name of an album: tag, e.g. trip",
+              "description": "Only this album's media; none if you do not see the album",
               "title": "Album"
             },
-            "description": "Only this album's media: the name of an album: tag, e.g. trip"
+            "description": "Only this album's media; none if you do not see the album"
           },
           {
             "name": "media_kind",
@@ -2108,13 +2108,13 @@
         ]
       }
     },
-    "/api/v1/albums/{tag}": {
+    "/api/v1/albums/{album_id}": {
       "get": {
         "tags": [
           "albums"
         ],
         "summary": "One album, also an empty one",
-        "operationId": "get_album_api_v1_albums__tag__get",
+        "operationId": "get_album_api_v1_albums__album_id__get",
         "security": [
           {
             "HTTPBearer": []
@@ -2122,12 +2122,13 @@
         ],
         "parameters": [
           {
-            "name": "tag",
+            "name": "album_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "title": "Tag"
+              "type": "integer",
+              "format": "int64",
+              "title": "Album Id"
             }
           }
         ],
@@ -2179,8 +2180,8 @@
           "albums"
         ],
         "summary": "Change an album for everyone",
-        "description": "Anyone who sees it may, all or nothing. A new tag keeps the order and takes along the photos and videos you\ncannot see. 409 album_exists for one another album has: albums are never merged here. A rating must leave you\nthe album.",
-        "operationId": "change_album_api_v1_albums__tag__patch",
+        "description": "Anyone who sees it may, all or nothing. A new tag keeps the order and takes along the photos and videos you\ncannot see. 409 album_exists for one another album has: see merge. A rating must leave you the album.\nAuthors you may not see stay beside those you choose.",
+        "operationId": "change_album_api_v1_albums__album_id__patch",
         "security": [
           {
             "HTTPBearer": []
@@ -2188,12 +2189,13 @@
         ],
         "parameters": [
           {
-            "name": "tag",
+            "name": "album_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "title": "Tag"
+              "type": "integer",
+              "format": "int64",
+              "title": "Album Id"
             }
           }
         ],
@@ -2261,14 +2263,14 @@
         }
       }
     },
-    "/api/v1/albums/{tag}/order": {
+    "/api/v1/albums/{album_id}/merge": {
       "post": {
         "tags": [
           "albums"
         ],
-        "summary": "Move photos and videos within an album; those you cannot see keep their places",
-        "description": "404 not_found if one of them, or before_media_id, is not in the album or not visible to you.",
-        "operationId": "move_in_album_api_v1_albums__tag__order_post",
+        "summary": "Merge another album into this one, for everyone",
+        "description": "The other one's photos and videos go to the end, also those you cannot see, and its tags are added. This one\nkeeps its name, category and chosen authors; of chosen ratings the stricter one counts. 409 album_too_strict if you\nwould not see the album any more.",
+        "operationId": "merge_albums_api_v1_albums__album_id__merge_post",
         "security": [
           {
             "HTTPBearer": []
@@ -2276,12 +2278,174 @@
         ],
         "parameters": [
           {
-            "name": "tag",
+            "name": "album_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "title": "Tag"
+              "type": "integer",
+              "format": "int64",
+              "title": "Album Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtherAlbum"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{album_id}/distinct": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Say for everyone that two albums are not the same, though they look so",
+        "description": "Neither is in the other's looks_like any more, until one of them is merged or deleted.",
+        "operationId": "keep_both_albums_api_v1_albums__album_id__distinct_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Album Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtherAlbum"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{album_id}/order": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Move photos and videos within an album; those you cannot see keep their places",
+        "description": "404 not_found if one of them, or before_media_id, is not in the album or not visible to you.",
+        "operationId": "move_in_album_api_v1_albums__album_id__order_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Album Id"
             }
           }
         ],
@@ -2570,10 +2734,15 @@
     "schemas": {
       "Album": {
         "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "description": "Stays when it is renamed. Search its photos and videos with `album`"
+          },
           "tag": {
             "type": "string",
             "title": "Tag",
-            "description": "Without album:, unique; its photos and videos have this tag. Search them with `album`",
+            "description": "Without album:, unique; its photos and videos have this tag",
             "examples": [
               "vacation_2015"
             ]
@@ -2585,6 +2754,35 @@
             "examples": [
               "Vacation 2015"
             ]
+          },
+          "label": {
+            "$ref": "#/components/schemas/AlbumLabel"
+          },
+          "looks_like": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Looks Like",
+            "description": "Other albums you see with the same name, authors, year and category: merge them, or say that they are distinct"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Authors",
+            "description": "Without author:, sorted",
+            "examples": [
+              [
+                "sample_artist"
+              ]
+            ]
+          },
+          "authors_are_chosen": {
+            "type": "boolean",
+            "title": "Authors Are Chosen",
+            "description": "False: they are those of its photos and videos you may see"
           },
           "rating": {
             "anyOf": [
@@ -2670,8 +2868,13 @@
         },
         "type": "object",
         "required": [
+          "id",
           "tag",
           "name",
+          "label",
+          "looks_like",
+          "authors",
+          "authors_are_chosen",
           "rating",
           "rating_is_chosen",
           "tags",
@@ -2710,6 +2913,22 @@
               }
             ],
             "title": "Name"
+          },
+          "authors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authors",
+            "description": "null: those of its photos and videos; an empty list: none"
           },
           "rating": {
             "anyOf": [
@@ -2775,6 +2994,59 @@
           "thumbnail"
         ],
         "title": "AlbumCover"
+      },
+      "AlbumLabel": {
+        "properties": {
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Authors",
+            "examples": [
+              [
+                "sample_artist"
+              ]
+            ]
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year",
+            "description": "That of its oldest photo or video",
+            "examples": [
+              2015
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "examples": [
+              "comic"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "authors",
+          "year",
+          "category"
+        ],
+        "title": "AlbumLabel",
+        "description": "What to show with the name to tell it from the other albums of that name you see: no more than it takes."
       },
       "AlbumList": {
         "properties": {
@@ -2945,21 +3217,15 @@
       },
       "BulkAlbumChanges": {
         "properties": {
-          "albums": {
+          "album_ids": {
             "items": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             },
             "type": "array",
             "maxItems": 1000,
             "minItems": 1,
-            "title": "Albums",
-            "description": "Their tags, without album:",
-            "examples": [
-              [
-                "vacation_2015",
-                "zoo"
-              ]
-            ]
+            "title": "Album Ids"
           },
           "rating": {
             "anyOf": [
@@ -3004,7 +3270,7 @@
         },
         "type": "object",
         "required": [
-          "albums"
+          "album_ids"
         ],
         "title": "BulkAlbumChanges",
         "description": "What is left out stays."
@@ -3654,6 +3920,22 @@
             "title": "Name",
             "description": "null: made from the tag"
           },
+          "authors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authors",
+            "description": "null: those of its photos and videos; an empty list: none"
+          },
           "rating": {
             "anyOf": [
               {
@@ -3748,6 +4030,20 @@
           "asc"
         ],
         "title": "Order"
+      },
+      "OtherAlbum": {
+        "properties": {
+          "other_id": {
+            "type": "integer",
+            "format": "int64",
+            "title": "Other Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "other_id"
+        ],
+        "title": "OtherAlbum"
       },
       "ProblemModel": {
         "properties": {

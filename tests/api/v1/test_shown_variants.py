@@ -14,7 +14,10 @@ from sqlalchemy import update
 
 from photobook_db.db.models import MediaItem
 
-from ...helpers import PASSWORD, change_tags, delete_media, jpeg_bytes, make_video, restrict, upload, upload_jpeg
+from ...helpers import (
+    PASSWORD, album_id, album_path, change_tags, delete_media, jpeg_bytes, make_video, restrict, upload,
+    upload_jpeg,
+)
 from .conftest import token_headers
 
 TAGS = {
@@ -52,7 +55,10 @@ class Library:
         return next(colour for colour, own_id in self.ids.items() if own_id == media_id)
 
     def found(self, headers: dict[str, str] | None = None, **params: object) -> list[str]:
-        """All pages; the total must agree."""
+        """All pages; the total must agree. album: its tag"""
+        if "album" in params:
+            params["album"] = album_id(self.client.app.state.database, params["album"])
+
         params = {"sort": "taken_at", "order": "asc", **params}
         page = self._get("/api/v1/media", params, headers)
         total = page["total"]
@@ -66,7 +72,7 @@ class Library:
 
     def album(self, tag: str, headers: dict[str, str] | None = None) -> tuple[int, str, int, int]:
         """Its count, its cover, and the years it is from and to; as listed and on its own"""
-        album = self._get(f"/api/v1/albums/{tag}", {}, headers)
+        album = self._get(album_path(self.client, tag), {}, headers)
         assert album in self._get("/api/v1/albums", {}, headers)["items"]
         years = [datetime.fromisoformat(album[key]).year for key in ("taken_from", "taken_to")]
         return album["media_count"], self.colour(album["cover"]["id"]), *years

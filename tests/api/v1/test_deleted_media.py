@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import Role
 
-from ...helpers import PASSWORD, jpeg_bytes, make_video, upload
+from ...helpers import PASSWORD, album_id, album_path, jpeg_bytes, make_video, upload
 from .conftest import token_headers
 
 
@@ -147,7 +147,7 @@ def tells_of_no_item(client: TestClient, setup: Setup) -> None:
 
 
 def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
-    move = "/api/v1/albums/trip/order"
+    move = album_path(client, "trip") + "/order"
     for body in ({"media_ids": [setup.deleted_id], "before_media_id": None},
                  {"media_ids": [setup.kept_id], "before_media_id": setup.deleted_id}):
         assert client.post(move, json=body, headers=setup.admin).status_code == 404
@@ -156,7 +156,7 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
 def check_album_leaves_it_out(client: TestClient, setup: Setup) -> None:
     """An album of a deleted item only is an empty one."""
     for tag, media_count, cover in (("trip", 1, setup.kept_id), ("gone", 0, None)):
-        album = client.get(f"/api/v1/albums/{tag}", headers=setup.admin).json()
+        album = client.get(album_path(client, tag), headers=setup.admin).json()
         assert album["media_count"] == media_count
         assert (album["cover"] or {"id": None})["id"] == cover
 
@@ -168,14 +168,23 @@ def check_new_album(client: TestClient, setup: Setup) -> None:
 
 def check_bulk_album_change(client: TestClient, setup: Setup) -> None:
     """An album of a deleted item only is an empty one, here too."""
-    body = {"albums": ["trip", "gone"], "add_tags": ["beach"]}
+    body = {"album_ids": [album_id(client.app.state.database, tag) for tag in ("trip", "gone")], "add_tags": ["beach"]}
     response = client.post("/api/v1/albums/bulk-change", json=body, headers=setup.user)
     assert [album["media_count"] for album in response.json()["items"]] == [1, 0]
 
 
+def check_merge_takes_it_along(client: TestClient, setup: Setup) -> None:
+    """So that Undo finds it in the album that stays."""
+    body = {"other_id": album_id(client.app.state.database, "gone")}
+    response = client.post(album_path(client, "trip") + "/merge", json=body, headers=setup.admin)
+    assert response.json()["media_count"] == 1
+    tags = [str(tag) for tag in client.app.state.media.get_media(setup.deleted_id).tags]
+    assert "album:trip" in tags and "album:gone" not in tags
+
+
 def check_album_change(client: TestClient, setup: Setup) -> None:
     """The album takes it along, so Undo finds it there."""
-    assert client.patch("/api/v1/albums/trip", json={"tag": "journey"}, headers=setup.admin).status_code == 200
+    assert client.patch(album_path(client, "trip"), json={"tag": "journey"}, headers=setup.admin).status_code == 200
     assert "album:journey" in [str(tag) for tag in client.app.state.media.get_media(setup.deleted_id).tags]
 
 
@@ -209,9 +218,11 @@ DELETED_RULES = {
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
     ("POST", "/api/v1/albums"): check_new_album,
     ("POST", "/api/v1/albums/bulk-change"): check_bulk_album_change,
-    ("GET", "/api/v1/albums/{tag}"): check_album_leaves_it_out,
-    ("PATCH", "/api/v1/albums/{tag}"): check_album_change,
-    ("POST", "/api/v1/albums/{tag}/order"): check_album_move_refuses,
+    ("GET", "/api/v1/albums/{album_id}"): check_album_leaves_it_out,
+    ("PATCH", "/api/v1/albums/{album_id}"): check_album_change,
+    ("POST", "/api/v1/albums/{album_id}/merge"): check_merge_takes_it_along,
+    ("POST", "/api/v1/albums/{album_id}/distinct"): tells_of_no_item,
+    ("POST", "/api/v1/albums/{album_id}/order"): check_album_move_refuses,
     ("GET", "/api/v1/album-tags"): check_album_tags_leave_it_out,
     ("GET", "/api/v1/album-namespaces"): tells_of_no_item,
 }

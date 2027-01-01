@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from photobook_db.db.models import Album, MediaItem, album_media
 from photobook_db.services.access import Restrictions
 from photobook_db.services.albums import POSITION_STEP
-from photobook_db.services.tags import ALBUM_NAMESPACE, TagName, normalized_tag_name, stored_shared_name_id
+from photobook_db.services.tags import ALBUM_NAMESPACE, TagName, stored_shared_name_id
 from photobook_db.utils.problems import Problem, validation_error
 
 
@@ -88,15 +88,15 @@ def place_behind(session: Session, media_id: int, other_id: int) -> None:
 
 
 def move_in_album(
-    session: Session, album: str, item_ids: list[int], before_item_id: int | None, restrictions: Restrictions
+    session: Session, album_id: int, item_ids: list[int], before_item_id: int | None, restrictions: Restrictions
 ) -> None:
     """As MediaService.move_in_album() says, for ids given once each. Raises 404 not_found, or 422 validation_error for
     a place before a variant of one that moves."""
     named = [*item_ids, *([] if before_item_id is None else [before_item_id])]
     visible = select(MediaItem.id).where(MediaItem.id.in_(named), restrictions.visible_media_filter())
-    album_id = session.scalar(select(Album.id).where(Album.tag == normalized_tag_name(album)))
+    is_seen = select(Album.id).where(Album.id == album_id, Album.tag.not_in(restrictions.hidden_albums))
     media_ids = _media_ids(session, session.scalars(visible).all())
-    in_album = set() if album_id is None else set(_order(session, album_id))
+    in_album = set() if session.scalar(is_seen) is None else set(_order(session, album_id))
     if len(media_ids) != len(named) or not in_album.issuperset(media_ids.values()):
         raise Problem(404, "not_found", "Not found", "A photo or video is not in this album.")
 

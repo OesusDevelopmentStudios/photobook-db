@@ -10,7 +10,7 @@ from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import UserInfo
 from photobook_db.services.tags import TagName
 
-from ...helpers import PASSWORD, raised_problem
+from ...helpers import PASSWORD, album_id, raised_problem
 from ..library_services import LibraryServices
 from .origins_library import Library
 
@@ -74,7 +74,7 @@ def test_the_kept_one_takes_the_others_places_in_albums(library: Library, admin:
             "teal": ("album:home",), "navy": ("album:trip",),
         }.items()
     )
-    library.media.move_in_album("trip", [early], late, Restrictions([]))
+    library.media.move_in_album(album_id(library.database, "trip"), [early], late, Restrictions([]))
     assert album(library, "trip") == [first, early, late, last]
 
     merge(library, admin, kept, late, early)
