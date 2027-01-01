@@ -18,6 +18,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20  # a single test has its own limit in pyproject.toml
     strategy:
       matrix:
         python-version: ["3.12", "3.14"]  # requires-python in pyproject.toml, and the container's Python

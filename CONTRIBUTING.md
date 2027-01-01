@@ -92,7 +92,8 @@ The interactive API documentation is at <http://127.0.0.1:PHOTOBOOK_PORT/api/doc
 - **Tests come with the code.** New logic comes with a test in `tests/`.
 - Before committing:
   ```sh
-  pytest                          # runs in parallel; pytest -n0 path/to/test.py::name runs one test alone
+  pytest                          # runs in parallel; pytest -n0 path/to/test.py::name runs one test alone;
+                                  # one that takes over a minute fails
   flake8
   shellcheck deploy/install.sh deploy/host/manage.sh tools/check_autotag_image.sh    # after changing one of them
   ```

@@ -55,6 +55,10 @@ testpaths = ["tests"]
 # Test files mirror the source files, so names repeat (tests/api/v1/test_auth.py, tests/services/auth/test_auth.py).
 # -n: runs the tests in parallel worker processes; pass -n0 to run one test alone or to debug.
 addopts = ["--import-mode=importlib", "-n", "8"]
+# A test that hangs fails after this many seconds and shows where it was; the slowest takes about 4. It ends its worker
+# process, and the other tests go on in a new one; with -n0 the whole run ends.
+faulthandler_timeout = 60
+faulthandler_exit_on_timeout = true
 # A warning fails the test that causes it, so none goes unnoticed (an untyped datetime once warned in every test).
 # Ignore a warning only where it is expected, with @pytest.mark.filterwarnings and the reason beside it; here only
 # those that come while importing a library, which no test can mark.
