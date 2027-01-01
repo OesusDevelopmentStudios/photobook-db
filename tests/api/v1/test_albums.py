@@ -14,7 +14,7 @@ from sqlalchemy import update
 
 from photobook_db.db.models import MediaItem
 
-from ...helpers import album_id, change_tags, upload_jpeg
+from ...helpers import album_id, change_tags, shown_ids, upload_jpeg
 
 Request = Callable[..., Response]
 
@@ -80,7 +80,7 @@ def test_an_album_says_all_about_itself(
         "rating_is_chosen": False,
         "tags": ["category:comic", "general:summer", "meta:2015"],  # the year of its oldest photo
         "media_count": 3,
-        "cover": {"id": photos["blue"], "thumbnail": f"/api/v1/media/{photos['blue']}/thumbnail"},
+        "cover": {"id": photos["blue"], "thumbnail": f"/api/v1/items/{photos['blue']}/thumbnail"},
         "taken_from": "2015-07-14T23:30:00",
         "taken_to": "2019-01-02T12:00:00",
     }
@@ -187,8 +187,8 @@ def test_makes_an_album_and_fills_it(
     assert request_albums("GET", "/summer_party").json() == album
     assert "summer_party" not in [one["tag"] for one in request_albums("GET").json()["items"]]
 
-    body = {"media_ids": [photos["red"]], "add_tags": ["album:summer_party"]}
-    client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
+    body = {"item_ids": [photos["red"]], "add_tags": ["album:summer_party"]}
+    client.post("/api/v1/items/bulk-tags", json=body, headers=user_headers)
     assert request_albums("GET").json()["items"][0]["name"] == "Party!"
 
 
@@ -238,8 +238,8 @@ def test_changes_only_what_is_given(request_albums: Request, photos: dict[str, i
 def test_an_albums_year_follows_its_photos(
     client: TestClient, request_albums: Request, user_headers: dict[str, str], photos: dict[str, int]
 ) -> None:
-    body = {"media_ids": [photos["green"], photos["yellow"]], "remove_tags": ["album:trip_2015"]}
-    client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
+    body = {"item_ids": [photos["green"], photos["yellow"]], "remove_tags": ["album:trip_2015"]}
+    client.post("/api/v1/items/bulk-tags", json=body, headers=user_headers)
 
     assert request_albums("GET", "/trip_2015").json()["tags"] == ["category:comic", "general:summer", "meta:2019"]
 
@@ -253,8 +253,8 @@ def test_a_new_tag_keeps_the_photos_and_their_order(
     assert (response.json()["tag"], response.json()["name"]) == ("our_journey", "our journey")  # nobody had named it
     assert request_albums("GET", "/trip_2015").status_code == 404
     params = {"album": response.json()["id"], "sort": "album"}
-    found = client.get("/api/v1/media", params=params, headers=user_headers).json()["items"]
-    assert [item["id"] for item in found] == [photos["blue"], photos["green"], photos["yellow"]]
+    found = client.get("/api/v1/media", params=params, headers=user_headers).json()
+    assert shown_ids(found) == [photos["blue"], photos["green"], photos["yellow"]]
 
 
 def test_a_name_given_with_a_new_tag_stays_as_given(request_albums: Request, photos: dict[str, int]) -> None:
@@ -402,8 +402,8 @@ def test_merges_an_album_into_another(
     assert merged.status_code == 200
     assert merged.json() == request_albums("GET", "/beach").json()
     assert (merged.json()["name"], merged.json()["media_count"], merged.json()["looks_like"]) == ("Sunny Days", 3, [])
-    found = client.get("/api/v1/media", params={"album": beach, "sort": "album"}, headers=user_headers).json()["items"]
-    assert [item["id"] for item in found] == [photos["red"], photos["grey"], photos["pink"]]
+    found = client.get("/api/v1/media", params={"album": beach, "sort": "album"}, headers=user_headers).json()
+    assert shown_ids(found) == [photos["red"], photos["grey"], photos["pink"]]
     assert zoo not in [album["id"] for album in request_albums("GET").json()["items"]]
 
 

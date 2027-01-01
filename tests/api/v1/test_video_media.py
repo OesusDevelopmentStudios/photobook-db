@@ -22,7 +22,7 @@ from photobook_db.db.models import MediaItem as MediaModel
 from photobook_db.services.video_probe import VideoProbe
 from photobook_db.utils.time import utc_now
 
-from ...helpers import restrict, upload_jpeg
+from ...helpers import restrict, shown_ids, upload_jpeg
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ def coast(client: TestClient, user_headers: dict[str, str]) -> dict[str, int]:
 def found(client: TestClient, headers: dict[str, str], **params: object) -> list[int]:
     response = client.get("/api/v1/media", headers=headers, params={"q": "general:coast", **params})
     assert response.status_code == 200, response.text
-    return sorted(image["id"] for image in response.json()["items"])
+    return sorted(shown_ids(response.json()))
 
 
 def counted(client: TestClient, headers: dict[str, str], **params: object) -> int:
@@ -83,7 +83,7 @@ def test_refuses_an_unknown_kind(client: TestClient, user_headers: dict[str, str
 
 
 def test_a_video_has_its_details(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
-    video = client.get(f"/api/v1/media/{coast['video']}", headers=user_headers).json()
+    video = client.get(f"/api/v1/items/{coast['video']}", headers=user_headers).json()
 
     assert video["media_kind"] == "video"
     assert video["taken_at_source"] == "container"
@@ -96,10 +96,10 @@ def test_a_video_has_its_details(client: TestClient, user_headers: dict[str, str
 def test_only_a_video_links_to_a_storyboard(
     client: TestClient, user_headers: dict[str, str], coast: dict[str, int]
 ) -> None:
-    video = client.get(f"/api/v1/media/{coast['video']}", headers=user_headers).json()
-    photo = client.get(f"/api/v1/media/{coast['photo']}", headers=user_headers).json()
+    video = client.get(f"/api/v1/items/{coast['video']}", headers=user_headers).json()
+    photo = client.get(f"/api/v1/items/{coast['photo']}", headers=user_headers).json()
 
-    assert video["links"]["storyboard"] == f"/api/v1/media/{coast['video']}/storyboard"
+    assert video["links"]["storyboard"] == f"/api/v1/items/{coast['video']}/storyboard"
     assert "storyboard" not in photo["links"]
 
 
@@ -107,7 +107,7 @@ def test_only_a_video_links_to_a_storyboard(
 def test_an_image_has_no_storyboard(
     client: TestClient, user_headers: dict[str, str], coast: dict[str, int], path: str
 ) -> None:
-    response = client.get(f"/api/v1/media/{coast['photo']}/{path}", headers=user_headers)
+    response = client.get(f"/api/v1/items/{coast['photo']}/{path}", headers=user_headers)
 
     assert (response.status_code, response.json()["code"]) == (404, "not_found")
 
@@ -118,33 +118,33 @@ def test_a_server_without_ffmpeg_has_no_storyboards(
 ) -> None:
     client.app.state.previews._video_probe = VideoProbe(ffprobe="no-such-ffprobe", ffmpeg="no-such-ffmpeg")
 
-    response = client.get(f"/api/v1/media/{coast['video']}/{path}", headers=user_headers)
+    response = client.get(f"/api/v1/items/{coast['video']}/{path}", headers=user_headers)
 
     assert (response.status_code, response.json()["code"]) == (503, "storyboard_unavailable")
 
 
 def stream_url(client: TestClient, headers: dict[str, str], media_id: int) -> str:
-    response = client.post(f"/api/v1/media/{media_id}/stream", headers=headers)
+    response = client.post(f"/api/v1/items/{media_id}/stream", headers=headers)
     assert response.status_code == 200, response.text
     return response.json()["url"]
 
 
 def test_a_stream_url_needs_no_token(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
-    response = client.post(f"/api/v1/media/{coast['video']}/stream", headers=user_headers)
+    response = client.post(f"/api/v1/items/{coast['video']}/stream", headers=user_headers)
 
     expires_in = datetime.fromisoformat(response.json()["expires_at"]) - datetime.now(UTC)
     assert timedelta(hours=11, minutes=59) < expires_in <= timedelta(hours=12)
     url = response.json()["url"]
-    assert url.startswith(f"/api/v1/media/{coast['video']}/file?t=")
+    assert url.startswith(f"/api/v1/items/{coast['video']}/file?t=")
     streamed = client.get(url)
     assert streamed.status_code == 200
-    assert streamed.content == client.get(f"/api/v1/media/{coast['video']}/file", headers=user_headers).content
+    assert streamed.content == client.get(f"/api/v1/items/{coast['video']}/file", headers=user_headers).content
     seeked = client.get(url, headers={"Range": "bytes=0-9"})
     assert (seeked.status_code, len(seeked.content)) == (206, 10)
 
 
 def test_only_videos_get_stream_urls(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
-    response = client.post(f"/api/v1/media/{coast['photo']}/stream", headers=user_headers)
+    response = client.post(f"/api/v1/items/{coast['photo']}/stream", headers=user_headers)
 
     assert (response.status_code, response.json()["code"]) == (404, "not_found")
 
@@ -154,7 +154,7 @@ def test_a_stream_url_is_for_its_own_video_only(
 ) -> None:
     url = stream_url(client, user_headers, coast["video"])
 
-    response = client.get(url.replace(f"/media/{coast['video']}/", f"/media/{coast['photo']}/"))
+    response = client.get(url.replace(f"/items/{coast['video']}/", f"/items/{coast['photo']}/"))
 
     assert (response.status_code, response.json()["code"]) == (401, "not_authenticated")
 
@@ -201,7 +201,7 @@ def test_a_stream_url_expires(client: TestClient, user_headers: dict[str, str], 
 
 
 def test_an_image_has_no_video_fields(client: TestClient, user_headers: dict[str, str], coast: dict[str, int]) -> None:
-    photo = client.get(f"/api/v1/media/{coast['photo']}", headers=user_headers).json()
+    photo = client.get(f"/api/v1/items/{coast['photo']}", headers=user_headers).json()
 
     assert photo["media_kind"] == "image"
     assert "video" not in photo
@@ -247,7 +247,7 @@ def test_makes_a_videos_thumbnail_again(client: TestClient, user_headers: dict[s
     video = upload_video(client, user_headers, video_bytes(tmp_path)).json()
     client.app.state.previews.delete_thumbnails(video["sha256"])
 
-    response = client.get(f"/api/v1/media/{video['id']}/thumbnail", headers=user_headers)
+    response = client.get(f"/api/v1/items/{video['id']}/thumbnail", headers=user_headers)
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/webp"
@@ -260,7 +260,7 @@ def test_a_videos_storyboard(client: TestClient, user_headers: dict[str, str], t
     response = client.get(video["links"]["storyboard"], headers=user_headers)
 
     assert response.status_code == 200
-    sprite_url = f"/api/v1/media/{video['id']}/storyboard/sprite"
+    sprite_url = f"/api/v1/items/{video['id']}/storyboard/sprite"
     assert response.json() == {
         "interval_ms": 1000, "frame_count": 1, "frame_width": 160, "frame_height": 120, "columns": 1,
         "sprite": sprite_url,
@@ -278,7 +278,7 @@ def test_a_videos_storyboard(client: TestClient, user_headers: dict[str, str], t
 def test_asking_for_the_sprite_first_makes_it(client: TestClient, user_headers: dict[str, str], tmp_path: Path) -> None:
     video = upload_video(client, user_headers, video_bytes(tmp_path)).json()
 
-    sprite = client.get(f"/api/v1/media/{video['id']}/storyboard/sprite", headers=user_headers)
+    sprite = client.get(f"/api/v1/items/{video['id']}/storyboard/sprite", headers=user_headers)
 
     assert (sprite.status_code, sprite.headers["content-type"]) == (200, "image/webp")
 

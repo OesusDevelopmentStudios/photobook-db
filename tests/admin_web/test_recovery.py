@@ -45,7 +45,7 @@ def upload_to_trip(client: TestClient, headers: dict[str, str], colour: str) -> 
 
 
 def delete(client: TestClient, headers: dict[str, str], media_ids: list[int]) -> None:
-    response = client.post("/api/v1/media/bulk-delete", json={"media_ids": media_ids}, headers=headers)
+    response = client.post("/api/v1/media/bulk-delete", json={"item_ids": media_ids}, headers=headers)
     assert response.status_code == 200
 
 
@@ -109,8 +109,8 @@ def test_brings_back_one_file_and_leaves_the_rest(admin_browser: TestClient, app
 
     assert (response.status_code, response.headers["location"]) == (303, "/admin/recovery?undone=1")
     assert "1 photo or video is back." in admin_browser.get(response.headers["location"]).text
-    assert admin_browser.get(f"/api/v1/media/{first}", headers=app_user).status_code == 200
-    assert admin_browser.get(f"/api/v1/media/{second}", headers=app_user).status_code == 404
+    assert admin_browser.get(f"/api/v1/items/{first}", headers=app_user).status_code == 200
+    assert admin_browser.get(f"/api/v1/items/{second}", headers=app_user).status_code == 404
     assert post(admin_browser, f"/admin/recovery/media/{first}/undo").status_code == 404
 
 
@@ -123,7 +123,7 @@ def test_a_thumbnail_is_for_the_admin_and_deleted_media_only(
     thumbnail = admin_browser.get(f"/admin/recovery/media/{deleted}/thumbnail")
     assert (thumbnail.status_code, thumbnail.headers["content-type"]) == (200, "image/webp")
     assert admin_browser.get(f"/admin/recovery/media/{kept}/thumbnail").status_code == 404
-    assert admin_browser.get(f"/api/v1/media/{deleted}/thumbnail", headers=app_user).status_code == 404
+    assert admin_browser.get(f"/api/v1/items/{deleted}/thumbnail", headers=app_user).status_code == 404
 
     admin_browser.cookies.clear()  # logged out
     response = admin_browser.get(f"/admin/recovery/media/{deleted}/thumbnail", follow_redirects=False)
@@ -261,7 +261,7 @@ def test_undo_asks_first_then_brings_them_back(admin_browser: TestClient, app_us
     assert (response.status_code, response.headers["location"]) == (303, "/admin/recovery?undone=3")
     assert "3 photos and videos are back." in admin_browser.get(response.headers["location"]).text
     assert all(
-        admin_browser.get(f"/api/v1/media/{media_id}", headers=app_user).status_code == 200 for media_id in media_ids
+        admin_browser.get(f"/api/v1/items/{media_id}", headers=app_user).status_code == 200 for media_id in media_ids
     )
     albums = admin_browser.get("/api/v1/albums", headers=app_user).json()["items"]
     assert [(album["tag"], album["media_count"]) for album in albums] == [("trip", 3)]

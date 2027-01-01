@@ -36,19 +36,17 @@ class VariantsService:
         self._database = database
         self._media = media
 
-    def variants_of(self, item_id: int, restrictions: Restrictions) -> list[int]:
-        """Those the user sees, this one included, in their order; empty if the user sees no other. Raises 404
-        not_found."""
+    def variants_of(self, media_id: int, restrictions: Restrictions) -> list[int]:
+        """Those the user sees, in their order. Raises 404 not_found for a media the user sees nothing of."""
         with self._database.session() as session:
-            return visible_variants(all_variants(session, item_id, restrictions))
+            return _seen(variants_in(session, media_id, restrictions))
 
     def visible_counts(self, media_ids: Collection[int], restrictions: Restrictions) -> dict[int, int]:
-        """How many variants the user sees of each of these media; without media of which they see fewer than two."""
+        """How many variants the user sees of each of these media; without media they see nothing of."""
         counts = (
             select(MediaItem.media_id, func.count())
             .where(MediaItem.media_id.in_(media_ids), restrictions.visible_media_filter())
             .group_by(MediaItem.media_id)
-            .having(func.count() > 1)
         )
         with self._database.session() as session:
             return dict(session.execute(counts).all())
@@ -56,12 +54,12 @@ class VariantsService:
     def link(self, item_ids: list[int], restrictions: Restrictions) -> list[int]:
         """The media they belong to become one, with all their variants; the first of item_ids then is the first the
         user sees. Those without authors get the others', and so with the category; it is in all their albums. Gives
-        them as variants_of() does. All or nothing: raises 404 not_found, without saying which id, for one the user
-        cannot see, 409 variants_differ if they have other authors or categories, and 422 validation_error for fewer
-        than two."""
+        those the user sees, in their order. All or nothing: raises 404 not_found, without saying which id, for one the
+        user cannot see, 409 variants_differ if they have other authors or categories, and 422 validation_error for
+        fewer than two."""
         unique_ids = list(dict.fromkeys(item_ids))
         if len(unique_ids) < 2:
-            raise validation_error("body.media_ids", "At least two photos or videos")
+            raise validation_error("body.item_ids", "At least two photos or videos")
 
         with self._database.session() as session:
             lock_for_writing(session)
@@ -79,11 +77,7 @@ class VariantsService:
         with self._database.session() as session:
             lock_for_writing(session)
             variants = variants_in(session, media_id, restrictions)
-            visible_ids = [member.item_id for member in variants if member.is_visible]
-            if not visible_ids:
-                raise not_found()
-
-            if sorted(item_ids) != sorted(visible_ids):
+            if sorted(item_ids) != sorted(_seen(variants)):
                 detail = "Look at them again, then order them."
                 raise Problem(409, "variants_changed", "The variants have changed", detail)
 
@@ -91,8 +85,8 @@ class VariantsService:
             session.commit()
 
     def put_first(self, item_id: int, restrictions: Restrictions) -> list[int]:
-        """Ahead of all variants the user sees. Gives them as variants_of() does; nothing changes if there is no other.
-        Raises 404 not_found."""
+        """Ahead of all variants the user sees. Gives them in their order, or none if there is no other: then nothing
+        changes. Raises 404 not_found."""
         with self._database.session() as session:
             lock_for_writing(session)
             variants = all_variants(session, item_id, restrictions)
@@ -123,6 +117,15 @@ class VariantsService:
                 set_authors_and_category(session, own_media.id, shared_tags_of(session, media_id))
                 place_behind(session, own_media.id, media_id)
                 session.commit()
+
+
+def _seen(variants: list[Member]) -> list[int]:
+    """Of a media: the ids of those the user sees. Raises 404 not_found if there are none."""
+    visible_ids = [member.item_id for member in variants if member.is_visible]
+    if not visible_ids:
+        raise not_found()
+
+    return visible_ids
 
 
 def _agreed_tags(session: Session, variants: list[Member]) -> list[TagName]:

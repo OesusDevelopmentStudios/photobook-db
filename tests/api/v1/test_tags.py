@@ -92,7 +92,7 @@ def test_an_item_gets_lists_and_loses_an_owned_tag(client: TestClient, user_head
     )
 
     assert response.status_code == 200, response.text
-    item = client.get(f"/api/v1/media/{media_id}", headers=user_headers).json()
+    item = client.get(f"/api/v1/items/{media_id}", headers=user_headers).json()
     assert user_tags(item["tags"]) == [
         "character:hero@sample_studio", "copyright:sample_studio", "general:kid@sample_studio"
     ]
@@ -104,7 +104,7 @@ def test_an_item_gets_lists_and_loses_an_owned_tag(client: TestClient, user_head
 
     change_tags(client, user_headers, media_id, remove_tags=["character:hero@sample_studio"])
 
-    item = client.get(f"/api/v1/media/{media_id}", headers=user_headers).json()
+    item = client.get(f"/api/v1/items/{media_id}", headers=user_headers).json()
     assert user_tags(item["tags"]) == ["copyright:sample_studio", "general:kid@sample_studio"]  # kid keeps the owner
 
 

@@ -14,7 +14,7 @@ from sqlalchemy import update
 from photobook_db.db.models import MediaItem
 from photobook_db.services.auth import Role, UserLimits
 
-from ...helpers import PASSWORD, album_id, jpeg_bytes, upload, upload_jpeg
+from ...helpers import PASSWORD, album_id, jpeg_bytes, media_id_of, shown_ids, upload, upload_jpeg
 from .conftest import log_in, token_headers
 
 
@@ -39,14 +39,14 @@ class Setup:
     def found(self, user: dict[str, str] | None = None, **params: object) -> set[int]:
         body = self.get("/media", user, **params).json()
         assert body["total"] == len(body["items"])
-        return {item["id"] for item in body["items"]}
+        return set(shown_ids(body))
 
     def change(self, user: dict[str, str], media_id: int, add: list[str], remove: list[str] | None = None) -> Response:
-        body = {"media_ids": [media_id], "add_tags": add, "remove_tags": remove or []}
-        return self.client.post("/api/v1/media/bulk-tags", json=body, headers=user)
+        body = {"item_ids": [media_id], "add_tags": add, "remove_tags": remove or []}
+        return self.client.post("/api/v1/items/bulk-tags", json=body, headers=user)
 
     def tags(self, media_id: int, user: dict[str, str] | None = None) -> list[str]:
-        return self.get(f"/media/{media_id}", user).json()["tags"]
+        return self.get(f"/items/{media_id}", user).json()["tags"]
 
 
 @pytest.fixture
@@ -65,7 +65,7 @@ def setup(client: TestClient) -> Setup:
 
 def delete(setup: Setup, media_id: int) -> None:
     editor = log_in(setup.client, "editor", may_delete_media=True)
-    response = setup.client.post("/api/v1/media/bulk-delete", json={"media_ids": [media_id]}, headers=editor)
+    response = setup.client.post("/api/v1/media/bulk-delete", json={"item_ids": [media_id]}, headers=editor)
     assert response.status_code == 200
 
 
@@ -82,8 +82,11 @@ def test_its_photos_show_without_it(setup: Setup) -> None:
     assert "album:surprise" in setup.tags(setup.beach, setup.admin)
     assert [tag for tag in setup.tags(setup.beach) if tag.startswith("album:")] == ["album:holiday"]
 
-    [listed] = [item for item in setup.get("/media").json()["items"] if item["id"] == setup.beach]
-    assert "album:surprise" not in listed["tags"]
+    [listed] = [media for media in setup.get("/media").json()["items"] if media["shown"]["id"] == setup.beach]
+    on_its_own = setup.get(f"/media/{listed['id']}").json()
+    for media in (listed, on_its_own):
+        assert [album["id"] for album in media["albums"]] == [setup.album_id("holiday")]
+        assert "album:surprise" not in media["shown"]["tags"]
 
 
 def test_no_search_tells_of_it(setup: Setup) -> None:
@@ -103,7 +106,7 @@ def test_neither_suggestions_nor_counts_tell_of_it(setup: Setup) -> None:
     assert in_album == {"tag": "meta:in_album", "media_count": 0}
     setup.change(setup.admin, setup.beach, ["album:holiday"])
 
-    counted = [item["tag"] for item in setup.get(f"/media/{setup.beach}/tag-counts").json()["items"]]
+    counted = [item["tag"] for item in setup.get(f"/items/{setup.beach}/tag-counts").json()["items"]]
     assert "album:holiday" in counted and "album:surprise" not in counted
 
 
@@ -131,7 +134,7 @@ def test_it_can_be_neither_changed_nor_guessed(setup: Setup) -> None:
         response = setup.client.request(method, f"/api/v1/albums{path}", json=body, headers=setup.kid)
         return response.status_code, response.json()["code"]
 
-    move = {"media_ids": [setup.beach], "before_media_id": None}
+    move = {"media_ids": [media_id_of(setup.client.app.state.database, setup.beach)], "before_media_id": None}
     for method, path, body in (("GET", "", None), ("PATCH", "", {"name": "Party"}), ("POST", "/order", move)):
         for tag in ("surprise", "nowhere"):
             assert answer(method, f"/{setup.album_id(tag)}{path}", body) == (404, "not_found")

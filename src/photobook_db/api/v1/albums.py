@@ -13,7 +13,8 @@ from photobook_db.api.v1.dependencies import (
     CurrentRestrictions,
     MediaServiceDependency,
 )
-from photobook_db.api.v1.media import media_path, revision_query
+from photobook_db.api.v1.items import item_path, revision_query
+from photobook_db.services.album_library import AlbumLabel as NeededLabel
 from photobook_db.services.album_library import AlbumMedia, AlbumSort, UserAlbum
 from photobook_db.services.albums import ALBUM_NAME_MAX_LENGTH, AUTOMATIC_AUTHORS, AUTOMATIC_RATING, AuthorChoice
 from photobook_db.services.search import Order
@@ -28,8 +29,8 @@ _CHOSEN_AUTHORS = "null: those of its photos and videos; an empty list: none"
 
 
 class AlbumCover(BaseModel):
-    id: int = Field(description="The album's first photo or video, in its order")
-    thumbnail: str = Field(description="As in the media object's links; add `size`")
+    id: int = Field(description="The variant to show of the album's first photo or video, in its order")
+    thumbnail: str = Field(description="As in the variant's links; add `size`")
 
 
 class AlbumLabel(BaseModel):
@@ -254,12 +255,12 @@ def _wanted_authors(changes: AlbumChanges) -> AuthorChoice | None:
 
 
 def _album(album: UserAlbum) -> Album:
-    details, media, label = album.details, album.media, album.label
+    details, media = album.details, album.media
     return Album(
         id=details.id,
         tag=details.tag,
         name=details.name,
-        label=AlbumLabel(authors=list(label.authors), year=label.year, category=label.category),
+        label=album_label(album.label),
         looks_like=list(album.looks_like),
         authors=list(album.authors),
         authors_are_chosen=details.chosen_authors is not None,
@@ -274,6 +275,10 @@ def _album(album: UserAlbum) -> Album:
     )
 
 
+def album_label(label: NeededLabel) -> AlbumLabel:
+    return AlbumLabel(authors=list(label.authors), year=label.year, category=label.category)
+
+
 def _cover(media: AlbumMedia) -> AlbumCover:
-    thumbnail = f"{media_path(media.cover_id)}/thumbnail{revision_query(media.cover_revision)}"
+    thumbnail = f"{item_path(media.cover_id)}/thumbnail{revision_query(media.cover_revision)}"
     return AlbumCover(id=media.cover_id, thumbnail=thumbnail)

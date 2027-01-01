@@ -88,6 +88,15 @@ class UserAlbum:
 
 
 @dataclass(frozen=True)
+class NamedAlbum:
+    """What to show of an album where it is only named"""
+
+    id: int
+    name: str
+    label: AlbumLabel  # as UserAlbum.label
+
+
+@dataclass(frozen=True)
 class AlbumTagCount:
     tag: TagName
     album_count: int
@@ -140,10 +149,28 @@ class AlbumLibrary:
         if album is None:
             raise Problem(404, "not_found", "Album not found")
 
-        other_tags = [one for one in self._albums.tags_of_name(album.details.name) if one != album.details.tag]
-        others = [self._find(other, restrictions) for other in other_tags]
-        [labelled] = self._labelled([album], [one for one in others if one is not None and one.media is not None])
+        [labelled] = self._labelled([album], self._namesakes([album.details.name], restrictions))
         return labelled
+
+    def albums_of(self, media_ids: Collection[int], restrictions: Restrictions) -> dict[int, list[NamedAlbum]]:
+        """Those the user sees, by name, for media the user sees; without media that are in none."""
+        links = (
+            select(album_media.c.media_id, Album.id, Album.name, Album.tag)
+            .join(Album, Album.id == album_media.c.album_id)
+            .where(album_media.c.media_id.in_(media_ids))
+        )
+        with self._database.session() as session:
+            # Not in the query: for media in no album, the hidden ones are not looked up
+            rows = [row for row in session.execute(links) if row.tag not in restrictions.hidden_albums]
+
+        namesakes = self._namesakes({row.name for row in rows}, restrictions)
+        labels = {one.details.id: one.label for one in self._labelled(namesakes, namesakes)}
+        albums: dict[int, list[NamedAlbum]] = {}
+        for media_id, album_id, name, _tag in sorted(rows, key=lambda row: (row.name.casefold(), row.id)):
+            named = NamedAlbum(album_id, name, labels.get(album_id, AlbumLabel()))
+            albums.setdefault(media_id, []).append(named)
+
+        return albums
 
     def create(
         self,
@@ -272,6 +299,12 @@ class AlbumLibrary:
             return None
 
         return _as_seen(self._albums.details(tag), media, restrictions)
+
+    def _namesakes(self, names: Collection[str], restrictions: Restrictions) -> list[UserAlbum]:
+        """The albums the user sees something in whose name is one of these and another album's too"""
+        shared = [tag for tags in self._albums.tags_by_name(names).values() if len(tags) > 1 for tag in tags]
+        found = [self._find(tag, restrictions) for tag in shared]
+        return [one for one in found if one is not None and one.media is not None]
 
     def _find_all(self, album_ids: list[int], restrictions: Restrictions) -> list[UserAlbum]:
         """As album() for each, but reads them together. Raises 404 not_found."""

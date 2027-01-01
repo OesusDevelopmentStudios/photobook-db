@@ -64,7 +64,7 @@ class Library:
             return session.get_one(MediaItem, self.ids[colour]).media_id
 
     def variants_of(self, colour: str, restrictions: Restrictions = EVERYTHING) -> list[str]:
-        return self.colours(self.variants.variants_of(self.ids[colour], restrictions))
+        return self.colours(self.variants.variants_of(self.media_of(colour), restrictions))
 
     def delete(self, colour: str) -> int:
         """Returns the deletion's id."""
@@ -100,8 +100,8 @@ def library(database: Database, tmp_path: Path) -> Library:
     return library
 
 
-def test_an_item_without_links_has_no_variants(library: Library) -> None:
-    assert library.variants_of("green") == []
+def test_an_item_without_links_is_its_only_variant(library: Library) -> None:
+    assert library.variants_of("green") == ["green"]
 
 
 def test_linked_items_are_variants_in_the_order_given(library: Library) -> None:
@@ -109,7 +109,7 @@ def test_linked_items_are_variants_in_the_order_given(library: Library) -> None:
 
     for colour in ("blue", "red", "green"):
         assert library.variants_of(colour) == ["blue", "red", "green"]
-    assert library.variants_of("yellow") == []
+    assert library.variants_of("yellow") == ["yellow"]
 
 
 def test_an_item_given_twice_counts_once(library: Library) -> None:
@@ -123,8 +123,8 @@ def test_an_item_given_twice_counts_once(library: Library) -> None:
         ([("blue", "green")], ["blue", "white"]),  # it was not
         ([("navy", "white"), ("green", "blue")], ["navy", "white", "blue"]),  # both had variants
         ([("white", "navy")], ["white", "navy"]),
-        ([("green", "white")], []),
-        ([], []),
+        ([("green", "white")], ["white"]),
+        ([], ["white"]),
     ],
 )
 def test_a_merged_item_takes_the_places_of_the_others(
@@ -184,7 +184,15 @@ def test_linking_an_item_the_user_cannot_see_changes_nothing(library: Library) -
     problem = raised_problem(lambda: library.link("green", "blue", "red", restrictions=RESTRICTED))
 
     assert problem.status == 404
-    assert library.variants_of("green") == []
+    assert library.variants_of("green") == ["green"]
+
+
+@pytest.mark.parametrize("unseen", ["red", "deleted", "missing"])
+def test_a_media_the_user_sees_nothing_of_is_not_found(library: Library, unseen: str) -> None:
+    library.delete("yellow")
+    media_id = {"red": library.media_of("red"), "deleted": library.media_of("yellow"), "missing": 999}[unseen]
+
+    assert raised_problem(lambda: library.variants.variants_of(media_id, RESTRICTED)).status == 404
 
 
 def test_everyone_gets_only_the_variants_they_see(library: Library) -> None:
@@ -196,7 +204,7 @@ def test_everyone_gets_only_the_variants_they_see(library: Library) -> None:
 def test_nothing_tells_of_variants_the_user_cannot_see(library: Library) -> None:
     library.link("red", "green")
 
-    assert library.variants_of("green", RESTRICTED) == []
+    assert library.variants_of("green", RESTRICTED) == ["green"]
     assert library.put_first("green", RESTRICTED) == []
     library.unlink("green", RESTRICTED)
 
@@ -297,7 +305,7 @@ def test_unlink_takes_out_one(library: Library) -> None:
 
     library.unlink("red")
 
-    assert library.variants_of("red") == []
+    assert library.variants_of("red") == ["red"]
     assert library.variants_of("green") == ["green", "blue"]
 
 
@@ -306,9 +314,9 @@ def test_the_last_one_left_is_an_item_without_variants(library: Library) -> None
 
     library.unlink("green")
 
-    assert library.variants_of("blue") == []
+    assert library.variants_of("blue") == ["blue"]
     assert library.link("yellow", "green") == ["yellow", "green"]
-    assert library.variants_of("blue") == []
+    assert library.variants_of("blue") == ["blue"]
     assert library.link("blue", "yellow") == ["blue", "yellow", "green"]
 
 
@@ -318,7 +326,6 @@ def test_a_deleted_variant_is_none_until_it_is_back_in_its_place(library: Librar
     deletion_id = library.delete("green")
 
     assert library.variants_of("red") == ["red", "blue"]
-    assert raised_problem(lambda: library.variants_of("green")).status == 404
 
     library.services.deletions.undo_deletion(deletion_id)
 

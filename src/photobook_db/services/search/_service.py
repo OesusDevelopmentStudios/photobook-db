@@ -54,7 +54,7 @@ class SearchRequest:
     cursor: str | None = None
     album: int | None = None  # its id
     media_kind: MediaKind | None = None  # None: both
-    variants_of: int | None = None  # a media id: only this item and its variants
+    media_id: int | None = None  # only this one
 
 
 @dataclass(frozen=True)
@@ -84,7 +84,7 @@ class SearchService:
         statement = _in_album(select(MediaItem.id, sort_key), links)
         conditions = [
             matching_condition(tree, meta_terms(visible_media, hidden_albums)), visible_media,
-            _of_kind(request.media_kind), _in_media_of(request.variants_of, visible_media),
+            _of_kind(request.media_kind), _is_media(request.media_id),
         ]
         statement = statement.where(*conditions, _is_first_variant(conditions))
         if request.cursor is not None:
@@ -109,7 +109,7 @@ class SearchService:
         album: int | None = None,
         media_kind: MediaKind | None = None,
         hidden_albums: Collection[str] = (),
-        variants_of: int | None = None,
+        media_id: int | None = None,
     ) -> int:
         """Raises 400 invalid_query."""
         tree = self._parsed(query)
@@ -117,7 +117,7 @@ class SearchService:
         statement = _in_album(select(func.count(MediaItem.id)), links)
         conditions = [
             matching_condition(tree, meta_terms(visible_media, hidden_albums)), visible_media,
-            _of_kind(media_kind), _in_media_of(variants_of, visible_media),
+            _of_kind(media_kind), _is_media(media_id),
         ]
         statement = statement.where(*conditions, _is_first_variant(conditions))
         with self._database.session() as session:
@@ -139,14 +139,8 @@ def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
     return true() if media_kind is None else MediaItem.media_kind == media_kind.value
 
 
-def _in_media_of(item_id: int | None, visible_media: ColumnElement[bool]) -> ColumnElement[bool]:
-    """Nothing for an item the user cannot see: its variants would tell that it exists."""
-    if item_id is None:
-        return true()
-
-    # Its own look at the media_item table, not the search's row
-    media_id = select(MediaItem.media_id).where(MediaItem.id == item_id, visible_media).correlate(None)
-    return MediaItem.media_id == media_id.scalar_subquery()
+def _is_media(media_id: int | None) -> ColumnElement[bool]:
+    return true() if media_id is None else MediaItem.media_id == media_id
 
 
 def _album_links(album_id: int, hidden_albums: Collection[str]) -> Subquery:

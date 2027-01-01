@@ -119,10 +119,16 @@ class AlbumsService:
         with self._database.session() as session:
             return dict(session.execute(select(Album.id, Album.tag).where(Album.id.in_(album_ids))).all())
 
-    def tags_of_name(self, name: str) -> list[str]:
-        """The album: tags of all albums called that, in any case"""
+    def tags_by_name(self, names: Collection[str]) -> dict[str, list[str]]:
+        """The album: tags of all albums called one of these, in any case; by the casefolded name"""
+        folded = func.casefold(Album.name)
+        named = select(folded, Album.tag).where(folded.in_({name.casefold() for name in names}))
+        tags: dict[str, list[str]] = {}
         with self._database.session() as session:
-            return list(session.scalars(select(Album.tag).where(func.casefold(Album.name) == name.casefold())))
+            for name, tag in session.execute(named):
+                tags.setdefault(name, []).append(tag)
+
+        return tags
 
     def media_rating(self, tag: str) -> str | None:
         """What the album's rating is without a chosen one. Raises 404 not_found."""

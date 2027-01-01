@@ -17,7 +17,7 @@ def client() -> TestClient:
 
     @app.get("/duplicate")
     def duplicate() -> None:
-        raise Problem(409, "duplicate_media", "Already in the library", "Same SHA-256.", existing_media_id=1234)
+        raise Problem(409, "duplicate_media", "Already in the library", "Same SHA-256.", existing_item_id=1234)
 
     @app.get("/rate-limited")
     def rate_limited() -> None:
@@ -45,7 +45,7 @@ def test_problem_has_rfc9457_fields_and_extras(client: TestClient) -> None:
         "status": 409,
         "code": "duplicate_media",
         "detail": "Same SHA-256.",
-        "existing_media_id": 1234,
+        "existing_item_id": 1234,
     }
 
 

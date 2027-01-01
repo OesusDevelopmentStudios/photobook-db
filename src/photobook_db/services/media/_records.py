@@ -40,7 +40,7 @@ class NewMedia:
 @dataclass(frozen=True)
 class MediaRecord:
     id: int
-    media_id: int  # not for users: VariantsService says which variants they see
+    media_id: int  # VariantsService says which of its variants a user sees
     sha256: str
     storage_path: str
     original_filename: str

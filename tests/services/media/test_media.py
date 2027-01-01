@@ -82,7 +82,7 @@ def test_same_sha256_is_a_duplicate(media: MediaService) -> None:
         media.create_media(replace(BEACH, storage_path="elsewhere.jpg"), [TagName("general", "new_tag")])
 
     assert (raised.value.status, raised.value.code) == (409, "duplicate_media")
-    assert raised.value.extra == {"sha256": BEACH.sha256, "existing_media_id": first.id}
+    assert raised.value.extra == {"sha256": BEACH.sha256, "existing_item_id": first.id}
     assert media.get_media(first.id).tags == first.tags  # tags are not merged into the existing image
 
 

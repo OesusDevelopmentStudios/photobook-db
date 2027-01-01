@@ -14,7 +14,7 @@ from photobook_db.db.models import Album, MediaItem, album_media
 from photobook_db.services.access import Restrictions
 from photobook_db.services.albums import POSITION_STEP
 from photobook_db.services.tags import ALBUM_NAMESPACE, TagName, stored_shared_name_id
-from photobook_db.utils.problems import Problem, validation_error
+from photobook_db.utils.problems import Problem
 
 
 def albums_of(session: Session, media_ids: Collection[int]) -> list[TagName]:
@@ -88,24 +88,17 @@ def place_behind(session: Session, media_id: int, other_id: int) -> None:
 
 
 def move_in_album(
-    session: Session, album_id: int, item_ids: list[int], before_item_id: int | None, restrictions: Restrictions
+    session: Session, album_id: int, media_ids: list[int], before_media_id: int | None, restrictions: Restrictions
 ) -> None:
-    """As MediaService.move_in_album() says, for ids given once each. Raises 404 not_found, or 422 validation_error for
-    a place before a variant of one that moves."""
-    named = [*item_ids, *([] if before_item_id is None else [before_item_id])]
-    visible = select(MediaItem.id).where(MediaItem.id.in_(named), restrictions.visible_media_filter())
+    """As MediaService.move_in_album() says, for ids given once each. Raises 404 not_found."""
+    named = {*media_ids, *([] if before_media_id is None else [before_media_id])}
+    visible = select(MediaItem.media_id).where(MediaItem.media_id.in_(named), restrictions.visible_media_filter())
     is_seen = select(Album.id).where(Album.id == album_id, Album.tag.not_in(restrictions.hidden_albums))
-    media_ids = _media_ids(session, session.scalars(visible).all())
     in_album = set() if session.scalar(is_seen) is None else set(_order(session, album_id))
-    if len(media_ids) != len(named) or not in_album.issuperset(media_ids.values()):
+    if not named <= in_album & set(session.scalars(visible)):
         raise Problem(404, "not_found", "Not found", "A photo or video is not in this album.")
 
-    moving = list(dict.fromkeys(media_ids[item_id] for item_id in item_ids))
-    before = None if before_item_id is None else media_ids[before_item_id]
-    if before in moving:
-        raise validation_error("body.before_media_id", "Not one of the photos and videos that move, nor a variant")
-
-    _place(session, album_id, moving, before)
+    _place(session, album_id, media_ids, before_media_id)
 
 
 def _media_ids(session: Session, item_ids: Collection[int]) -> dict[int, int]:

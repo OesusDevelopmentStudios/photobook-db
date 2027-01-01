@@ -86,6 +86,16 @@ def album_path(client: TestClient, tag: str) -> str:
     return f"/api/v1/albums/{album_id(client.app.state.database, tag)}"
 
 
+def media_id_of(database: Database, item_id: int) -> int:
+    with database.session() as session:
+        return session.get_one(MediaModel, item_id).media_id
+
+
+def shown_ids(media_list: dict[str, list]) -> list[int]:
+    """Of the variants a page of GET /media shows, in its order"""
+    return [media["shown"]["id"] for media in media_list["items"]]
+
+
 def album_link(album: str, item_id: int) -> ColumnElement[bool]:
     """The row of album_media with the item's media in the album"""
     return and_(
@@ -180,12 +190,12 @@ def change_tags(
     add_tags: Iterable[str] = (),
     remove_tags: Iterable[str] = (),
 ) -> Response:
-    body = {"media_ids": [media_id], "add_tags": list(add_tags), "remove_tags": list(remove_tags)}
-    return client.post("/api/v1/media/bulk-tags", json=body, headers=headers)
+    body = {"item_ids": [media_id], "add_tags": list(add_tags), "remove_tags": list(remove_tags)}
+    return client.post("/api/v1/items/bulk-tags", json=body, headers=headers)
 
 
 def delete_media(client: TestClient, headers: dict[str, str] | None, *media_ids: int) -> Response:
-    return client.post("/api/v1/media/bulk-delete", json={"media_ids": list(media_ids)}, headers=headers)
+    return client.post("/api/v1/media/bulk-delete", json={"item_ids": list(media_ids)}, headers=headers)
 
 
 def wait_for_job(jobs: JobsService, job_id: int) -> JobInfo:

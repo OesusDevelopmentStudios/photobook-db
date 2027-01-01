@@ -6,7 +6,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from ...helpers import restrict, upload_jpeg
+from ...helpers import restrict, shown_ids, upload_jpeg
 from .conftest import log_in
 
 
@@ -26,7 +26,7 @@ def heroes(client: TestClient, admin_headers: dict[str, str]) -> dict[str, int]:
 def found(client: TestClient, headers: dict[str, str], query: str) -> set[int]:
     response = client.get("/api/v1/media", params={"q": query}, headers=headers)
     assert response.status_code == 200, response.text
-    return {item["id"] for item in response.json()["items"]}
+    return set(shown_ids(response.json()))
 
 
 @pytest.mark.parametrize(
@@ -80,8 +80,8 @@ def test_a_restricted_owners_tag_cannot_be_given_but_another_owners_can(
     media_id = heroes["character:hero"]
 
     def give(tag: str) -> int:
-        body = {"media_ids": [media_id], "add_tags": [tag], "remove_tags": []}
-        return client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers).status_code
+        body = {"item_ids": [media_id], "add_tags": [tag], "remove_tags": []}
+        return client.post("/api/v1/items/bulk-tags", json=body, headers=user_headers).status_code
 
     assert give("character:hero@studio_a") == 422
     assert give("character:hero@studio_b") == 200
@@ -155,9 +155,9 @@ def test_a_restriction_on_a_studios_tag_covers_its_games_tag(
 ) -> None:
     user = next(user for user in client.app.state.auth.list_users() if user.username == "restricted_user")
     restrict(client.app.state, user.id, ["character:hero@sample_studio"])
-    body = {"media_ids": [games["other"]], "add_tags": ["character:hero@sample_game"], "remove_tags": []}
+    body = {"item_ids": [games["other"]], "add_tags": ["character:hero@sample_game"], "remove_tags": []}
 
-    response = client.post("/api/v1/media/bulk-tags", json=body, headers=user_headers)
+    response = client.post("/api/v1/items/bulk-tags", json=body, headers=user_headers)
     suggested = client.get("/api/v1/tags", params={"prefix": "character:hero"}, headers=user_headers).json()
     owners = client.get("/api/v1/tags", params={"prefix": "character:hero@"}, headers=user_headers).json()
 
@@ -212,6 +212,6 @@ def test_a_studios_suggestion_counts_each_item_once(
 
     assert count() == 3
     deleter = log_in(client, "deleter", may_delete_media=True)
-    deleted = client.post("/api/v1/media/bulk-delete", json={"media_ids": [games["studio"]]}, headers=deleter)
+    deleted = client.post("/api/v1/media/bulk-delete", json={"item_ids": [games["studio"]]}, headers=deleter)
     assert deleted.status_code == 200, deleted.text
     assert count() == 2

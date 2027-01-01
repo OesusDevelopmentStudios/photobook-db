@@ -9,6 +9,7 @@ from photobook_db.services.album_library._service import (
     AlbumMedia,
     AlbumSort,
     AlbumTagCount,
+    NamedAlbum,
     UserAlbum,
 )
 
@@ -18,5 +19,6 @@ __all__ = [
     "AlbumMedia",
     "AlbumSort",
     "AlbumTagCount",
+    "NamedAlbum",
     "UserAlbum",
 ]

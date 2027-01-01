@@ -11,7 +11,7 @@ from photobook_db.services.media import VariantsService
 from photobook_db.services.search import TagMatch
 from photobook_db.services.tags import TagName
 
-from ...helpers import PASSWORD, raised_problem
+from ...helpers import PASSWORD, media_id_of, raised_problem
 from ..library_services import LibraryServices
 from .origins_library import Library
 
@@ -200,7 +200,7 @@ def test_media_that_differ_are_not_linked(
 
     assert (problem.status, problem.code, problem.extra) == (409, "variants_differ", {"namespaces": namespaces})
     assert [shared(library, item) for item in items] == before
-    assert variants.variants_of(items[0], EVERYTHING) == []
+    assert variants.variants_of(media_id_of(library.database, items[0]), EVERYTHING) == [items[0]]
 
 
 @pytest.mark.parametrize("filled_first", [True, False])
@@ -250,7 +250,7 @@ def test_merging_duplicates_joins_variants_that_differ(
 
     library.media.merge_duplicates(kept, [duplicate], {"category": TagName("category", "artwork")}, admin)
 
-    assert variants.variants_of(kept, EVERYTHING) == [kept, its_variant, left]
+    assert variants.variants_of(media_id_of(library.database, kept), EVERYTHING) == [kept, its_variant, left]
     for item in (kept, its_variant, left):
         assert shared(library, item) == ["author:one", "author:two", "category:artwork"]
         assert "photo" not in folder_names(library, item)

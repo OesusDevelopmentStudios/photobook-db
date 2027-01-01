@@ -63,7 +63,7 @@ def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
 
 
 class Problem(Exception):
-    """`extra` adds code-specific fields, e.g. existing_media_id."""
+    """`extra` adds code-specific fields, e.g. existing_item_id."""
 
     def __init__(
         self,

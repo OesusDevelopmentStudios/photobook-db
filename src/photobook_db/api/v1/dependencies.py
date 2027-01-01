@@ -121,12 +121,12 @@ def current_restrictions(
 
 
 def file_restrictions(
-    media_id: Int64,
+    item_id: Int64,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_token)],
     auth: Annotated[AuthService, Depends(auth_service)],
     access: Annotated[AccessService, Depends(access_service)],
     streams: Annotated[StreamService, Depends(stream_service)],
-    t: Annotated[Int64 | None, Query(description="With exp and sig: a URL from POST /media/{id}/stream")] = None,
+    t: Annotated[Int64 | None, Query(description="With exp and sig: a URL from POST /items/{id}/stream")] = None,
     exp: Annotated[Int64 | None, Query(description="When the stream URL expires, in Unix time")] = None,
     sig: Annotated[str | None, Query(max_length=100, description="The stream URL's signature")] = None,
 ) -> Restrictions:
@@ -134,7 +134,7 @@ def file_restrictions(
     if credentials is not None:
         authentication = auth.authenticate(credentials.credentials)
     elif t is not None and exp is not None and sig is not None:
-        streams.check(media_id, t, exp, sig)
+        streams.check(item_id, t, exp, sig)
         authentication = auth.authenticate_token_id(t)
     else:
         raise not_authenticated()

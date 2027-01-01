@@ -18,7 +18,7 @@ from photobook_db.services.auth import Role
 from photobook_db.services.auto_tagging import Fingerprints
 from photobook_db.services.auto_tagging._fingerprints import DuplicatePair
 
-from ..helpers import PASSWORD, change_tags, jpeg_bytes, make_video, upload_jpeg
+from ..helpers import PASSWORD, change_tags, jpeg_bytes, make_video, media_id_of, upload_jpeg
 from .conftest import Edition, post
 from .test_menu import current_section, sections_in
 
@@ -209,7 +209,7 @@ def test_the_files_are_for_the_admin_and_not_of_deleted_media(
 ) -> None:
     browser = edition.browser
     kept, deleted = media_ids[:2]
-    browser.post("/api/v1/media/bulk-delete", json={"media_ids": [deleted]}, headers=app_user)
+    browser.post("/api/v1/media/bulk-delete", json={"item_ids": [deleted]}, headers=app_user)
 
     file = browser.get(f"/admin/duplicates/media/{kept}/file")
     assert (file.status_code, file.content) == (200, jpeg_bytes("red", (8, 8)))
@@ -246,7 +246,7 @@ def sets(browser: TestClient) -> list[list[int]]:
 
 
 def variants(browser: TestClient, media_id: int) -> list[int]:
-    return browser.app.state.variants.variants_of(media_id, Restrictions([]))
+    return browser.app.state.variants.variants_of(media_id_of(browser.app.state.database, media_id), Restrictions([]))
 
 
 def message(browser: TestClient, response: Response) -> str:
@@ -282,9 +282,9 @@ def test_removes_one_at_once_and_opens_the_next(
     assert sets(edition.browser) == [[c, d]]
     [deletion] = edition.browser.app.state.deletions.list_deletions()
     assert (deletion.username, [item.id for item in deletion.items]) == ("admin_user", [b])
-    assert edition.browser.get(f"/api/v1/media/{a}", headers=app_user).status_code == 200
+    assert edition.browser.get(f"/api/v1/items/{a}", headers=app_user).status_code == 200
     assert decide(edition.browser, a, "remove", [a, b]).status_code == 404  # the only one left stays
-    assert edition.browser.get(f"/api/v1/media/{a}", headers=app_user).status_code == 200
+    assert edition.browser.get(f"/api/v1/items/{a}", headers=app_user).status_code == 200
 
 
 def test_stays_with_a_set_while_it_has_duplicates(edition: Edition, media_ids: list[int]) -> None:
@@ -374,7 +374,7 @@ def test_decides_only_about_what_the_page_showed(edition: Edition, media_ids: li
     assert sets(edition.browser) == [[a, b, c]]
     decide(edition.browser, a, action, [a, b, d])
 
-    assert variants(edition.browser, a) == ([a, b] if action == "link" else [])
+    assert variants(edition.browser, a) == ([a, b] if action == "link" else [a])
     assert c not in [item.id for one in edition.browser.app.state.deletions.list_deletions() for item in one.items]
     assert sets(edition.browser) == ([] if action == "merge" else [[b, c]])
 

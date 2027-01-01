@@ -10,7 +10,7 @@ from sqlalchemy import update
 from photobook_db.db.models import album_media
 from photobook_db.services.auth import Role
 
-from ...helpers import PASSWORD, album_id, album_link, album_path, restrict, upload_jpeg
+from ...helpers import PASSWORD, album_id, album_link, album_path, media_id_of, restrict, shown_ids, upload_jpeg
 
 
 def added_to_album(client: TestClient, media_id: int, album: str, when: datetime) -> None:
@@ -41,7 +41,7 @@ def found(client: TestClient, headers: dict[str, str], **params: object) -> list
     if "album" in params:
         params["album"] = album_id(client.app.state.database, params["album"])
 
-    return [item["id"] for item in client.get("/api/v1/media", params=params, headers=headers).json()["items"]]
+    return shown_ids(client.get("/api/v1/media", params=params, headers=headers).json())
 
 
 def test_finds_only_the_albums_media(client: TestClient, admin_headers: dict[str, str], trip: dict[str, int]) -> None:
@@ -75,7 +75,7 @@ def test_pages_through_an_album_in_its_order(
         trip_id = album_id(client.app.state.database, "trip")
         params = {"album": trip_id, "sort": "album", "limit": 1} | ({} if cursor is None else {"cursor": cursor})
         body = client.get("/api/v1/media", params=params, headers=admin_headers).json()
-        pages.append([item["id"] for item in body["items"]])
+        pages.append(shown_ids(body))
         cursor = body["next_cursor"]
         if cursor is None:
             break
@@ -121,13 +121,14 @@ def test_lists_the_albums_most_recently_changed_first(
     assert holiday[:3] == ("holiday", 1, trip["city"])  # added just now
     assert trip_album == ("trip", 3, trip["lake"], "2025-02-01T00:00:00Z")  # its first image is the cover
     cover = client.get("/api/v1/albums", headers=admin_headers).json()["items"][1]["cover"]
-    assert cover == {"id": trip["lake"], "thumbnail": f"/api/v1/media/{trip['lake']}/thumbnail"}
+    assert cover == {"id": trip["lake"], "thumbnail": f"/api/v1/items/{trip['lake']}/thumbnail"}
 
 
 def test_moves_within_an_album_and_reads_it_back(
     client: TestClient, admin_headers: dict[str, str], trip: dict[str, int]
 ) -> None:
-    move = {"media_ids": [trip["beach"]], "before_media_id": trip["lake"]}
+    beach, lake = (media_id_of(client.app.state.database, trip[name]) for name in ("beach", "lake"))
+    move = {"media_ids": [beach], "before_media_id": lake}
 
     response = client.post(album_path(client, "trip") + "/order", json=move, headers=admin_headers)
 

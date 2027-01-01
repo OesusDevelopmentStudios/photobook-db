@@ -39,7 +39,7 @@ def media_ids(client: TestClient, deleter: dict[str, str]) -> list[int]:
 
 
 def exists(client: TestClient, headers: dict[str, str], media_id: int) -> bool:
-    return client.get(f"/api/v1/media/{media_id}", headers=headers).status_code == 200
+    return client.get(f"/api/v1/items/{media_id}", headers=headers).status_code == 200
 
 
 def deletions(client: TestClient) -> list[int]:
@@ -69,7 +69,7 @@ def test_deletes_one(client: TestClient, deleter: dict[str, str], media_ids: lis
 
 
 def test_deletes_many_as_one_deletion(client: TestClient, deleter: dict[str, str], media_ids: list[int]) -> None:
-    body = {"media_ids": [media_ids[0], media_ids[2], media_ids[0]]}
+    body = {"item_ids": [media_ids[0], media_ids[2], media_ids[0]]}
 
     response = client.post("/api/v1/media/bulk-delete", json=body, headers=deleter)
 
@@ -86,7 +86,7 @@ def test_without_the_permission_nothing_is_deleted(
     headers = log_in(client, "someone", role)
 
     assert is_refused(delete_media(client, headers, media_ids[0]))
-    assert is_refused(client.post("/api/v1/media/bulk-delete", json={"media_ids": media_ids}, headers=headers))
+    assert is_refused(client.post("/api/v1/media/bulk-delete", json={"item_ids": media_ids}, headers=headers))
     assert all(exists(client, deleter, media_id) for media_id in media_ids)
 
 
@@ -109,7 +109,7 @@ def upload_again(client: TestClient, headers: dict[str, str], colour: str, tags:
 def test_an_upload_of_a_deleted_file_brings_it_back(
     client: TestClient, deleter: dict[str, str], media_ids: list[int]
 ) -> None:
-    client.post("/api/v1/media/bulk-delete", json={"media_ids": media_ids[:2]}, headers=deleter)
+    client.post("/api/v1/media/bulk-delete", json={"item_ids": media_ids[:2]}, headers=deleter)
 
     response = upload_again(client, deleter, COLOURS[0], ["beach"])
 
@@ -177,7 +177,7 @@ def test_what_the_user_could_not_see_stays_deleted(
     response = upload_again(client, restricted, COLOURS[0], [])
 
     assert (response.status_code, response.json()["code"]) == (409, "duplicate_media")
-    assert "existing_media_id" not in response.json()
+    assert "existing_item_id" not in response.json()
     assert not exists(client, deleter, media_ids[0])
 
 

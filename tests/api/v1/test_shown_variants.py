@@ -15,7 +15,7 @@ from sqlalchemy import update
 from photobook_db.db.models import MediaItem
 
 from ...helpers import (
-    PASSWORD, album_id, album_path, change_tags, delete_media, jpeg_bytes, make_video, restrict, upload,
+    PASSWORD, album_id, album_path, change_tags, delete_media, jpeg_bytes, make_video, media_id_of, restrict, upload,
     upload_jpeg,
 )
 from .conftest import token_headers
@@ -43,7 +43,7 @@ class Library:
         self.link("red", "green", "blue")
 
     def link(self, *colours: str) -> None:
-        body = {"media_ids": [self.ids[colour] for colour in colours]}
+        body = {"item_ids": [self.ids[colour] for colour in colours]}
         assert self.client.post("/api/v1/media/variants", json=body, headers=self.admin).status_code == 200
 
     def tag(self, colours: Iterable[str], *tags: str) -> None:
@@ -55,7 +55,7 @@ class Library:
         return next(colour for colour, own_id in self.ids.items() if own_id == media_id)
 
     def found(self, headers: dict[str, str] | None = None, **params: object) -> list[str]:
-        """All pages; the total must agree. album: its tag"""
+        """What is shown, over all pages; the total must agree. album: its tag"""
         if "album" in params:
             params["album"] = album_id(self.client.app.state.database, params["album"])
 
@@ -68,7 +68,7 @@ class Library:
             items += page["items"]
 
         assert total == len(items)
-        return [self.colour(item["id"]) for item in items]
+        return [self.colour(media["shown"]["id"]) for media in items]
 
     def album(self, tag: str, headers: dict[str, str] | None = None) -> tuple[int, str, int, int]:
         """Its count, its cover, and the years it is from and to; as listed and on its own"""
@@ -76,6 +76,17 @@ class Library:
         assert album in self._get("/api/v1/albums", {}, headers)["items"]
         years = [datetime.fromisoformat(album[key]).year for key in ("taken_from", "taken_to")]
         return album["media_count"], self.colour(album["cover"]["id"]), *years
+
+    def media_of(self, colour: str) -> int:
+        return media_id_of(self.client.app.state.database, self.ids[colour])
+
+    def media(self, colour: str, headers: dict[str, str] | None = None) -> dict:
+        return self._get(f"/api/v1/media/{self.media_of(colour)}", {}, headers)
+
+    def variants(self, media: dict) -> list[str]:
+        """The one it shows, then all it lists"""
+        assert media["variant_count"] == len(media["variants"])
+        return [self.colour(item["id"]) for item in [media["shown"], *media["variants"]]]
 
     def _get(self, path: str, params: dict[str, object], headers: dict[str, str] | None) -> dict:
         response = self.client.get(path, params=params, headers=headers or self.admin)
@@ -135,23 +146,22 @@ def test_a_deleted_variant_lets_the_next_one_show(client: TestClient, library: L
 
 
 def test_unlinked_ones_show_again(client: TestClient, library: Library) -> None:
-    path = f"/api/v1/media/{library.ids['green']}/variants/unlink"
+    path = f"/api/v1/items/{library.ids['green']}/unlink"
     assert client.post(path, headers=library.admin).status_code == 204
 
     assert library.found() == ["red", "yellow", "green", "grey"]
 
 
-def test_the_one_that_shows_for_an_items_variants(library: Library) -> None:
-    """Which tile stands for them in a list, asked with any one of them"""
-    for colour in ("red", "green", "blue"):
-        variants_of = library.ids[colour]
-        assert library.found(variants_of=variants_of) == ["red"]
-        assert library.found(variants_of=variants_of, q="summer") == ["green"]
-        assert library.found(variants_of=variants_of, q="date:2002-06-01") == []
+def test_the_one_that_shows_for_a_media(library: Library) -> None:
+    """Which tile stands for its variants in a list"""
+    media_id = library.media_of("green")
 
-    assert library.found(variants_of=library.ids["red"], album="trip") == []
+    assert library.found(media_id=media_id) == ["red"]
+    assert library.found(media_id=media_id, q="summer") == ["green"]
+    assert library.found(media_id=media_id, q="date:2002-06-01") == []
+    assert library.found(media_id=media_id, album="trip") == []
     library.tag(["blue"], "album:trip")
-    assert library.found(variants_of=library.ids["red"], album="trip") == ["red"]
+    assert library.found(media_id=media_id, album="trip") == ["red"]
 
 
 @pytest.mark.parametrize(
@@ -229,53 +239,101 @@ def test_suggests_no_variants_the_user_does_not_see(client: TestClient, library:
     assert item["media_count"] == 0
 
 
-def test_an_item_without_variants_shows_for_itself(library: Library) -> None:
-    assert library.found(variants_of=library.ids["grey"]) == ["grey"]
-    assert library.found(variants_of=library.ids["grey"], q="summer") == []
+def test_asking_for_a_media_the_user_does_not_see_gives_nothing(client: TestClient, library: Library) -> None:
+    assert library.found(library.limited, media_id=library.media_of("red")) == ["green"]
+    change_tags(client, library.admin, library.ids["grey"], ["rating:private"])
+    assert library.found(library.limited, media_id=library.media_of("grey")) == []
+    assert library.found(library.limited, media_id=9999) == []
 
 
-def test_asking_with_an_unseen_item_gives_nothing(library: Library) -> None:
-    """Else its variants would tell that it exists."""
-    assert library.found(library.limited, variants_of=library.ids["green"]) == ["green"]
-    assert library.found(library.limited, variants_of=library.ids["red"]) == []
-    assert library.found(library.limited, variants_of=9999) == []
-
-
-def test_media_tell_how_many_variants_the_user_sees(client: TestClient, library: Library) -> None:
-    def counts(headers: dict[str, str]) -> dict[str, int]:
-        items = client.get("/api/v1/media", headers=headers).json()["items"]
-        return {library.colour(item["id"]): item["variant_count"] for item in items}
-
-    def own_count(colour: str, headers: dict[str, str]) -> int:
-        return client.get(f"/api/v1/media/{library.ids[colour]}", headers=headers).json()["variant_count"]
-
-    assert counts(library.admin) == {"red": 3, "yellow": 0, "grey": 0}
-    assert counts(library.limited) == {"green": 2, "yellow": 0, "grey": 0}
-    assert own_count("blue", library.admin) == 3
+def test_a_media_gives_the_variants_the_user_sees(client: TestClient, library: Library) -> None:
+    assert library.variants(library.media("red")) == ["red", "red", "green", "blue"]
+    assert library.variants(library.media("red", library.limited)) == ["green", "green", "blue"]
+    assert library.variants(library.media("grey")) == ["grey", "grey"]
 
     delete_media(client, library.limited, library.ids["green"])
 
-    assert own_count("blue", library.admin) == 2
-    assert own_count("blue", library.limited) == 0  # it is left alone with the red one: nothing tells
+    assert library.variants(library.media("red")) == ["red", "red", "blue"]
+    assert library.variants(library.media("red", library.limited)) == ["blue", "blue"]  # nothing tells of the red one
 
 
-def test_every_answer_with_media_tells_their_variants(client: TestClient, library: Library) -> None:
-    green = library.ids["green"]
-    path = f"/api/v1/media/{green}"
-    retagged = change_tags(client, library.admin, green, ["beach"]).json()["items"]
-    variants = client.get(f"{path}/variants", headers=library.admin).json()["items"]
-    first = client.post(f"{path}/variants/first", headers=library.admin).json()["items"]
-    rotated = client.post(f"{path}/rotation", json={"degrees": 90}, headers=library.admin).json()
-
-    assert {item["variant_count"] for item in [*retagged, *variants, *first, rotated]} == {3}
-
-
-def test_a_deleted_variant_uploaded_again_tells_its_variants(client: TestClient, library: Library) -> None:
+def test_a_deleted_variant_uploaded_again_is_back_among_them(client: TestClient, library: Library) -> None:
     delete_media(client, library.limited, library.ids["green"])
 
-    response = upload(client, library.admin, jpeg_bytes("green", (8, 8)))
+    item = upload(client, library.admin, jpeg_bytes("green", (8, 8))).json()
 
-    assert (response.json()["id"], response.json()["variant_count"]) == (library.ids["green"], 3)
+    assert (item["id"], item["media_id"]) == (library.ids["green"], library.media_of("red"))
+    assert library.variants(library.media("red")) == ["red", "red", "green", "blue"]
+
+
+def test_a_search_tells_how_many_variants_the_user_sees(client: TestClient, library: Library) -> None:
+    def counts(headers: dict[str, str], **params: str) -> dict[str, int]:
+        items = client.get("/api/v1/media", params=params, headers=headers).json()["items"]
+        return {library.colour(media["shown"]["id"]): media["variant_count"] for media in items}
+
+    assert counts(library.admin) == {"red": 3, "yellow": 1, "grey": 1}
+    assert counts(library.admin, q="summer") == {"green": 3}  # also those it does not find
+    assert counts(library.limited) == {"green": 2, "yellow": 1, "grey": 1}
+
+
+def test_a_media_tells_what_its_variants_share(client: TestClient, library: Library) -> None:
+    """Whichever of them was given it, and the same in a list as on its own"""
+    library.tag(["green"], "author:sample_artist", "author:other_artist", "category:photo")
+    library.tag(["blue"], "album:trip", "album:holiday")
+    albums = client.app.state.albums
+    albums.change("trip", name="Summer")
+    albums.change("holiday", name="beach")
+    plain = {"authors": [], "year": None, "category": None}
+
+    media = library.media("red")
+    [listed] = client.get("/api/v1/media", params={"q": "cold summer"}, headers=library.admin).json()["items"]
+
+    database = client.app.state.database
+    for one in (media, listed):
+        assert (one["id"], one["authors"]) == (library.media_of("red"), ["other_artist", "sample_artist"])
+        assert one["category"] == "photo"
+        assert one["albums"] == [
+            {"id": album_id(database, "holiday"), "name": "beach", "label": plain},
+            {"id": album_id(database, "trip"), "name": "Summer", "label": plain},
+        ]
+    assert {item["media_id"] for item in media["variants"]} == {media["id"]}
+
+    alone = library.media("grey")
+    assert (alone["authors"], alone["category"], alone["albums"]) == ([], None, [])
+
+
+def test_albums_of_one_name_have_the_labels_of_the_album_list(client: TestClient, library: Library) -> None:
+    """Whether both are on the page or only one is"""
+    library.tag(["grey"], "author:sample_artist", "album:trip", "album:later")
+    library.tag(["yellow"], "author:other_artist", "album:journey")
+    for tag in ("trip", "journey"):
+        client.app.state.albums.change(tag, name="Trip")
+    listed = client.get("/api/v1/albums", headers=library.admin).json()["items"]
+    labels = {album["id"]: album["label"] for album in listed}
+
+    def albums_of(colour: str, headers: dict[str, str] | None = None) -> dict[str, list[str]]:
+        found = library.media(colour, headers)["albums"]
+        if headers is None:
+            assert all(album["label"] == labels[album["id"]] for album in found)
+        return {album["name"]: album["label"]["authors"] for album in found}
+
+    assert albums_of("grey") == {"Trip": ["sample_artist"], "later": []}
+    assert albums_of("yellow") == {"Trip": ["other_artist"]}
+    page = client.get("/api/v1/media", headers=library.admin).json()["items"]
+    assert {album["id"]: album["label"] for media in page for album in media["albums"]} == labels
+
+    client.app.state.albums.change("journey", rating="private")
+    assert albums_of("grey", library.limited) == {"Trip": [], "later": []}  # a label would tell of the other one
+    assert albums_of("yellow", library.limited) == {}
+
+
+def test_linking_gives_the_media(client: TestClient, library: Library) -> None:
+    body = {"item_ids": [library.ids["grey"], library.ids["blue"]]}
+
+    linked = client.post("/api/v1/media/variants", json=body, headers=library.limited)
+
+    assert library.variants(linked.json()) == ["grey", "grey", "green", "blue"]
+    assert linked.json() == library.media("grey", library.limited)
 
 
 def test_an_album_shows_the_first_variant_whichever_was_added(library: Library) -> None:

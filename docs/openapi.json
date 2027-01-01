@@ -427,7 +427,7 @@
             "description": "Only images or only videos; left out: both"
           },
           {
-            "name": "variants_of",
+            "name": "media_id",
             "in": "query",
             "required": false,
             "schema": {
@@ -440,10 +440,10 @@
                   "type": "null"
                 }
               ],
-              "description": "A media id: only this item and its variants, i.e. the one that shows for them in a search",
-              "title": "Variants Of"
+              "description": "Only this one, if the search finds it: which variant it then shows",
+              "title": "Media Id"
             },
-            "description": "A media id: only this item and its variants, i.e. the one that shows for them in a search"
+            "description": "Only this one, if the search finds it: which variant it then shows"
           }
         ],
         "responses": {
@@ -506,7 +506,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MediaObject"
+                  "$ref": "#/components/schemas/Item"
                 }
               }
             }
@@ -588,73 +588,6 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/media/bulk-tags": {
-      "post": {
-        "tags": [
-          "media"
-        ],
-        "summary": "Change the tags of photos and videos, one or many; all or nothing",
-        "description": "A rating can be replaced, not taken off: without another it stays, as every photo and video has one.",
-        "operationId": "change_tags_of_many_api_v1_media_bulk_tags_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkTagChanges"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangedMedia"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationProblemModel"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
       }
     },
     "/api/v1/media/bulk-delete": {
@@ -758,7 +691,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VariantList"
+                  "$ref": "#/components/schemas/MediaWithVariants"
                 }
               }
             }
@@ -801,14 +734,13 @@
         ]
       }
     },
-    "/api/v1/media/{media_id}/rotation": {
+    "/api/v1/media/{media_id}": {
       "get": {
         "tags": [
           "media"
         ],
-        "summary": "Whether an image can be turned",
-        "description": "Reads the file, so ask when it matters, not for every image of a list. Videos: never.",
-        "operationId": "get_rotation_support_api_v1_media__media_id__rotation_get",
+        "summary": "One photo or video with its variants",
+        "operationId": "get_media_api_v1_media__media_id__get",
         "security": [
           {
             "HTTPBearer": []
@@ -823,6 +755,142 @@
               "type": "integer",
               "format": "int64",
               "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaWithVariants"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/items/bulk-tags": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Change the tags of variants, one or many; all or nothing",
+        "description": "A change of authors, category or albums is one of the media, with all its variants. A rating can be replaced, not taken off: without another it stays, as every photo and video has one.",
+        "operationId": "change_tags_of_many_api_v1_items_bulk_tags_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkTagChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedItems"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/items/{item_id}/rotation": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Whether an image can be turned",
+        "description": "Reads the file, so ask when it matters, not for every image of a list. Videos: never.",
+        "operationId": "get_rotation_support_api_v1_items__item_id__rotation_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Item Id"
             }
           }
         ],
@@ -871,11 +939,11 @@
       },
       "post": {
         "tags": [
-          "media"
+          "items"
         ],
         "summary": "Turn an image, saved into its file without losing anything",
         "description": "JPEG and TIFF get a new EXIF orientation; PNG and BMP have their pixels turned. Other types, and files that would lose something (an animated PNG, one with 16-bit colours, transparency in some files): 422 rotation_not_supported; GET tells it beforehand. The response has the new size and the next `revision`; `sha256` stays the uploaded file's.",
-        "operationId": "rotate_media_api_v1_media__media_id__rotation_post",
+        "operationId": "rotate_item_api_v1_items__item_id__rotation_post",
         "security": [
           {
             "HTTPBearer": []
@@ -883,13 +951,13 @@
         ],
         "parameters": [
           {
-            "name": "media_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "integer",
               "format": "int64",
-              "title": "Media Id"
+              "title": "Item Id"
             }
           }
         ],
@@ -909,7 +977,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MediaObject"
+                  "$ref": "#/components/schemas/Item"
                 }
               }
             }
@@ -947,13 +1015,13 @@
         }
       }
     },
-    "/api/v1/media/{media_id}": {
+    "/api/v1/items/{item_id}": {
       "get": {
         "tags": [
-          "media"
+          "items"
         ],
-        "summary": "One photo or video",
-        "operationId": "get_media_api_v1_media__media_id__get",
+        "summary": "One variant",
+        "operationId": "get_item_api_v1_items__item_id__get",
         "security": [
           {
             "HTTPBearer": []
@@ -961,13 +1029,13 @@
         ],
         "parameters": [
           {
-            "name": "media_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "integer",
               "format": "int64",
-              "title": "Media Id"
+              "title": "Item Id"
             }
           }
         ],
@@ -977,7 +1045,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MediaObject"
+                  "$ref": "#/components/schemas/Item"
                 }
               }
             }
@@ -1015,82 +1083,14 @@
         }
       }
     },
-    "/api/v1/media/{media_id}/variants": {
-      "get": {
-        "tags": [
-          "media"
-        ],
-        "summary": "The photos and videos linked with this one as variants",
-        "operationId": "get_variants_api_v1_media__media_id__variants_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "media_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "title": "Media Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VariantList"
-                }
-              }
-            }
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          }
-        }
-      }
-    },
-    "/api/v1/media/{media_id}/variants/first": {
+    "/api/v1/items/{item_id}/first": {
       "post": {
         "tags": [
-          "media"
+          "items"
         ],
         "summary": "Make this the first of its variants, for everyone",
         "description": "It goes ahead of all variants you can see. Without other variants, nothing changes.",
-        "operationId": "put_variant_first_api_v1_media__media_id__variants_first_post",
+        "operationId": "put_variant_first_api_v1_items__item_id__first_post",
         "security": [
           {
             "HTTPBearer": []
@@ -1098,82 +1098,13 @@
         ],
         "parameters": [
           {
-            "name": "media_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "integer",
               "format": "int64",
-              "title": "Media Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VariantList"
-                }
-              }
-            }
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationProblemModel"
-                }
-              }
-            },
-            "description": "Problem details (RFC 9457)"
-          }
-        }
-      }
-    },
-    "/api/v1/media/{media_id}/variants/unlink": {
-      "post": {
-        "tags": [
-          "media"
-        ],
-        "summary": "Take this one out of its variants; the others stay linked",
-        "description": "Without other variants, nothing changes.",
-        "operationId": "unlink_variant_api_v1_media__media_id__variants_unlink_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "media_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "title": "Media Id"
+              "title": "Item Id"
             }
           }
         ],
@@ -1214,14 +1145,14 @@
         }
       }
     },
-    "/api/v1/media/{media_id}/tag-counts": {
-      "get": {
+    "/api/v1/items/{item_id}/unlink": {
+      "post": {
         "tags": [
-          "media"
+          "items"
         ],
-        "summary": "How many photos and videos have each of this one's tags",
-        "description": "For the viewer's tag pane. The counts are over all media, also ones you cannot see, as in autocomplete.",
-        "operationId": "get_tag_counts_api_v1_media__media_id__tag_counts_get",
+        "summary": "Make this variant a photo or video of its own; the others stay linked",
+        "description": "It keeps the authors and the category, and is right behind the others in their albums. Without other variants, nothing changes.",
+        "operationId": "unlink_variant_api_v1_items__item_id__unlink_post",
         "security": [
           {
             "HTTPBearer": []
@@ -1229,13 +1160,75 @@
         ],
         "parameters": [
           {
-            "name": "media_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "integer",
               "format": "int64",
-              "title": "Media Id"
+              "title": "Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/items/{item_id}/tag-counts": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "How many photos and videos have each of this one's tags",
+        "description": "For the viewer's tag pane. The counts are over all media, also ones you cannot see, as in autocomplete.",
+        "operationId": "get_tag_counts_api_v1_items__item_id__tag_counts_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Item Id"
             }
           }
         ],
@@ -1283,13 +1276,13 @@
         }
       }
     },
-    "/api/v1/media/{media_id}/file": {
+    "/api/v1/items/{item_id}/file": {
       "get": {
         "tags": [
-          "media"
+          "items"
         ],
-        "summary": "The original file; supports Range and If-None-Match. The token, or a URL from POST /media/{id}/stream",
-        "operationId": "get_media_file_api_v1_media__media_id__file_get",
+        "summary": "The original file; supports Range and If-None-Match. The token, or a URL from POST /items/{id}/stream",
+        "operationId": "get_item_file_api_v1_items__item_id__file_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1297,13 +1290,13 @@
         ],
         "parameters": [
           {
-            "name": "media_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "integer",
               "format": "int64",
-              "title": "Media Id"
+              "title": "Item Id"
             }
           },
           {
@@ -1320,10 +1313,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Its `revision`, as the media object's links give it: caches fetch a changed file",
+              "description": "Its `revision`, as the variant's links give it: caches fetch a changed file",
               "title": "Rev"
             },
-            "description": "Its `revision`, as the media object's links give it: caches fetch a changed file"
+            "description": "Its `revision`, as the variant's links give it: caches fetch a changed file"
           },
           {
             "name": "t",
@@ -1339,10 +1332,10 @@
                   "type": "null"
                 }
               ],
-              "description": "With exp and sig: a URL from POST /media/{id}/stream",
+              "description": "With exp and sig: a URL from POST /items/{id}/stream",
               "title": "T"
             },
-            "description": "With exp and sig: a URL from POST /media/{id}/stream"
+            "description": "With exp and sig: a URL from POST /items/{id}/stream"
           },
           {
             "name": "exp",
@@ -1427,13 +1420,13 @@
         }
       }
     },
-    "/api/v1/media/{media_id}/thumbnail": {
+    "/api/v1/items/{item_id}/thumbnail": {
       "get": {
         "tags": [
-          "media"
+          "items"
         ],
         "summary": "A WebP thumbnail; the longest side is at most `size` pixels",
-        "operationId": "get_media_thumbnail_api_v1_media__media_id__thumbnail_get",
+        "operationId": "get_item_thumbnail_api_v1_items__item_id__thumbnail_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1441,13 +1434,13 @@
         ],
         "parameters": [
           {
-            "name": "media_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "integer",
               "format": "int64",
-              "title": "Media Id"
+              "title": "Item Id"
             }
           },
           {
@@ -1478,10 +1471,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Its `revision`, as the media object's links give it: caches fetch a changed file",
+              "description": "Its `revision`, as the variant's links give it: caches fetch a changed file",
               "title": "Rev"
             },
-            "description": "Its `revision`, as the media object's links give it: caches fetch a changed file"
+            "description": "Its `revision`, as the variant's links give it: caches fetch a changed file"
           }
         ],
         "responses": {
@@ -1527,13 +1520,13 @@
         }
       }
     },
-    "/api/v1/media/{media_id}/storyboard": {
+    "/api/v1/items/{item_id}/storyboard": {
       "get": {
         "tags": [
-          "media"
+          "items"
         ],
         "summary": "A video's frames for previews while scrubbing; the first request makes them and may take seconds",
-        "operationId": "get_storyboard_api_v1_media__media_id__storyboard_get",
+        "operationId": "get_storyboard_api_v1_items__item_id__storyboard_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1541,13 +1534,13 @@
         ],
         "parameters": [
           {
-            "name": "media_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "integer",
               "format": "int64",
-              "title": "Media Id"
+              "title": "Item Id"
             }
           }
         ],
@@ -1605,13 +1598,13 @@
         }
       }
     },
-    "/api/v1/media/{media_id}/storyboard/sprite": {
+    "/api/v1/items/{item_id}/storyboard/sprite": {
       "get": {
         "tags": [
-          "media"
+          "items"
         ],
         "summary": "The storyboard's frames as one WebP image",
-        "operationId": "get_storyboard_sprite_api_v1_media__media_id__storyboard_sprite_get",
+        "operationId": "get_storyboard_sprite_api_v1_items__item_id__storyboard_sprite_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1619,13 +1612,13 @@
         ],
         "parameters": [
           {
-            "name": "media_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "integer",
               "format": "int64",
-              "title": "Media Id"
+              "title": "Item Id"
             }
           }
         ],
@@ -1682,13 +1675,13 @@
         }
       }
     },
-    "/api/v1/media/{media_id}/stream": {
+    "/api/v1/items/{item_id}/stream": {
       "post": {
         "tags": [
-          "media"
+          "items"
         ],
         "summary": "A URL to stream a video from without the token, for a player that cannot send it",
-        "operationId": "create_stream_url_api_v1_media__media_id__stream_post",
+        "operationId": "create_stream_url_api_v1_items__item_id__stream_post",
         "security": [
           {
             "HTTPBearer": []
@@ -1696,13 +1689,13 @@
         ],
         "parameters": [
           {
-            "name": "media_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "integer",
               "format": "int64",
-              "title": "Media Id"
+              "title": "Item Id"
             }
           }
         ],
@@ -2980,12 +2973,12 @@
           "id": {
             "type": "integer",
             "title": "Id",
-            "description": "The album's first photo or video, in its order"
+            "description": "The variant to show of the album's first photo or video, in its order"
           },
           "thumbnail": {
             "type": "string",
             "title": "Thumbnail",
-            "description": "As in the media object's links; add `size`"
+            "description": "As in the variant's links; add `size`"
           }
         },
         "type": "object",
@@ -3277,7 +3270,7 @@
       },
       "BulkDeletion": {
         "properties": {
-          "media_ids": {
+          "item_ids": {
             "items": {
               "type": "integer",
               "format": "int64"
@@ -3285,18 +3278,18 @@
             "type": "array",
             "maxItems": 1000,
             "minItems": 1,
-            "title": "Media Ids"
+            "title": "Item Ids"
           }
         },
         "type": "object",
         "required": [
-          "media_ids"
+          "item_ids"
         ],
         "title": "BulkDeletion"
       },
       "BulkTagChanges": {
         "properties": {
-          "media_ids": {
+          "item_ids": {
             "items": {
               "type": "integer",
               "format": "int64"
@@ -3304,7 +3297,7 @@
             "type": "array",
             "maxItems": 1000,
             "minItems": 1,
-            "title": "Media Ids"
+            "title": "Item Ids"
           },
           "add_tags": {
             "items": {
@@ -3337,26 +3330,26 @@
         },
         "type": "object",
         "required": [
-          "media_ids"
+          "item_ids"
         ],
         "title": "BulkTagChanges"
       },
-      "ChangedMedia": {
+      "ChangedItems": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/MediaObject"
+              "$ref": "#/components/schemas/Item"
             },
             "type": "array",
             "title": "Items",
-            "description": "Every media item of the request, in its order, as it is now"
+            "description": "Every one of the request, in its order, as it is now"
           }
         },
         "type": "object",
         "required": [
           "items"
         ],
-        "title": "ChangedMedia"
+        "title": "ChangedItems"
       },
       "CreatedToken": {
         "properties": {
@@ -3492,145 +3485,16 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "LocalLibrary": {
-        "properties": {
-          "library_dir": {
-            "type": "string",
-            "title": "Library Dir",
-            "description": "The library folder on this computer; a photo's or video's file is there at its storage_path",
-            "examples": [
-              "/home/user/Pictures/photobook-library"
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "library_dir"
-        ],
-        "title": "LocalLibrary"
-      },
-      "LoginRequest": {
-        "properties": {
-          "username": {
-            "type": "string",
-            "maxLength": 100,
-            "title": "Username"
-          },
-          "password": {
-            "type": "string",
-            "maxLength": 1024,
-            "title": "Password"
-          },
-          "device_name": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Device Name",
-            "examples": [
-              "laptop (photobook 0.3.3)"
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "username",
-          "password",
-          "device_name"
-        ],
-        "title": "LoginRequest"
-      },
-      "MediaKind": {
-        "type": "string",
-        "enum": [
-          "image",
-          "video"
-        ],
-        "title": "MediaKind"
-      },
-      "MediaLinks": {
-        "properties": {
-          "self": {
-            "type": "string",
-            "title": "Self"
-          },
-          "file": {
-            "type": "string",
-            "title": "File",
-            "description": "With `rev` once the file has changed, so caches fetch it anew"
-          },
-          "thumbnail": {
-            "type": "string",
-            "title": "Thumbnail",
-            "description": "As `file`; add `size`"
-          },
-          "storyboard": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Storyboard",
-            "description": "Videos only"
-          }
-        },
-        "type": "object",
-        "required": [
-          "self",
-          "file",
-          "thumbnail"
-        ],
-        "title": "MediaLinks"
-      },
-      "MediaList": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/MediaObject"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor",
-            "description": "Pass as `cursor` for the next page; null on the last page"
-          },
-          "total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total",
-            "description": "All the search finds, over all its pages, variants as one; on the first page only"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "next_cursor",
-          "total"
-        ],
-        "title": "MediaList"
-      },
-      "MediaObject": {
+      "Item": {
         "properties": {
           "id": {
             "type": "integer",
             "title": "Id"
+          },
+          "media_id": {
+            "type": "integer",
+            "title": "Media Id",
+            "description": "What it is a variant of: see GET /media/{id}"
           },
           "sha256": {
             "type": "string",
@@ -3745,7 +3609,7 @@
             },
             "type": "array",
             "title": "Tags",
-            "description": "Sorted by namespace, then name",
+            "description": "Sorted by namespace, then name. The authors, category and albums of its media are among them",
             "examples": [
               [
                 "category:photo",
@@ -3767,7 +3631,7 @@
             ]
           },
           "links": {
-            "$ref": "#/components/schemas/MediaLinks"
+            "$ref": "#/components/schemas/ItemLinks"
           },
           "media_kind": {
             "type": "string",
@@ -3776,11 +3640,6 @@
               "video"
             ],
             "title": "Media Kind"
-          },
-          "variant_count": {
-            "type": "integer",
-            "title": "Variant Count",
-            "description": "How many variants you can see, this one included; 0 if there is no other"
           },
           "video": {
             "anyOf": [
@@ -3797,6 +3656,7 @@
         "type": "object",
         "required": [
           "id",
+          "media_id",
           "sha256",
           "original_filename",
           "storage_path",
@@ -3815,10 +3675,302 @@
           "tags",
           "auto_tags",
           "links",
-          "media_kind",
-          "variant_count"
+          "media_kind"
         ],
-        "title": "MediaObject"
+        "title": "Item",
+        "description": "One variant; most media have only one."
+      },
+      "ItemLinks": {
+        "properties": {
+          "self": {
+            "type": "string",
+            "title": "Self"
+          },
+          "file": {
+            "type": "string",
+            "title": "File",
+            "description": "With `rev` once the file has changed, so caches fetch it anew"
+          },
+          "thumbnail": {
+            "type": "string",
+            "title": "Thumbnail",
+            "description": "As `file`; add `size`"
+          },
+          "storyboard": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storyboard",
+            "description": "Videos only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "self",
+          "file",
+          "thumbnail"
+        ],
+        "title": "ItemLinks"
+      },
+      "LocalLibrary": {
+        "properties": {
+          "library_dir": {
+            "type": "string",
+            "title": "Library Dir",
+            "description": "The library folder on this computer; a photo's or video's file is there at its storage_path",
+            "examples": [
+              "/home/user/Pictures/photobook-library"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "library_dir"
+        ],
+        "title": "LocalLibrary"
+      },
+      "LoginRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Password"
+          },
+          "device_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Device Name",
+            "examples": [
+              "laptop (photobook 0.3.3)"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password",
+          "device_name"
+        ],
+        "title": "LoginRequest"
+      },
+      "Media": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Authors",
+            "description": "Without author:, sorted",
+            "examples": [
+              [
+                "sample_artist"
+              ]
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "description": "Without category:",
+            "examples": [
+              "photo"
+            ]
+          },
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/MediaAlbum"
+            },
+            "type": "array",
+            "title": "Albums",
+            "description": "Those you see, by name"
+          },
+          "variant_count": {
+            "type": "integer",
+            "title": "Variant Count",
+            "description": "How many variants you can see, at least 1"
+          },
+          "shown": {
+            "$ref": "#/components/schemas/Item",
+            "description": "The variant to show for it: the first you can see; in a search, the first that it finds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "authors",
+          "category",
+          "albums",
+          "variant_count",
+          "shown"
+        ],
+        "title": "Media",
+        "description": "A photo or video with all its variants, which share its authors, category and albums"
+      },
+      "MediaAlbum": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "$ref": "#/components/schemas/AlbumLabel"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "label"
+        ],
+        "title": "MediaAlbum"
+      },
+      "MediaKind": {
+        "type": "string",
+        "enum": [
+          "image",
+          "video"
+        ],
+        "title": "MediaKind"
+      },
+      "MediaList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Pass as `cursor` for the next page; null on the last page"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total",
+            "description": "All the search finds, over all its pages, variants as one; on the first page only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "MediaList"
+      },
+      "MediaWithVariants": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Authors",
+            "description": "Without author:, sorted",
+            "examples": [
+              [
+                "sample_artist"
+              ]
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "description": "Without category:",
+            "examples": [
+              "photo"
+            ]
+          },
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/MediaAlbum"
+            },
+            "type": "array",
+            "title": "Albums",
+            "description": "Those you see, by name"
+          },
+          "variant_count": {
+            "type": "integer",
+            "title": "Variant Count",
+            "description": "How many variants you can see, at least 1"
+          },
+          "shown": {
+            "$ref": "#/components/schemas/Item",
+            "description": "The variant to show for it: the first you can see; in a search, the first that it finds"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": "array",
+            "title": "Variants",
+            "description": "All you can see, in their order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "authors",
+          "category",
+          "albums",
+          "variant_count",
+          "shown",
+          "variants"
+        ],
+        "title": "MediaWithVariants"
       },
       "NamespaceDetails": {
         "properties": {
@@ -4227,7 +4379,7 @@
             "title": "Sprite",
             "description": "The sprite's URL: a WebP image",
             "examples": [
-              "/api/v1/media/1234/storyboard/sprite"
+              "/api/v1/items/1234/storyboard/sprite"
             ]
           }
         },
@@ -4250,7 +4402,7 @@
             "title": "Url",
             "description": "The video's file without the token: for players that cannot send it",
             "examples": [
-              "/api/v1/media/1234/file?t=56&exp=1795000000&sig=\u2026"
+              "/api/v1/items/1234/file?t=56&exp=1795000000&sig=\u2026"
             ]
           },
           "expires_at": {
@@ -4275,7 +4427,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Every tag of the media item, in its object's order"
+            "description": "Every tag of the variant, in the order of its `tags`"
           }
         },
         "type": "object",
@@ -4544,7 +4696,7 @@
       },
       "VariantLink": {
         "properties": {
-          "media_ids": {
+          "item_ids": {
             "items": {
               "type": "integer",
               "format": "int64"
@@ -4552,32 +4704,15 @@
             "type": "array",
             "maxItems": 1000,
             "minItems": 2,
-            "title": "Media Ids",
+            "title": "Item Ids",
             "description": "The first one becomes the first variant you see"
           }
         },
         "type": "object",
         "required": [
-          "media_ids"
+          "item_ids"
         ],
         "title": "VariantLink"
-      },
-      "VariantList": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/MediaObject"
-            },
-            "type": "array",
-            "title": "Items",
-            "description": "All variants you can see, this one included, the first one first; empty if there is no other"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "VariantList"
       },
       "VideoDetails": {
         "properties": {

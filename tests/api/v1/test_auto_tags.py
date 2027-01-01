@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""Each media object lists the tags the tagger gave apart. Here the tests give them, through the database."""
+"""Each variant lists the tags the tagger gave apart. Here the tests give them, through the database."""
 
 from collections.abc import Callable
 
@@ -32,7 +32,7 @@ def set_origin(client: TestClient, media_id: int, origin: str, *tags: str) -> No
 
 
 def item(client: TestClient, headers: dict[str, str], media_id: int) -> dict:
-    response = client.get(f"/api/v1/media/{media_id}", headers=headers)
+    response = client.get(f"/api/v1/items/{media_id}", headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -40,7 +40,7 @@ def item(client: TestClient, headers: dict[str, str], media_id: int) -> dict:
 def item_in_search(client: TestClient, headers: dict[str, str], media_id: int) -> dict:
     response = client.get("/api/v1/media", headers=headers)
     assert response.status_code == 200, response.text
-    [found] = [one for one in response.json()["items"] if one["id"] == media_id]
+    [found] = [one["shown"] for one in response.json()["items"] if one["shown"]["id"] == media_id]
     return found
 
 

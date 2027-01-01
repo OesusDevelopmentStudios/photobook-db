@@ -164,7 +164,7 @@ def test_refuses_a_duplicate_and_keeps_the_existing_item(library: Library) -> No
     )
 
     assert (problem.status, problem.code) == (409, "duplicate_media")
-    assert problem.extra["existing_media_id"] == first.id
+    assert problem.extra["existing_item_id"] == first.id
     assert not again.exists()
     assert library.library_files() == [first.storage_path]
     assert library.previews.thumbnail_path(first.sha256, 256).exists()

@@ -15,7 +15,9 @@ from photobook_db.config import Config
 from photobook_db.services.auth import Role
 from photobook_db.services.tags import TagName
 
-from ...helpers import PASSWORD, album_id, album_path, change_tags, jpeg_bytes, make_video, restrict, upload
+from ...helpers import (
+    PASSWORD, album_id, album_path, change_tags, jpeg_bytes, make_video, media_id_of, restrict, shown_ids, upload,
+)
 from .conftest import log_in, token_headers
 
 
@@ -43,11 +45,11 @@ def setup(client: TestClient) -> Setup:
 
 def found(client: TestClient, headers: dict[str, str], params: dict[str, object]) -> set[int]:
     body = client.get("/api/v1/media", params=params, headers=headers).json()
-    return {item["id"] for item in body["items"]}
+    return set(shown_ids(body))
 
 
 def tags_of(client: TestClient, setup: Setup, media_id: int) -> list[str]:
-    return client.get(f"/api/v1/media/{media_id}", headers=setup.admin).json()["tags"]
+    return client.get(f"/api/v1/items/{media_id}", headers=setup.admin).json()["tags"]
 
 
 @pytest.mark.parametrize(
@@ -65,9 +67,9 @@ def test_admin_sees_everything(client: TestClient, setup: Setup) -> None:
 
 @pytest.mark.parametrize("suffix", ["", "/file", "/thumbnail"])
 def test_restricted_item_does_not_exist_for_the_user(client: TestClient, setup: Setup, suffix: str) -> None:
-    assert client.get(f"/api/v1/media/{setup.private_id}{suffix}", headers=setup.restricted_user).status_code == 404
-    assert client.get(f"/api/v1/media/{setup.private_id}{suffix}", headers=setup.admin).status_code == 200
-    assert client.get(f"/api/v1/media/{setup.safe_id}{suffix}", headers=setup.restricted_user).status_code == 200
+    assert client.get(f"/api/v1/items/{setup.private_id}{suffix}", headers=setup.restricted_user).status_code == 404
+    assert client.get(f"/api/v1/items/{setup.private_id}{suffix}", headers=setup.admin).status_code == 200
+    assert client.get(f"/api/v1/items/{setup.safe_id}{suffix}", headers=setup.restricted_user).status_code == 200
 
 
 def test_restricted_tags_are_never_suggested(client: TestClient, setup: Setup) -> None:
@@ -113,7 +115,7 @@ def test_duplicate_of_a_restricted_item_does_not_say_which(client: TestClient, s
     response = upload(client, setup.restricted_user, setup.private_bytes, tags=["summer"])
 
     assert response.status_code == 409
-    assert "existing_media_id" not in response.json()
+    assert "existing_item_id" not in response.json()
     assert "sha256" in response.json()
 
 
@@ -132,9 +134,9 @@ def test_restricted_item_cannot_be_tagged(client: TestClient, setup: Setup) -> N
 
 
 def test_bulk_change_with_a_restricted_item_changes_nothing(client: TestClient, setup: Setup) -> None:
-    body = {"media_ids": [setup.safe_id, setup.private_id], "add_tags": ["album:trip"]}
+    body = {"item_ids": [setup.safe_id, setup.private_id], "add_tags": ["album:trip"]}
 
-    response = client.post("/api/v1/media/bulk-tags", json=body, headers=setup.restricted_user)
+    response = client.post("/api/v1/items/bulk-tags", json=body, headers=setup.restricted_user)
 
     assert response.status_code == 404
     assert "album:trip" not in tags_of(client, setup, setup.safe_id)
@@ -144,7 +146,7 @@ def expect_not_found(method: str, path: str) -> Callable[[TestClient, Setup], No
     def check(client: TestClient, setup: Setup) -> None:
         body = {"degrees": 90} if method == "POST" else None
         response = client.request(
-            method, path.format(media_id=setup.private_id), json=body, headers=setup.restricted_user
+            method, path.format(item_id=setup.private_id), json=body, headers=setup.restricted_user
         )
         assert response.status_code == 404
 
@@ -161,12 +163,12 @@ def check_search_excludes(client: TestClient, setup: Setup) -> None:
 def check_upload_refuses(client: TestClient, setup: Setup) -> None:
     assert upload(client, setup.restricted_user, jpeg_bytes("blue", (8, 8)), tags=["rating:private"]).status_code == 422
     duplicate = upload(client, setup.restricted_user, setup.private_bytes, tags=[])
-    assert duplicate.status_code == 409 and "existing_media_id" not in duplicate.json()
+    assert duplicate.status_code == 409 and "existing_item_id" not in duplicate.json()
 
 
 def check_bulk_refuses(client: TestClient, setup: Setup) -> None:
-    body = {"media_ids": [setup.private_id], "add_tags": ["beach"]}
-    assert client.post("/api/v1/media/bulk-tags", json=body, headers=setup.restricted_user).status_code == 404
+    body = {"item_ids": [setup.private_id], "add_tags": ["beach"]}
+    assert client.post("/api/v1/items/bulk-tags", json=body, headers=setup.restricted_user).status_code == 404
 
 
 def check_autocomplete_hides(client: TestClient, setup: Setup) -> None:
@@ -186,27 +188,29 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
 
 
 def check_linking_refuses(client: TestClient, setup: Setup) -> None:
-    body = {"media_ids": [setup.safe_id, setup.private_id]}
+    body = {"item_ids": [setup.safe_id, setup.private_id]}
     assert client.post("/api/v1/media/variants", json=body, headers=setup.restricted_user).status_code == 404
 
 
 def check_variants_leave_it_out(client: TestClient, setup: Setup) -> None:
     """Not even how many there are"""
-    expect_not_found("GET", "/api/v1/media/{media_id}/variants")(client, setup)
+    hidden_media = media_id_of(client.app.state.database, setup.private_id)
+    assert client.get(f"/api/v1/media/{hidden_media}", headers=setup.restricted_user).status_code == 404
     third_id = upload(client, setup.admin, jpeg_bytes("yellow", (8, 8)), tags=[]).json()["id"]
-    body = {"media_ids": [setup.private_id, setup.safe_id, third_id]}
+    body = {"item_ids": [setup.private_id, setup.safe_id, third_id]}
     assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 200
 
-    response = client.get(f"/api/v1/media/{setup.safe_id}/variants", headers=setup.restricted_user)
-    assert list(response.json()) == ["items"]
-    assert [item["id"] for item in response.json()["items"]] == [setup.safe_id, third_id]
+    path = f"/api/v1/media/{media_id_of(client.app.state.database, setup.safe_id)}"
+    media = client.get(path, headers=setup.restricted_user).json()
+    assert [variant["id"] for variant in media["variants"]] == [setup.safe_id, third_id]
+    assert (media["shown"]["id"], media["variant_count"]) == (setup.safe_id, 2)
 
 
 def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
     client.app.state.auth.update_user(setup.restricted_user_id, may_delete_media=True)
-    body = {"media_ids": [setup.safe_id, setup.private_id]}
+    body = {"item_ids": [setup.safe_id, setup.private_id]}
     assert client.post("/api/v1/media/bulk-delete", json=body, headers=setup.restricted_user).status_code == 404
-    assert client.get(f"/api/v1/media/{setup.safe_id}", headers=setup.admin).status_code == 200  # all or nothing
+    assert client.get(f"/api/v1/items/{setup.safe_id}", headers=setup.admin).status_code == 200  # all or nothing
 
 
 def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
@@ -216,11 +220,12 @@ def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
     client.app.state.albums.change("trip", rating="public")
 
     move = album_path(client, "trip") + "/order"
-    for body in ({"media_ids": [setup.private_id], "before_media_id": None},
-                 {"media_ids": [setup.safe_id], "before_media_id": setup.private_id}):
+    private, safe = (media_id_of(client.app.state.database, one) for one in (setup.private_id, setup.safe_id))
+    for body in ({"media_ids": [private], "before_media_id": None},
+                 {"media_ids": [safe], "before_media_id": private}):
         assert client.post(move, json=body, headers=setup.restricted_user).status_code == 404
 
-    body = {"media_ids": [setup.safe_id], "before_media_id": None}
+    body = {"media_ids": [safe], "before_media_id": None}
     assert client.post(move, json=body, headers=setup.restricted_user).status_code == 204
 
 
@@ -309,7 +314,7 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
 
     def check(client: TestClient, setup: Setup) -> None:
         make_video(client, setup.private_id)
-        url = path.format(media_id=setup.private_id)
+        url = path.format(item_id=setup.private_id)
         assert client.request(method, url, headers=setup.admin).status_code != 404  # 200, or 503 without FFmpeg
         assert client.request(method, url, headers=setup.restricted_user).status_code == 404
 
@@ -321,27 +326,23 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
 ACCESS_RULES = {
     ("GET", "/api/v1/media"): check_search_excludes,
     ("POST", "/api/v1/media"): check_upload_refuses,
-    ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
+    ("POST", "/api/v1/items/bulk-tags"): check_bulk_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
     ("POST", "/api/v1/media/variants"): check_linking_refuses,
-    ("GET", "/api/v1/media/{media_id}/variants"): check_variants_leave_it_out,
-    ("POST", "/api/v1/media/{media_id}/variants/first"): expect_not_found(
-        "POST", "/api/v1/media/{media_id}/variants/first"
+    ("GET", "/api/v1/media/{media_id}"): check_variants_leave_it_out,
+    ("POST", "/api/v1/items/{item_id}/first"): expect_not_found("POST", "/api/v1/items/{item_id}/first"),
+    ("POST", "/api/v1/items/{item_id}/unlink"): expect_not_found("POST", "/api/v1/items/{item_id}/unlink"),
+    ("GET", "/api/v1/items/{item_id}"): expect_not_found("GET", "/api/v1/items/{item_id}"),
+    ("GET", "/api/v1/items/{item_id}/tag-counts"): expect_not_found("GET", "/api/v1/items/{item_id}/tag-counts"),
+    ("GET", "/api/v1/items/{item_id}/file"): expect_not_found("GET", "/api/v1/items/{item_id}/file"),
+    ("GET", "/api/v1/items/{item_id}/thumbnail"): expect_not_found("GET", "/api/v1/items/{item_id}/thumbnail"),
+    ("GET", "/api/v1/items/{item_id}/storyboard"): expect_video_not_found("/api/v1/items/{item_id}/storyboard"),
+    ("GET", "/api/v1/items/{item_id}/storyboard/sprite"): expect_video_not_found(
+        "/api/v1/items/{item_id}/storyboard/sprite"
     ),
-    ("POST", "/api/v1/media/{media_id}/variants/unlink"): expect_not_found(
-        "POST", "/api/v1/media/{media_id}/variants/unlink"
-    ),
-    ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),
-    ("GET", "/api/v1/media/{media_id}/tag-counts"): expect_not_found("GET", "/api/v1/media/{media_id}/tag-counts"),
-    ("GET", "/api/v1/media/{media_id}/file"): expect_not_found("GET", "/api/v1/media/{media_id}/file"),
-    ("GET", "/api/v1/media/{media_id}/thumbnail"): expect_not_found("GET", "/api/v1/media/{media_id}/thumbnail"),
-    ("GET", "/api/v1/media/{media_id}/storyboard"): expect_video_not_found("/api/v1/media/{media_id}/storyboard"),
-    ("GET", "/api/v1/media/{media_id}/storyboard/sprite"): expect_video_not_found(
-        "/api/v1/media/{media_id}/storyboard/sprite"
-    ),
-    ("POST", "/api/v1/media/{media_id}/stream"): expect_video_not_found("/api/v1/media/{media_id}/stream", "POST"),
-    ("GET", "/api/v1/media/{media_id}/rotation"): expect_not_found("GET", "/api/v1/media/{media_id}/rotation"),
-    ("POST", "/api/v1/media/{media_id}/rotation"): expect_not_found("POST", "/api/v1/media/{media_id}/rotation"),
+    ("POST", "/api/v1/items/{item_id}/stream"): expect_video_not_found("/api/v1/items/{item_id}/stream", "POST"),
+    ("GET", "/api/v1/items/{item_id}/rotation"): expect_not_found("GET", "/api/v1/items/{item_id}/rotation"),
+    ("POST", "/api/v1/items/{item_id}/rotation"): expect_not_found("POST", "/api/v1/items/{item_id}/rotation"),
     ("GET", "/api/v1/tags"): check_autocomplete_hides,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
     ("POST", "/api/v1/albums"): check_new_album_does_not_tell,
@@ -368,7 +369,7 @@ def test_every_media_route_is_checked(client: TestClient) -> None:
     image_routes = {
         (method.upper(), path)
         for path, operations in client.app.openapi()["paths"].items()
-        if path.startswith(("/api/v1/media", "/api/v1/tags", "/api/v1/album"))
+        if path.startswith(("/api/v1/media", "/api/v1/items", "/api/v1/tags", "/api/v1/album"))
         for method in operations
     }
 

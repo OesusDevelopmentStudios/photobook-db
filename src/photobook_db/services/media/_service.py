@@ -398,20 +398,20 @@ class MediaService:
         return differing_values(kept, others, self._tags.single_value_namespace_names(), self._tags.ratings())
 
     def move_in_album(
-        self, album_id: int, item_ids: list[int], before_item_id: int | None, restrictions: Restrictions
+        self, album_id: int, media_ids: list[int], before_media_id: int | None, restrictions: Restrictions
     ) -> None:
-        """Puts item_ids, in this order, just before before_item_id, or at the album's end for None. Media the user
+        """Puts media_ids, in this order, just before before_media_id, or at the album's end for None. Media the user
         cannot see keep their places, between the same neighbours. Raises 404 not_found, without saying which, for an
         id that is not in the album or that the user cannot see; 422 validation_error for an id given twice, or
-        before_item_id among the moved ones."""
-        if len(set(item_ids)) != len(item_ids):
+        before_media_id among the moved ones."""
+        if len(set(media_ids)) != len(media_ids):
             raise validation_error("body.media_ids", "Each photo or video once")
 
-        if before_item_id in item_ids:
+        if before_media_id in media_ids:
             raise validation_error("body.before_media_id", "Not one of the photos and videos that move")
 
         with self._database.session() as session:
-            move_in_album(session, album_id, item_ids, before_item_id, restrictions)
+            move_in_album(session, album_id, media_ids, before_media_id, restrictions)
             session.commit()
 
     def remove_media_record(self, item_id: int) -> None:
@@ -826,7 +826,7 @@ def delete_together(session: Session, item_ids: list[int], user: UserInfo, restr
 def duplicate_media(sha256: str, existing_item_id: int | None) -> Problem:
     extra: dict[str, object] = {"sha256": sha256}
     if existing_item_id is not None:
-        extra["existing_media_id"] = existing_item_id
+        extra["existing_item_id"] = existing_item_id
 
     return Problem(
         409, "duplicate_media", "Already in the library", "A file with this SHA-256 is already in the library.",

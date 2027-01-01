@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from photobook_db.services.access import Restrictions
 from photobook_db.services.auth import Role
 
-from ...helpers import PASSWORD, album_id, album_path, jpeg_bytes, make_video, upload
+from ...helpers import PASSWORD, album_id, album_path, jpeg_bytes, make_video, media_id_of, shown_ids, upload
 from .conftest import token_headers
 
 
@@ -52,7 +52,7 @@ def expect_not_found(method: str, path: str) -> Callable[[TestClient, Setup], No
     def check(client: TestClient, setup: Setup) -> None:
         body = {"degrees": 90} if method == "POST" else None
         for headers in everyone(setup):
-            response = client.request(method, path.format(media_id=setup.deleted_id), json=body, headers=headers)
+            response = client.request(method, path.format(item_id=setup.deleted_id), json=body, headers=headers)
             assert response.status_code == 404
 
     return check
@@ -65,8 +65,8 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
         make_video(client, setup.deleted_id)
         make_video(client, setup.kept_id)
         for headers in everyone(setup):
-            assert client.request(method, path.format(media_id=setup.kept_id), headers=headers).status_code != 404
-            assert client.request(method, path.format(media_id=setup.deleted_id), headers=headers).status_code == 404
+            assert client.request(method, path.format(item_id=setup.kept_id), headers=headers).status_code != 404
+            assert client.request(method, path.format(item_id=setup.deleted_id), headers=headers).status_code == 404
 
     return check
 
@@ -74,7 +74,7 @@ def expect_video_not_found(path: str, method: str = "GET") -> Callable[[TestClie
 def check_search_leaves_it_out(client: TestClient, setup: Setup) -> None:
     for headers in everyone(setup):
         body = client.get("/api/v1/media", params={"q": "summer"}, headers=headers).json()
-        assert ([item["id"] for item in body["items"]], body["total"]) == ([setup.kept_id], 1)
+        assert (shown_ids(body), body["total"]) == ([setup.kept_id], 1)
 
 
 def check_upload_brings_it_back(client: TestClient, setup: Setup) -> None:
@@ -82,45 +82,48 @@ def check_upload_brings_it_back(client: TestClient, setup: Setup) -> None:
     response = upload(client, setup.user, setup.deleted_bytes, tags=["beach"])
     assert (response.status_code, response.json()["id"]) == (201, setup.deleted_id)
     assert {"general:beach", "general:summer", "album:trip"} <= set(response.json()["tags"])
-    assert client.get(f"/api/v1/media/{setup.deleted_id}", headers=setup.admin).status_code == 200
+    assert client.get(f"/api/v1/items/{setup.deleted_id}", headers=setup.admin).status_code == 200
 
 
 def check_bulk_refuses(client: TestClient, setup: Setup) -> None:
-    body = {"media_ids": [setup.kept_id, setup.deleted_id], "add_tags": ["beach"]}
-    assert client.post("/api/v1/media/bulk-tags", json=body, headers=setup.admin).status_code == 404
-    assert "general:beach" not in client.get(f"/api/v1/media/{setup.kept_id}", headers=setup.admin).json()["tags"]
+    body = {"item_ids": [setup.kept_id, setup.deleted_id], "add_tags": ["beach"]}
+    assert client.post("/api/v1/items/bulk-tags", json=body, headers=setup.admin).status_code == 404
+    assert "general:beach" not in client.get(f"/api/v1/items/{setup.kept_id}", headers=setup.admin).json()["tags"]
 
 
 def check_linking_refuses(client: TestClient, setup: Setup) -> None:
-    body = {"media_ids": [setup.kept_id, setup.deleted_id]}
+    body = {"item_ids": [setup.kept_id, setup.deleted_id]}
     assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 404
 
 
 def check_variants_leave_it_out(client: TestClient, setup: Setup) -> None:
     """Linked before it was deleted"""
-    expect_not_found("GET", "/api/v1/media/{media_id}/variants")(client, setup)
+    hidden_media = media_id_of(client.app.state.database, setup.deleted_id)
+    assert client.get(f"/api/v1/media/{hidden_media}", headers=setup.admin).status_code == 404
     third_id = upload(client, setup.admin, jpeg_bytes("yellow", (8, 8)), tags=[]).json()["id"]
     client.app.state.deletions.undo_media_deletion(setup.deleted_id)
-    body = {"media_ids": [setup.deleted_id, setup.kept_id, third_id]}
+    body = {"item_ids": [setup.deleted_id, setup.kept_id, third_id]}
     assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 200
-    deletion = {"media_ids": [setup.deleted_id]}
+    deletion = {"item_ids": [setup.deleted_id]}
     assert client.post("/api/v1/media/bulk-delete", json=deletion, headers=setup.admin).status_code == 200
 
     for headers in everyone(setup):
-        items = client.get(f"/api/v1/media/{setup.kept_id}/variants", headers=headers).json()["items"]
-        assert [item["id"] for item in items] == [setup.kept_id, third_id]
+        media_id = media_id_of(client.app.state.database, setup.kept_id)
+        media = client.get(f"/api/v1/media/{media_id}", headers=headers).json()
+        assert [variant["id"] for variant in media["variants"]] == [setup.kept_id, third_id]
+        assert (media["shown"]["id"], media["variant_count"]) == (setup.kept_id, 2)
 
 
 def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
     client.app.state.auth.update_user(setup.user_id, may_delete_media=True)
-    body = {"media_ids": [setup.kept_id, setup.deleted_id]}
+    body = {"item_ids": [setup.kept_id, setup.deleted_id]}
     assert client.post("/api/v1/media/bulk-delete", json=body, headers=setup.user).status_code == 404
-    assert client.get(f"/api/v1/media/{setup.kept_id}", headers=setup.user).status_code == 200  # all or nothing
+    assert client.get(f"/api/v1/items/{setup.kept_id}", headers=setup.user).status_code == 200  # all or nothing
 
 
 def check_tag_counts_leave_it_out(client: TestClient, setup: Setup) -> None:
-    expect_not_found("GET", "/api/v1/media/{media_id}/tag-counts")(client, setup)
-    counts = client.get(f"/api/v1/media/{setup.kept_id}/tag-counts", headers=setup.admin).json()["items"]
+    expect_not_found("GET", "/api/v1/items/{item_id}/tag-counts")(client, setup)
+    counts = client.get(f"/api/v1/items/{setup.kept_id}/tag-counts", headers=setup.admin).json()["items"]
     assert {item["tag"]: item["media_count"] for item in counts}["general:summer"] == 1
 
 
@@ -148,8 +151,9 @@ def tells_of_no_item(client: TestClient, setup: Setup) -> None:
 
 def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
     move = album_path(client, "trip") + "/order"
-    for body in ({"media_ids": [setup.deleted_id], "before_media_id": None},
-                 {"media_ids": [setup.kept_id], "before_media_id": setup.deleted_id}):
+    deleted, kept = (media_id_of(client.app.state.database, one) for one in (setup.deleted_id, setup.kept_id))
+    for body in ({"media_ids": [deleted], "before_media_id": None},
+                 {"media_ids": [kept], "before_media_id": deleted}):
         assert client.post(move, json=body, headers=setup.admin).status_code == 404
 
 
@@ -193,27 +197,23 @@ def check_album_change(client: TestClient, setup: Setup) -> None:
 DELETED_RULES = {
     ("GET", "/api/v1/media"): check_search_leaves_it_out,
     ("POST", "/api/v1/media"): check_upload_brings_it_back,
-    ("POST", "/api/v1/media/bulk-tags"): check_bulk_refuses,
+    ("POST", "/api/v1/items/bulk-tags"): check_bulk_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
     ("POST", "/api/v1/media/variants"): check_linking_refuses,
-    ("GET", "/api/v1/media/{media_id}/variants"): check_variants_leave_it_out,
-    ("POST", "/api/v1/media/{media_id}/variants/first"): expect_not_found(
-        "POST", "/api/v1/media/{media_id}/variants/first"
+    ("GET", "/api/v1/media/{media_id}"): check_variants_leave_it_out,
+    ("POST", "/api/v1/items/{item_id}/first"): expect_not_found("POST", "/api/v1/items/{item_id}/first"),
+    ("POST", "/api/v1/items/{item_id}/unlink"): expect_not_found("POST", "/api/v1/items/{item_id}/unlink"),
+    ("GET", "/api/v1/items/{item_id}"): expect_not_found("GET", "/api/v1/items/{item_id}"),
+    ("GET", "/api/v1/items/{item_id}/tag-counts"): check_tag_counts_leave_it_out,
+    ("GET", "/api/v1/items/{item_id}/file"): expect_not_found("GET", "/api/v1/items/{item_id}/file"),
+    ("GET", "/api/v1/items/{item_id}/thumbnail"): expect_not_found("GET", "/api/v1/items/{item_id}/thumbnail"),
+    ("GET", "/api/v1/items/{item_id}/storyboard"): expect_video_not_found("/api/v1/items/{item_id}/storyboard"),
+    ("GET", "/api/v1/items/{item_id}/storyboard/sprite"): expect_video_not_found(
+        "/api/v1/items/{item_id}/storyboard/sprite"
     ),
-    ("POST", "/api/v1/media/{media_id}/variants/unlink"): expect_not_found(
-        "POST", "/api/v1/media/{media_id}/variants/unlink"
-    ),
-    ("GET", "/api/v1/media/{media_id}"): expect_not_found("GET", "/api/v1/media/{media_id}"),
-    ("GET", "/api/v1/media/{media_id}/tag-counts"): check_tag_counts_leave_it_out,
-    ("GET", "/api/v1/media/{media_id}/file"): expect_not_found("GET", "/api/v1/media/{media_id}/file"),
-    ("GET", "/api/v1/media/{media_id}/thumbnail"): expect_not_found("GET", "/api/v1/media/{media_id}/thumbnail"),
-    ("GET", "/api/v1/media/{media_id}/storyboard"): expect_video_not_found("/api/v1/media/{media_id}/storyboard"),
-    ("GET", "/api/v1/media/{media_id}/storyboard/sprite"): expect_video_not_found(
-        "/api/v1/media/{media_id}/storyboard/sprite"
-    ),
-    ("POST", "/api/v1/media/{media_id}/stream"): expect_video_not_found("/api/v1/media/{media_id}/stream", "POST"),
-    ("GET", "/api/v1/media/{media_id}/rotation"): expect_not_found("GET", "/api/v1/media/{media_id}/rotation"),
-    ("POST", "/api/v1/media/{media_id}/rotation"): expect_not_found("POST", "/api/v1/media/{media_id}/rotation"),
+    ("POST", "/api/v1/items/{item_id}/stream"): expect_video_not_found("/api/v1/items/{item_id}/stream", "POST"),
+    ("GET", "/api/v1/items/{item_id}/rotation"): expect_not_found("GET", "/api/v1/items/{item_id}/rotation"),
+    ("POST", "/api/v1/items/{item_id}/rotation"): expect_not_found("POST", "/api/v1/items/{item_id}/rotation"),
     ("GET", "/api/v1/tags"): check_suggestions_do_not_count_it,
     ("GET", "/api/v1/albums"): check_albums_leave_it_out,
     ("POST", "/api/v1/albums"): check_new_album,
@@ -238,7 +238,7 @@ def test_every_media_route_is_checked(client: TestClient) -> None:
     media_routes = {
         (method.upper(), path)
         for path, operations in client.app.openapi()["paths"].items()
-        if path.startswith(("/api/v1/media", "/api/v1/tags", "/api/v1/album"))
+        if path.startswith(("/api/v1/media", "/api/v1/items", "/api/v1/tags", "/api/v1/album"))
         for method in operations
     }
 
@@ -250,7 +250,7 @@ def test_a_stream_url_from_before_stops_working(client: TestClient) -> None:
     admin = token_headers(client, "admin_user")
     video_id = upload(client, admin, jpeg_bytes("blue", (8, 8)), tags=[]).json()["id"]
     make_video(client, video_id)
-    url = client.post(f"/api/v1/media/{video_id}/stream", headers=admin).json()["url"]
+    url = client.post(f"/api/v1/items/{video_id}/stream", headers=admin).json()["url"]
     assert client.get(url).status_code == 200
 
     deleter = client.app.state.auth.update_user(admin_id, may_delete_media=True)

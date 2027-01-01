@@ -55,7 +55,7 @@ def test_a_tag_change_waits_off_the_event_loop(
     on_loop = watch(monkeypatch, client.app.state.media, ["change_tags_of_many", "get_media_list"])
 
     response = client.post(
-        "/api/v1/media/bulk-tags", headers=user_headers, json={"media_ids": [media_id], "add_tags": ["beach"]}
+        "/api/v1/items/bulk-tags", headers=user_headers, json={"item_ids": [media_id], "add_tags": ["beach"]}
     )
 
     assert response.status_code == 200, response.text
