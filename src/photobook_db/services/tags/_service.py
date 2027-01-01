@@ -1,12 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import Select, Subquery, and_, delete, exists, func, or_, select, tuple_, union_all, update
+from sqlalchemy import (
+    Select,
+    String,
+    Subquery,
+    and_,
+    delete,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+    union_all,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
@@ -360,14 +374,17 @@ class TagsService:
         is_hidden: Callable[[TagName], bool] | None = None,
         cursor: str | None = None,
         sort: TagSort = TagSort.MOST_USED,
+        left_out: Collection[str] = (),
+        more: Mapping[TagName, Callable[[], int]] | None = None,
     ) -> TagPage:
         """The prefix may include a namespace, and after a whole name an owner's: "character:hero@st" finds
         character:hero@studio_a. Tags for which `is_hidden` says so are left out (a restricted user's tags).
         `media_count` counts all media, also ones a restricted user cannot see, but not deleted ones. Media tagged
-        meanwhile may skip or repeat a tag across pages; a cursor belongs to the sort of its page. Raises 422
-        validation_error for a damaged one."""
+        meanwhile may skip or repeat a tag across pages; a cursor belongs to the sort of its page.
+        left_out: namespaces. more: tags besides the stored ones, without owners, each with what counts its media;
+        called only for those the prefix finds. Raises 422 validation_error for a damaged cursor."""
         after = None if cursor is None else _page_end(cursor)
-        found = self._sorted_tags(prefix, namespace, limit + 1, is_hidden, after, sort)
+        found = self._sorted_tags(prefix, namespace, limit + 1, is_hidden, after, sort, left_out, more or {})
         items = found[:limit]
         return TagPage(items, _cursor_after(items[-1]) if len(found) > limit else None)
 
@@ -398,6 +415,8 @@ class TagsService:
         is_hidden: Callable[[TagName], bool] | None,
         after: TagCount | None,
         sort: TagSort,
+        left_out: Collection[str],
+        more: Mapping[TagName, Callable[[], int]],
     ) -> list[TagCount]:
         """Tags used equally often by namespace and name; with `after`, the tags that come after that one."""
         prefix_namespace, name_prefix, owner_prefix = self._split_prefix(prefix)
@@ -406,11 +425,19 @@ class TagsService:
             return []  # the namespace filter and the prefix's namespace disagree
 
         only_namespace = next(iter(namespaces), None)
+        if only_namespace in left_out:
+            return []
+
         if owner_prefix is not None:
             owned = self._owned_tags_starting(only_namespace, name_prefix, owner_prefix, is_hidden)
             return _sorted_after(owned, after, sort)[:limit]
 
-        counted = _counted_names(only_namespace, name_prefix)
+        more_found = [
+            TagCount(tag, count())
+            for tag, count in more.items()
+            if only_namespace in (None, tag.namespace) and tag.name.startswith(name_prefix)
+        ]
+        counted = _counted_names(only_namespace, name_prefix, left_out, more_found)
         media_count = counted.c.media_count
         by_name = (counted.c.namespace, counted.c.name, func.coalesce(counted.c.owner, ""))  # without owner first
         by_count = {TagSort.MOST_USED: [media_count.desc()], TagSort.LEAST_USED: [media_count.asc()]}.get(sort, [])
@@ -660,8 +687,11 @@ def _page_end(cursor: str) -> TagCount:
         raise validation_error("query.cursor", "Use next_cursor of the previous page.") from None
 
 
-def _counted_names(namespace: str | None, prefix: str) -> Subquery:
-    """The tags, authors, categories and albums whose name starts so, of a namespace or all, each with its count"""
+def _counted_names(
+    namespace: str | None, prefix: str, left_out: Collection[str], more: Iterable[TagCount]
+) -> Subquery:
+    """The tags, authors, categories and albums whose name starts so, of a namespace or all but those left out, each
+    with its count; and more, as they are. left_out: of authors, categories and albums only."""
     queries = []
     if namespace not in SHARED_NAMESPACES:
         tags = _with_deleted_links(
@@ -677,9 +707,13 @@ def _counted_names(namespace: str | None, prefix: str) -> Subquery:
         queries.append(tags.where(name_starts_with(prefix)) if prefix else tags)
 
     for shared, stored_name in SHARED_NAMES.items():
-        if namespace in (None, shared):
+        if namespace in (None, shared) and shared not in left_out:
             queries.append(shared_name_counts(shared, name_starts_with(prefix, stored_name)))
 
+    queries += [
+        select(literal(one.tag.namespace), literal(one.tag.name), literal(None, String), literal(one.media_count))
+        for one in more
+    ]
     return union_all(*queries).subquery("counted")
 
 

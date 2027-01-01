@@ -14,7 +14,7 @@ from sqlalchemy import update
 
 from photobook_db.db.models import MediaItem
 
-from ...helpers import upload_jpeg
+from ...helpers import change_tags, upload_jpeg
 
 Request = Callable[..., Response]
 
@@ -357,6 +357,29 @@ def test_suggests_album_tags(
 
     assert [item["tag"] for item in items] == tags
     assert all(item["album_count"] == (2 if item["tag"] == "general:summer" else 1) for item in items)
+
+
+@pytest.mark.parametrize(
+    ("prefix", "counts"),
+    [
+        ("author:", {"author:sample_artist": 2, "author:other_artist": 1}),
+        ("Sam", {"author:sample_artist": 2}),
+        ("rating:", {"rating:public": 3}),
+        ("category:", {"category:comic": 1}),
+    ],
+)
+def test_suggests_authors_and_ratings_for_a_search_only(
+    client: TestClient, admin_headers: dict[str, str], photos: dict[str, int], prefix: str, counts: dict[str, int]
+) -> None:
+    for colour, author in {"blue": "sample_artist", "green": "other_artist", "red": "sample_artist"}.items():
+        assert change_tags(client, admin_headers, photos[colour], [f"author:{author}"]).status_code == 200
+
+    def suggested(**params: object) -> dict[str, int]:
+        items = client.get("/api/v1/album-tags", params={"prefix": prefix, **params}, headers=admin_headers)
+        return {item["tag"]: item["album_count"] for item in items.json()["items"]}
+
+    assert suggested(for_search=True) == counts
+    assert suggested() == (counts if prefix == "category:" else {})
 
 
 def test_lists_the_album_namespaces(client: TestClient, user_headers: dict[str, str]) -> None:

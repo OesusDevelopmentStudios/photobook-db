@@ -92,6 +92,11 @@ def test_no_search_tells_of_it(setup: Setup) -> None:
 
 def test_neither_suggestions_nor_counts_tell_of_it(setup: Setup) -> None:
     assert [item["tag"] for item in setup.get("/tags", prefix="album:").json()["items"]] == ["album:holiday"]
+    setup.change(setup.admin, setup.beach, [], ["album:holiday"])
+    [in_album] = setup.get("/tags", prefix="meta:in_", for_search=True).json()["items"]
+    assert in_album == {"tag": "meta:in_album", "media_count": 0}
+    setup.change(setup.admin, setup.beach, ["album:holiday"])
+
     counted = [item["tag"] for item in setup.get(f"/media/{setup.beach}/tag-counts").json()["items"]]
     assert "album:holiday" in counted and "album:surprise" not in counted
 

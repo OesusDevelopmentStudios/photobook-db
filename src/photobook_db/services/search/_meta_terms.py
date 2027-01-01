@@ -11,14 +11,15 @@ from sqlalchemy.orm import aliased
 
 from photobook_db.db.models import Album, MediaItem, album_media
 from photobook_db.services.search._parser import TagMatch
-from photobook_db.services.tags import META_NAMESPACE
+from photobook_db.services.tags import META_NAMESPACE, TagName
 
 IN_ALBUM = "in_album"
 HAS_VARIANTS = "has_variants"
+SEARCH_ONLY_TAGS = (TagName(META_NAMESPACE, IN_ALBUM), TagName(META_NAMESPACE, HAS_VARIANTS))
 
 
 def is_search_only(match: TagMatch) -> bool:
-    return match.namespace == META_NAMESPACE and match.name in (IN_ALBUM, HAS_VARIANTS)
+    return TagName(match.namespace, match.name) in SEARCH_ONLY_TAGS
 
 
 def meta_terms(visible_media: ColumnElement[bool], hidden_albums: Collection[str]) -> dict[str, ColumnElement[bool]]:

@@ -185,6 +185,44 @@ def test_variants_the_user_does_not_see_are_no_variants(client: TestClient, libr
     assert library.found(q="meta:has_variants") == ["red"]  # with the green one
 
 
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"prefix": "in_a", "for_search": True}, {"meta:in_album": 2}),
+        ({"prefix": "Meta:Has", "for_search": True}, {"meta:has_variants": 1}),
+        ({"prefix": "has", "namespace": "meta", "for_search": True}, {"meta:has_variants": 1}),
+        ({"prefix": "has", "namespace": "general", "for_search": True}, {}),
+        ({"prefix": "album", "for_search": True}, {}),
+        ({"prefix": "in_a@", "for_search": True}, {}),
+        ({"prefix": "in_a"}, {}),  # to add to photos: the server alone gives meta tags
+        ({"prefix": "holi"}, {"album:holiday": 4}),
+        ({"prefix": "holi", "for_search": True}, {"general:holiday_mood": 1}),
+        ({"prefix": "album:holi", "for_search": True}, {}),
+        ({"prefix": "", "namespace": "album", "for_search": True}, {}),
+    ],
+)
+def test_suggests_what_a_search_knows(
+    client: TestClient, library: Library, params: dict[str, object], expected: dict[str, int]
+) -> None:
+    """An album counts all its items, as other tags do; the two that only a search knows, what it shows."""
+    library.tag(["red", "grey"], "album:holiday")
+    if params["prefix"] == "holi" and "for_search" in params:
+        library.tag(["yellow"], "holiday_mood")
+
+    items = client.get("/api/v1/tags", params=params, headers=library.admin).json()["items"]
+
+    assert {item["tag"]: item["media_count"] for item in items} == expected
+
+
+def test_suggests_no_variants_the_user_does_not_see(client: TestClient, library: Library) -> None:
+    assert delete_media(client, library.limited, library.ids["blue"]).status_code == 200
+
+    params = {"prefix": "meta:has_variants", "for_search": True}
+    [item] = client.get("/api/v1/tags", params=params, headers=library.limited).json()["items"]
+
+    assert item["media_count"] == 0
+
+
 def test_an_item_without_variants_shows_for_itself(library: Library) -> None:
     assert library.found(variants_of=library.ids["grey"]) == ["grey"]
     assert library.found(variants_of=library.ids["grey"], q="summer") == []

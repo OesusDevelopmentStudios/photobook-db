@@ -75,6 +75,13 @@ class UserAlbum:
         return () if self.media is None else self.media.authors
 
     @property
+    def searched_tags(self) -> frozenset[TagName]:
+        """Its own, with its authors and its rating"""
+        authors = [TagName(AUTHOR_NAMESPACE, name) for name in self.authors]
+        rating = [] if self.details.rating is None else [TagName(RATING_NAMESPACE, self.details.rating)]
+        return frozenset([*self.details.tags, *authors, *rating])
+
+    @property
     def full_label(self) -> AlbumLabel:
         """Without regard to other albums"""
         category = next((tag.name for tag in self.details.tags if tag.namespace == CATEGORY_NAMESPACE), None)
@@ -116,7 +123,11 @@ class AlbumLibrary:
             album
             for album in albums
             if album_matches(
-                condition, album.details, album.authors, album.media.taken_from.date(), album.media.taken_to.date()
+                condition,
+                album.details.name,
+                album.searched_tags,
+                album.media.taken_from.date(),
+                album.media.taken_to.date(),
             )
         ]
         descending = sort != AlbumSort.NAME if order is None else order == Order.DESC
@@ -227,16 +238,23 @@ class AlbumLibrary:
 
         return one, other
 
-    def tag_counts(self, restrictions: Restrictions, prefix: str = "") -> list[AlbumTagCount]:
+    def tag_counts(
+        self, restrictions: Restrictions, prefix: str = "", for_search: bool = False
+    ) -> list[AlbumTagCount]:
         """The tags of the albums the user sees that start with the prefix, which may include a namespace; the most
-        used first."""
+        used first. for_search: also their authors and ratings."""
         namespace, separator, name = prefix.partition(":")
         namespace = namespace.strip().lower()
-        if not separator or namespace not in {one.name for one in self._albums.namespaces()}:
+        namespaces = {one.name for one in self._albums.namespaces()}
+        if for_search:
+            namespaces |= {AUTHOR_NAMESPACE, RATING_NAMESPACE}
+
+        if not separator or namespace not in namespaces:
             namespace, name = "", prefix
 
         name = normalized_name_prefix(name)
-        counts = Counter(tag for album in self.list_albums(restrictions) for tag in album.details.tags)
+        albums = self.list_albums(restrictions)
+        counts = Counter(tag for album in albums for tag in (album.searched_tags if for_search else album.details.tags))
         found = [
             AlbumTagCount(tag, count)
             for tag, count in counts.items()

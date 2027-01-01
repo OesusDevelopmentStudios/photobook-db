@@ -1825,6 +1825,18 @@
               "title": "Cursor"
             },
             "description": "next_cursor of the previous page"
+          },
+          {
+            "name": "for_search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "What GET /media searches by: no albums, but also meta:in_album and meta:has_variants",
+              "default": false,
+              "title": "For Search"
+            },
+            "description": "What GET /media searches by: no albums, but also meta:in_album and meta:has_variants"
           }
         ],
         "responses": {
@@ -2357,6 +2369,18 @@
               "default": 20,
               "title": "Limit"
             }
+          },
+          {
+            "name": "for_search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "What GET /albums searches by: also the albums' authors and ratings",
+              "default": false,
+              "title": "For Search"
+            },
+            "description": "What GET /albums searches by: also the albums' authors and ratings"
           }
         ],
         "responses": {
@@ -4005,7 +4029,7 @@
           "media_count": {
             "type": "integer",
             "title": "Media Count",
-            "description": "All photos and videos with this tag, also ones the user cannot see"
+            "description": "All photos and videos with this tag, also ones the user cannot see; of meta:in_album and meta:has_variants those a search finds"
           }
         },
         "type": "object",

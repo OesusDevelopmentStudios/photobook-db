@@ -9,7 +9,6 @@ from collections.abc import Collection
 from dataclasses import replace
 from datetime import date
 
-from photobook_db.services.albums import AlbumDetails
 from photobook_db.services.search import All, DateMatch, Node, Not, QuotedMatch, TagMatch, parse_query, tag_matches
 from photobook_db.services.tags import AUTHOR_NAMESPACE, GENERAL_NAMESPACE, RATING_NAMESPACE, TagName
 
@@ -22,35 +21,28 @@ def parse_album_query(query: str, namespace_names: Collection[str]) -> All:
     return parse_query(query, prefixes, default_namespace=_NO_NAMESPACE)
 
 
-def album_matches(
-    node: Node, album: AlbumDetails, authors: Collection[str], first_day: date, last_day: date
-) -> bool:
-    """authors: also those of its media, if none are chosen. The days are those of its oldest and newest media."""
+def album_matches(node: Node, name: str, tags: Collection[TagName], first_day: date, last_day: date) -> bool:
+    """tags: also author: and rating:. The days are those of the album's oldest and newest media."""
     if isinstance(node, TagMatch):
-        return _has_tag(replace(node, namespace=node.namespace or GENERAL_NAMESPACE), album, authors)
+        return _has_tag(replace(node, namespace=node.namespace or GENERAL_NAMESPACE), tags)
 
     if isinstance(node, QuotedMatch):
-        is_name = node.namespace == _NO_NAMESPACE
-        return _is_called(node, album) if is_name else _has_tag(node.as_tag(), album, authors)
+        return _is_called(node, name) if node.namespace == _NO_NAMESPACE else _has_tag(node.as_tag(), tags)
 
     if isinstance(node, DateMatch):
         return node.first <= last_day and first_day <= node.last
 
     if isinstance(node, Not):
-        return not album_matches(node.operand, album, authors, first_day, last_day)
+        return not album_matches(node.operand, name, tags, first_day, last_day)
 
-    matches = (album_matches(operand, album, authors, first_day, last_day) for operand in node.operands)
+    matches = (album_matches(operand, name, tags, first_day, last_day) for operand in node.operands)
     return all(matches) if isinstance(node, All) else any(matches)
 
 
-def _is_called(match: QuotedMatch, album: AlbumDetails) -> bool:
-    name = album.name.casefold()
-    return name.startswith(match.folded) if match.any_ending else match.folded in name
+def _is_called(match: QuotedMatch, name: str) -> bool:
+    folded = name.casefold()
+    return folded.startswith(match.folded) if match.any_ending else match.folded in folded
 
 
-def _has_tag(match: TagMatch, album: AlbumDetails, authors: Collection[str]) -> bool:
-    tags = [*album.tags, *(TagName(AUTHOR_NAMESPACE, author) for author in authors)]
-    if album.rating is not None:
-        tags.append(TagName(RATING_NAMESPACE, album.rating))
-
+def _has_tag(match: TagMatch, tags: Collection[TagName]) -> bool:
     return any(tag_matches(match, tag) for tag in tags)

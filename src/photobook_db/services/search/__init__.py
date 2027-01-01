@@ -27,6 +27,7 @@ from photobook_db.services.search._terms import MAX_TERMS, TERM_MAX_LENGTH, tag_
 from photobook_db.services.search._service import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
+    REFUSED_NAMESPACES,
     MediaKind,
     Order,
     SearchPage,
@@ -47,6 +48,7 @@ __all__ = [
     "Not",
     "Order",
     "QuotedMatch",
+    "REFUSED_NAMESPACES",
     "SearchPage",
     "SearchRequest",
     "SearchService",

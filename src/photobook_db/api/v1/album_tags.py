@@ -48,8 +48,11 @@ def list_album_tags(
     album_library: AlbumLibraryDependency,
     prefix: Annotated[str, Query(max_length=200, description="May include a namespace: category:co")] = "",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    for_search: Annotated[
+        bool, Query(description="What GET /albums searches by: also the albums' authors and ratings")
+    ] = False,
 ) -> AlbumTagList:
-    counts = album_library.tag_counts(restrictions, prefix)[:limit]
+    counts = album_library.tag_counts(restrictions, prefix, for_search)[:limit]
     return AlbumTagList(items=[AlbumTag(tag=str(count.tag), album_count=count.album_count) for count in counts])
 
 

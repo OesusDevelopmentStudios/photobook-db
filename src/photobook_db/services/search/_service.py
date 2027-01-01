@@ -5,22 +5,24 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from functools import partial
 
 from sqlalchemy import ColumnElement, Select, Subquery, and_, func, or_, select, true
 
 from photobook_db.db import Database
 from photobook_db.db.models import Album, MediaItem, album_media
 from photobook_db.services.search._conditions import matching_condition
-from photobook_db.services.search._meta_terms import media_with_several_items, meta_terms
+from photobook_db.services.search._meta_terms import SEARCH_ONLY_TAGS, media_with_several_items, meta_terms
 from photobook_db.services.search._parser import All, parse_query
-from photobook_db.services.tags import ALBUM_NAMESPACE, normalized_tag_name
+from photobook_db.services.tags import ALBUM_NAMESPACE, TagName, normalized_tag_name
 from photobook_db.utils.cursor import decode_cursor, encode_cursor
 from photobook_db.utils.problems import validation_error
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
 
-_REFUSED_PREFIXES = {
+# What media are not searched by, and what a search for it is told
+REFUSED_NAMESPACES = {
     ALBUM_NAMESPACE: "Photos and videos are not searched by album; meta:in_album finds those in any",
 }
 
@@ -121,8 +123,16 @@ class SearchService:
         with self._database.session() as session:
             return session.scalar(statement) or 0
 
+    def search_only_tags(
+        self, visible_media: ColumnElement[bool], hidden_albums: Collection[str]
+    ) -> dict[TagName, Callable[[], int]]:
+        """The tags a search knows but no media item has, each with what counts the media it finds for the user"""
+        return {
+            tag: partial(self.count, str(tag), visible_media, hidden_albums=hidden_albums) for tag in SEARCH_ONLY_TAGS
+        }
+
     def _parsed(self, query: str) -> All:
-        return parse_query(query, self._namespace_names(), refused_prefixes=_REFUSED_PREFIXES)
+        return parse_query(query, self._namespace_names(), refused_prefixes=REFUSED_NAMESPACES)
 
 
 def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:

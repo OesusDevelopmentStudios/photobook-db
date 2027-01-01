@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 from datetime import datetime
+from functools import partial
 
 import pytest
 from sqlalchemy import select
@@ -192,3 +193,26 @@ def test_suggestions(tags: TagsService, prefix: str, namespace: str | None, limi
 )
 def test_counts_the_media_of_one_tag(tags: TagsService, tag: TagName, count: int | None) -> None:
     assert tags.media_count(tag) == count
+
+
+def test_more_tags_take_their_place_among_the_others(tags: TagsService) -> None:
+    """On every page; what counts them is only called for those found."""
+    asked: list[str] = []
+
+    def counted(name: str, count: int) -> int:
+        asked.append(name)
+        return count
+
+    more = {TagName("meta", name): partial(counted, name, count) for name, count in (("sam_a", 2), ("other", 9))}
+    found, cursor = [], None
+    while True:
+        page = tags.tag_page("sam", limit=1, cursor=cursor, more=more)
+        found += [(str(match.tag), match.media_count) for match in page.items]
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+
+    assert found == [
+        ("author:sample_artist", 3), ("general:samurai", 2), ("meta:sam_a", 2), ("author:sam_winchester", 1),
+    ]
+    assert set(asked) == {"sam_a"}
