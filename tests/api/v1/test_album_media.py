@@ -137,3 +137,15 @@ def test_a_move_names_what_moves(client: TestClient, admin_headers: dict[str, st
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(("query", "position"), [("album:trip", 0), ("-album:*", 1), ('summer album:"Trip"', 7)])
+def test_photos_are_not_searched_by_album(
+    client: TestClient, admin_headers: dict[str, str], query: str, position: int
+) -> None:
+    """An error, as a filter that leaves out an album must not show it instead."""
+    response = client.get("/api/v1/media", params={"q": query}, headers=admin_headers)
+
+    assert (response.status_code, response.json()["code"]) == (400, "invalid_query")
+    assert response.json()["position"] == position
+    assert "meta:in_album" in response.json()["detail"]

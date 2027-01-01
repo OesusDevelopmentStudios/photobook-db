@@ -22,6 +22,11 @@ A tag is written `namespace:name`, e.g. `author:sample_artist` or `general:beach
 | `meta` | any number | set by the server: the year it was taken (`meta:2015`) and facts of the file (e.g. `meta:video`) |
 | `copyright` | any number | whose it is: set by hand, and by the owners of its other tags (see below) |
 
+Two more `meta` words are for searching only: `meta:in_album` finds what is in an album, `meta:has_variants` what has
+variants, and with a `-` before them what is in none or has none. They count only the albums and variants the user may
+see, so nobody can be restricted from them. Photos and videos are not searched by the name of an album: `album:` is
+refused in their search.
+
 Every photo and video has a rating: without one it gets the most open. Another rating replaces it, but it cannot be
 taken off. When the admin deletes a rating, its photos and videos get the next stricter one, or the next more open one
 if it was the strictest.

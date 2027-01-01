@@ -47,8 +47,8 @@ SearchText = Annotated[
     str,
     Query(
         max_length=2000,
-        description="Search query, e.g. category:artwork -rating:private. Text in quotes may have spaces, and names an "
-        'album as people call it: album:"Summer trip"',
+        description="Search query, e.g. category:artwork -rating:private. Text in quotes may have spaces. Not by "
+        "album, but meta:in_album finds what is in one you may see, meta:has_variants what has variants you may see",
     ),
 ]
 AlbumName = Annotated[

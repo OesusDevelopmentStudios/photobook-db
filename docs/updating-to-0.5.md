@@ -42,6 +42,10 @@ Variants that stand alone after the update are only in the albums they were in t
 **Empty albums** no longer stay: an album goes with its last photo or video, and with it its name, rating and tags. Before,
 it was only hidden, and came back with the next photo. What is in Recovery still counts as being in the album.
 
+**Searching by album:** photos and videos are no longer searched by album, and `album:trip` is an error there. Look for
+the album among the albums instead: a word finds its tags, text in quotes its name, e.g. `"summer trip"`. In place of
+`album:*` and `-album:*` write `meta:in_album` and `-meta:in_album`, also in the filters of tabs.
+
 **Restricted albums:** a user restricted from `album:trip` stays restricted from that album, also when it is renamed.
 `album:trip*` becomes a restriction from each album whose tag starts so at the update. Albums made later are not among
 them, and a restriction from an album that does not exist goes. If a user has such a line, look at it under **Users**

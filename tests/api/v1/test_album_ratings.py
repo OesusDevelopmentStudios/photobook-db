@@ -83,13 +83,11 @@ def test_its_photos_show_without_it(setup: Setup) -> None:
 def test_no_search_tells_of_it(setup: Setup) -> None:
     """Each finds what it would without such an album."""
     everything = {setup.beach, setup.lake}
-    assert setup.found(q="album:surprise") == set() and setup.found(q="album:sur*") == set()
-    assert setup.found(q="-album:surprise") == everything
-    assert setup.found(q="beach,-album:surprise") == {setup.beach}
-    assert setup.found(q="album:*") == {setup.beach}  # in holiday
-    assert setup.found(q="lake|album:surprise") == {setup.lake}
+    assert setup.found(q="meta:in_album") == {setup.beach}  # in holiday
+    setup.change(setup.admin, setup.beach, [], ["album:holiday"])
+    assert setup.found(q="meta:in_album") == set() and setup.found(q="-meta:in_album") == everything
     assert setup.found(album="surprise", sort="album") == set()
-    assert setup.found(setup.admin, q="album:surprise") == {setup.beach, setup.private}
+    assert setup.found(setup.admin, q="meta:in_album") == {setup.beach, setup.private}
 
 
 def test_neither_suggestions_nor_counts_tell_of_it(setup: Setup) -> None:
@@ -137,7 +135,7 @@ def test_it_can_be_neither_changed_nor_guessed(setup: Setup) -> None:
 def test_it_shows_once_it_is_open_enough(setup: Setup) -> None:
     setup.client.app.state.albums.change("surprise", rating="public")
 
-    assert setup.found(q="album:surprise") == {setup.beach}  # its private photo stays hidden
+    assert setup.found(album="surprise") == {setup.beach}  # its private photo stays hidden
     [album] = [one for one in setup.get("/albums").json()["items"] if one["tag"] == "surprise"]
     assert (album["media_count"], album["cover"]["id"]) == (1, setup.beach)
 
@@ -214,4 +212,4 @@ def test_an_upload_brings_back_a_deleted_photo_without_telling_of_it(setup: Setu
 def test_a_deleted_photo_does_not_make_its_album_strict(setup: Setup) -> None:
     delete(setup, setup.private)
 
-    assert setup.found(q="album:surprise") == {setup.beach}
+    assert setup.found(album="surprise") == {setup.beach}

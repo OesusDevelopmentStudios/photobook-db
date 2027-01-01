@@ -148,6 +148,43 @@ def test_the_one_that_shows_for_an_items_variants(library: Library) -> None:
     assert library.found(variants_of=library.ids["red"], album="trip") == ["red"]
 
 
+@pytest.mark.parametrize(
+    ("query", "colours"),
+    [
+        ("meta:has_variants", ["red"]),
+        ("-meta:has_variants", ["yellow", "grey"]),
+        ("meta:has_*", ["red"]),
+        ('meta:"Has Variants"', ["red"]),
+        ("meta:(has_variants,still_image)", ["red"]),
+        ("meta:*", ["red", "yellow", "grey"]),
+        ("has_variants", []),  # a general tag
+        ("meta:has_variants@sample_studio", []),
+        ("meta:has", []),
+        ("meta:has_variants cold", ["blue"]),
+    ],
+)
+def test_finds_what_has_variants(library: Library, query: str, colours: list[str]) -> None:
+    assert library.found(q=query) == colours
+
+
+def test_two_are_enough_to_have_variants(library: Library) -> None:
+    library.link("yellow", "grey")
+
+    assert library.found(q="meta:has_variants") == ["red", "yellow"]
+    assert library.found(q="-meta:has_variants") == []
+
+
+def test_variants_the_user_does_not_see_are_no_variants(client: TestClient, library: Library) -> None:
+    assert library.found(library.limited, q="meta:has_variants") == ["green"]  # with the blue one
+    assert library.found(library.limited, q="-meta:has_variants") == ["yellow", "grey"]
+
+    assert delete_media(client, library.limited, library.ids["blue"]).status_code == 200
+
+    assert library.found(library.limited, q="meta:has_variants") == []
+    assert library.found(library.limited, q="-meta:has_variants") == ["yellow", "green", "grey"]
+    assert library.found(q="meta:has_variants") == ["red"]  # with the green one
+
+
 def test_an_item_without_variants_shows_for_itself(library: Library) -> None:
     assert library.found(variants_of=library.ids["grey"]) == ["grey"]
     assert library.found(variants_of=library.ids["grey"], q="summer") == []
@@ -203,7 +240,7 @@ def test_an_album_shows_the_first_variant_whichever_was_added(library: Library) 
     assert library.found(album="trip", sort="album") == ["grey", "red"]
     assert library.found(album="trip", sort="album", q="summer") == ["green"]
     assert library.found(album="trip", sort="album", q="cold") == ["grey", "blue"]
-    assert library.found(q="album:trip") == ["red", "grey"]
+    assert library.found(q="meta:in_album") == ["red", "grey"]
     assert library.album("trip") == (2, "grey", 2001, 2005)
 
 

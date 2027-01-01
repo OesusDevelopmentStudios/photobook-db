@@ -15,13 +15,13 @@
 A value belongs to the nearest prefix to its left that encloses it, else to "general". A '-' at the start of
 a term negates the whole term; inside a term, the operand right after it. A name without owner matches the tags of
 that name with any owner or none; with "@owner", only that owner's.
-Quoted text has no operators, and may be the name of an album as people call it: album:"Summer trip". A quote that does
-not start a value is a character like any other.
+Quoted text has no operators and may have spaces: "on the beach". A quote that does not start a value is a character
+like any other.
 """
 
 import re
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date
 
@@ -101,13 +101,15 @@ def parse_query(
     namespace_names: Collection[str],
     default_namespace: str = GENERAL_NAMESPACE,
     quotes: bool = True,
+    refused_prefixes: Mapping[str, str] | None = None,
 ) -> All:
     """default_namespace: that of a value without prefix. quotes: False for stored terms, where a quote is part of a
-    tag's name, wherever it is. Raises 400 invalid_query with the 0-based `position` of the problem."""
+    tag's name, wherever it is. refused_prefixes: what to say of each. Raises 400 invalid_query with the 0-based
+    `position` of the problem."""
     terms = []
     end = 0
     while (start := _space_end(query, end)) < len(query):
-        parser = _TermParser(query, start, namespace_names, default_namespace, quotes)
+        parser = _TermParser(query, start, namespace_names, default_namespace, quotes, refused_prefixes or {})
         terms.append(parser.parse_term())
         end = parser.end
 
@@ -130,13 +132,20 @@ def _word_end(query: str, start: int) -> int:
 
 class _TermParser:
     def __init__(
-        self, query: str, start: int, namespace_names: Collection[str], default_namespace: str, quotes: bool
+        self,
+        query: str,
+        start: int,
+        namespace_names: Collection[str],
+        default_namespace: str,
+        quotes: bool,
+        refused_prefixes: Mapping[str, str],
     ) -> None:
         self._query = query
         self._position = start
         self._end = _word_end(query, start)  # further on once quoted text has spaces
         self._quotes = quotes
-        self._prefixes = set(namespace_names) | DATE_FIELDS
+        self._prefixes = set(namespace_names) | DATE_FIELDS | set(refused_prefixes)
+        self._refused_prefixes = refused_prefixes
         self._default_namespace = default_namespace
         self._open_groups = 0
 
@@ -192,6 +201,9 @@ class _TermParser:
 
         name = self._query[self._position:name_end].lower()
         if name_end < self._end and self._query[name_end] == ":" and name in self._prefixes:
+            if name in self._refused_prefixes:
+                raise self._error(self._refused_prefixes[name])
+
             self._position = name_end + 1
             return name
 

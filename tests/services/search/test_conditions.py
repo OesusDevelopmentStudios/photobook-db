@@ -6,10 +6,10 @@
 from datetime import datetime
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from photobook_db.db import Database
-from photobook_db.db.models import Album, Media, MediaItem
+from photobook_db.db.models import Media, MediaItem
 from photobook_db.services.search import TagMatch, matching_condition, parse_query, tag_matches
 from photobook_db.services.tags import TagName
 
@@ -78,8 +78,7 @@ def found(database: Database, query: str) -> set[str]:
         ("summer,hero", set()),
         ("rating:private|restricted", {"sunset_art", "duo"}),
         ("-rating:private|restricted", {"beach", "family", "untagged"}),  # untagged images are not excluded
-        ("category:photo -album:vacation_2024", {"family"}),
-        ("album:vacation*", {"beach", "family"}),
+        ("category:photo -on_the_beach", {"family"}),
         ("author:first*,second*", {"duo"}),
         ("character:*", {"family"}),
         ("(category:photo,rating:public)|(category:artwork,author:sample_artist)", {"beach", "family", "sunset_art"}),
@@ -99,42 +98,16 @@ def test_finds_the_matching_media(library: Database, query: str, expected: set[s
     assert found(library, query) == expected
 
 
-@pytest.fixture
-def named_library(library: Database) -> Database:
-    """Two albums share a name"""
-    with library.session() as session:
-        session.execute(update(Album).values(name="Écoles & Summer trip"))
-        store_tag(session, "album:other", session.scalars(select(MediaItem)).all()[1])
-        session.commit()
-
-    return library
-
-
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
-        ('album:"écoles & summer TRIP"', {"beach", "family"}),  # any case, not of ASCII letters only
-        ('album:"Écoles & Summer"', set()),
-        ('album:"éCOLES &"*', {"beach", "family"}),
-        ('album:"summer trip"', set()),
-        ('album:"Other"', {"sunset_art"}),
-        ('-album:"Other"*', {"beach", "duo", "family", "untagged"}),
-        ('album:"vacation_2024"', set()),  # its tag, not its name
-        ("album:vacation_2024", {"beach"}),
         ('"On the Beach"', {"beach"}),
         ('author:"first a"*', {"duo"}),
         ('author:"Sample Artist"|"second artist"', {"sunset_art", "duo"}),
     ],
 )
-def test_finds_albums_by_name_and_tags_as_typed(named_library: Database, query: str, expected: set[str]) -> None:
-    assert found(named_library, query) == expected
-
-
-@pytest.mark.parametrize("query", ['album:"Écoles & Summer trip"', 'album:"Écoles"*'])
-def test_an_album_hidden_from_the_user_has_no_name(named_library: Database, query: str) -> None:
-    condition = matching_condition(parse_query(query, NAMESPACES), {"vacation_2024"})
-    with named_library.session() as session:
-        assert session.scalars(select(MediaItem.original_filename).where(condition)).all() == ["family.jpg"]
+def test_finds_tags_in_quotes_as_typed(library: Database, query: str, expected: set[str]) -> None:
+    assert found(library, query) == expected
 
 
 @pytest.mark.parametrize("query", ["category:artwork", "author:first*", "character:*", "summer"])

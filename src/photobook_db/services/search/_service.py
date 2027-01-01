@@ -7,18 +7,22 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import ColumnElement, Select, Subquery, and_, func, or_, select, true
-from sqlalchemy.orm import aliased
 
 from photobook_db.db import Database
 from photobook_db.db.models import Album, MediaItem, album_media
 from photobook_db.services.search._conditions import matching_condition
-from photobook_db.services.search._parser import parse_query
-from photobook_db.services.tags import normalized_tag_name
+from photobook_db.services.search._meta_terms import media_with_several_items, meta_terms
+from photobook_db.services.search._parser import All, parse_query
+from photobook_db.services.tags import ALBUM_NAMESPACE, normalized_tag_name
 from photobook_db.utils.cursor import decode_cursor, encode_cursor
 from photobook_db.utils.problems import validation_error
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
+
+_REFUSED_PREFIXES = {
+    ALBUM_NAMESPACE: "Photos and videos are not searched by album; meta:in_album finds those in any",
+}
 
 
 class Sort(StrEnum):
@@ -71,14 +75,14 @@ class SearchService:
     ) -> SearchPage:
         """Raises 400 invalid_query, 422 validation_error for a missing seed, a damaged cursor or sort=album without an
         album, or 422 invalid_tag for an album name the tag rules refuse."""
-        tree = parse_query(request.query, self._namespace_names())
+        tree = self._parsed(request.query)
         links = None if request.album is None else _album_links(request.album, hidden_albums)
         sort_key = _sort_key(request.sort, request.seed, links)
         descending = request.sort not in (Sort.RANDOM, Sort.ALBUM) and request.order == Order.DESC
         statement = _in_album(select(MediaItem.id, sort_key), links)
         conditions = [
-            matching_condition(tree, hidden_albums), visible_media, _of_kind(request.media_kind),
-            _in_media_of(request.variants_of, visible_media),
+            matching_condition(tree, meta_terms(visible_media, hidden_albums)), visible_media,
+            _of_kind(request.media_kind), _in_media_of(request.variants_of, visible_media),
         ]
         statement = statement.where(*conditions, _is_first_variant(conditions))
         if request.cursor is not None:
@@ -106,16 +110,19 @@ class SearchService:
         variants_of: int | None = None,
     ) -> int:
         """Raises 400 invalid_query or 422 invalid_tag."""
-        tree = parse_query(query, self._namespace_names())
+        tree = self._parsed(query)
         links = None if album is None else _album_links(album, hidden_albums)
         statement = _in_album(select(func.count(MediaItem.id)), links)
         conditions = [
-            matching_condition(tree, hidden_albums), visible_media, _of_kind(media_kind),
-            _in_media_of(variants_of, visible_media),
+            matching_condition(tree, meta_terms(visible_media, hidden_albums)), visible_media,
+            _of_kind(media_kind), _in_media_of(variants_of, visible_media),
         ]
         statement = statement.where(*conditions, _is_first_variant(conditions))
         with self._database.session() as session:
             return session.scalar(statement) or 0
+
+    def _parsed(self, query: str) -> All:
+        return parse_query(query, self._namespace_names(), refused_prefixes=_REFUSED_PREFIXES)
 
 
 def _of_kind(media_kind: MediaKind | None) -> ColumnElement[bool]:
@@ -149,11 +156,10 @@ def _is_first_variant(conditions: list[ColumnElement[bool]]) -> ColumnElement[bo
     """The first of its variants among those that meet the conditions; so is an item without variants. An album has all
     variants of a media, so it is no condition; nor is a page's own: a variant of an earlier page must not come
     again."""
-    # Rank 0 always is the first: only media with others need a look, which are few
-    other = aliased(MediaItem)
-    with_others = select(other.media_id).where(other.rank > 0)
+    # Rank 0 always is the first: only media with others need a look
     place = func.row_number().over(partition_by=MediaItem.media_id, order_by=MediaItem.rank)
-    found = select(MediaItem.id, place.label("place")).where(MediaItem.media_id.in_(with_others), *conditions)
+    with_others = MediaItem.media_id.in_(media_with_several_items())
+    found = select(MediaItem.id, place.label("place")).where(with_others, *conditions)
     found = found.subquery("found_variants")
     return or_(MediaItem.rank == 0, MediaItem.id.in_(select(found.c.id).where(found.c.place == 1)))
 

@@ -18,6 +18,7 @@ from photobook_db.services.search import (
     TERM_MAX_LENGTH,
     TagMatch,
     TermRewrite,
+    is_search_only,
     matching_condition,
     parse_query,
     term_text,
@@ -308,10 +309,15 @@ def _check_count(tags: Collection[str], field: str) -> None:
 
 def _checked_match(text: str, field: str, namespace_names: Collection[str]) -> TagMatch:
     try:
-        return _parsed(text.strip(), namespace_names)
+        match = _parsed(text.strip(), namespace_names)
     except (Problem, ValueError):
         message = "One tag, e.g. general:draft, or '*' at the end for many, e.g. character:*"
         raise validation_error(field, message) from None
+
+    if is_search_only(match):
+        raise validation_error(field, "This one is only for searching.")
+
+    return match
 
 
 def _parsed(tag: str, namespace_names: Collection[str]) -> TagMatch:

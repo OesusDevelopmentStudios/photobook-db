@@ -135,6 +135,17 @@ def test_without_quotes_they_are_part_of_a_name() -> None:
     assert parse_query('general:"hero"', NAMESPACES, quotes=False) == query(tag("general", '"hero"'))
 
 
+@pytest.mark.parametrize(
+    ("text", "position"), [("album:trip", 0), ('x -ALBUM:"a b"', 3), ("(x,album:*)", 3), ("general:(x|album:a)", 11)]
+)
+def test_a_refused_prefix_says_why(text: str, position: int) -> None:
+    with pytest.raises(Problem) as raised:
+        parse_query(text, NAMESPACES, refused_prefixes={"album": "Not by album"})
+
+    assert (raised.value.code, raised.value.detail) == ("invalid_query", "Not by album")
+    assert raised.value.extra["position"] == position
+
+
 def test_quoted_text_as_a_tag() -> None:
     assert QuotedMatch("general", "Summer  Trip", any_ending=True).as_tag() == starting("general", "summer_trip")
 
