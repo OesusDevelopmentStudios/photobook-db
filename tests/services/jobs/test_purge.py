@@ -16,6 +16,7 @@ from sqlalchemy import func, select, update
 from photobook_db.db import Database
 from photobook_db.db.models import Deletion, item_tag
 from photobook_db.services.access import Restrictions
+from photobook_db.services.albums import AlbumsService
 from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.jobs import JobKind, Purge
@@ -223,3 +224,18 @@ def test_an_expired_deletion_can_no_longer_be_undone(library: Library) -> None:
     assert raised_problem(lambda: library.deletions.undo_deletion(deletion_id)).status == 404
     assert raised_problem(lambda: library.deletions.undo_media_deletion(first.id)).status == 404
     assert not library.media.is_visible(first.id, EVERYONE)
+
+
+def test_an_album_goes_once_nothing_in_it_can_come_back(library: Library, worker: None) -> None:
+    albums = AlbumsService(library.database)
+    first, last, other = (library.add(colour) for colour in ("red", "green", "blue"))
+    for record, album in ((first, "trip"), (last, "trip"), (other, "zoo")):
+        library.media.change_tags(record.id, [f"album:{album}"], [], EVERYONE)
+    library.delete(first, days_ago=8)
+    library.delete(last, days_ago=1)
+
+    run_purge(library)
+    assert sorted(albums.all_details()) == ["trip", "zoo"]  # the green one may come back
+
+    library.media.remove_media_record(last.id)
+    assert list(albums.all_details()) == ["zoo"]

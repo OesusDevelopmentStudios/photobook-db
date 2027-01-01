@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
-"""What an album goes through when it is renamed or merged. Nothing here commits."""
+"""What an album goes through when it is renamed, merged or emptied. Nothing here commits."""
 
-from sqlalchemy import func, insert, literal, select
+from collections.abc import Collection
+
+from sqlalchemy import delete, func, insert, literal, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -53,6 +55,14 @@ def merge_albums(session: Session, old_id: int, new_id: int) -> None:
     tag_ids = session.scalars(further).all()
     if tag_ids:
         session.execute(insert(album_tag_link), [{"album_id": new_id, "tag_id": tag_id} for tag_id in tag_ids])
+
+
+def delete_emptied_albums(session: Session, album_ids: Collection[int]) -> None:
+    """Those of them without media, deleted ones included, as these may come back. One that a user is restricted from
+    stays: else whoever makes it again would show it to them."""
+    has_media = select(album_media.c.album_id).where(album_media.c.album_id == Album.id).exists()
+    is_restricted = select(album_restriction.c.album_id).where(album_restriction.c.album_id == Album.id).exists()
+    session.execute(delete(Album).where(Album.id.in_(album_ids), ~has_media, ~is_restricted))
 
 
 def _move_media(session: Session, old_id: int, new_id: int) -> None:

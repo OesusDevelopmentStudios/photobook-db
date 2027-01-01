@@ -46,6 +46,10 @@ list, not as a tag and not in a search. Its photos and videos they may see are s
 can also have a rating of its own; a more open one shows the album, but never a photo or video above the user's highest
 rating. With `{album}` in the path template, a file's path still names the album.
 
+An album goes with its last photo or video, and with it its name, rating and tags. What is in Recovery still counts: the
+album goes when that is deleted for good. Only an album that a user is restricted from stays, so that it is still hidden
+from them if somebody fills it again.
+
 Add namespaces of your own on the Media Tags page, with one tag or any number per photo or video. The library's
 folders follow the path template in Settings, by default `{category}/{author}/{year}`: renaming a tag of a namespace
 in it moves the files, in a job the page links to.

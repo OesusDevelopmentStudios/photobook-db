@@ -136,13 +136,28 @@ def test_a_merge_fills_a_one_tag_namespace_that_was_empty(library: Library, albu
     assert tags_of(albums, "trip") == ["category:comic"]
 
 
-def test_an_empty_album_keeps_what_is_said_about_it(library: Library, albums: AlbumsService) -> None:
+def test_an_album_goes_with_its_last_media(library: Library, albums: AlbumsService) -> None:
+    first, last = (library.add_media(colour, ("album:trip", "album:zoo")).id for colour in ("green", "blue"))
+    albums.change("trip", name="The trip", rating="private", add_tags=["sunny"])
+
+    library.change(first, remove=("album:trip", "album:zoo"))
+    assert albums.details("trip").name == "The trip"
+
+    library.change(last, remove=("album:trip",))
+    assert sorted(albums.all_details()) == ["florida_2015", "zoo"]
+
+    library.change(last, add=("album:trip",))
+    album = albums.details("trip")
+    assert (album.name, album.rating, album.tags) == ("trip", "public", ())  # a new one
+
+
+def test_a_new_album_waits_for_its_first_media(library: Library, albums: AlbumsService) -> None:
+    albums.create("garden", "The garden")
     item = library.add_media("green", ("album:trip",)).id
-    albums.change("trip", name="The trip")
 
     library.change(item, remove=("album:trip",))
 
-    assert albums.details("trip").name == "The trip"
+    assert sorted(albums.all_details()) == ["florida_2015", "garden"]
 
 
 def test_a_deleted_tag_deletes_the_album(library: Library, albums: AlbumsService) -> None:

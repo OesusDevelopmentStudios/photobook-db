@@ -15,10 +15,10 @@ from sqlalchemy.orm import Session
 from photobook_db.db import Database, lock_for_writing
 from photobook_db.db.models import (
     MEDIA_KINDS, NOT_DELETED, Album, AutoTagBlock, Category, Deletion, Media, MediaItem, Namespace, Tag, TagImplication,
-    User, album_author, item_tag, media_author,
+    User, album_author, album_media, item_tag, media_author,
 )
 from photobook_db.services.access import Restrictions
-from photobook_db.services.albums import merge_albums, rename_album
+from photobook_db.services.albums import delete_emptied_albums, merge_albums, rename_album
 from photobook_db.services.auth import UserInfo
 from photobook_db.services.media._album_order import (
     albums_of,
@@ -419,13 +419,15 @@ class MediaService:
             session.commit()
 
     def remove_media_record(self, item_id: int) -> None:
-        """For good, with its tag links and file moves, and its media if it was the last one in it; its file and
-        previews are the caller's."""
+        """For good, with its tag links and file moves, its media if it was the last one in it, and the
+        albums that are empty then; its file and previews are the caller's."""
         with self._database.session() as session:
             removed = delete(MediaItem).where(MediaItem.id == item_id).returning(MediaItem.media_id)
             media_id = session.scalar(removed)
             has_others = select(MediaItem.id).where(MediaItem.media_id == media_id).exists()
+            album_ids = session.scalars(select(album_media.c.album_id).where(album_media.c.media_id == media_id)).all()
             session.execute(delete(Media).where(Media.id == media_id, ~has_others))
+            delete_emptied_albums(session, album_ids)
             session.commit()
 
     def library_size(self) -> dict[str, KindSize]:

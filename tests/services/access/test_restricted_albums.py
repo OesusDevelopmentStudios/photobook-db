@@ -56,6 +56,15 @@ def library(database: Database, tmp_path: Path) -> Library:
     return Library(database, tmp_path)
 
 
+def test_an_emptied_album_stays_hidden_when_it_is_filled_again(library: Library) -> None:
+    library.restrict("album:trip")
+    library.media.change_tags(library.ids["red"], [], ["album:trip"], EVERYTHING)
+    library.media.change_tags(library.ids["green"], ["album:trip"], [], EVERYTHING)
+
+    assert library.restricted() == ["album:trip"]
+    assert library.seen() == ["red", "blue"]
+
+
 def test_hides_the_album_and_its_media(library: Library) -> None:
     library.restrict("Album:Trip", "general:draft")
 

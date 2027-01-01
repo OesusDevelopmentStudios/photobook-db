@@ -14,6 +14,7 @@ from photobook_db.db.models import (
     Album, Author, AutoTagBlock, Category, Media, MediaItem, Namespace, Tag, TagImplication, album_media, item_tag,
     media_author,
 )
+from photobook_db.services.albums import delete_emptied_albums
 from photobook_db.services.media._album_order import add_to_albums, albums_of
 from photobook_db.services.media._tag_rules import TagChange
 from photobook_db.services.tags import (
@@ -187,7 +188,8 @@ def _set_categories(session: Session, names: Mapping[int, str | None]) -> None:
 
 def save_tag_changes(session: Session, changes: list[TagChange]) -> None:
     """In a few statements for all media, so that renaming a tag on thousands of media stays quick. A change of a
-    shared tag is one of the media: the changes of its other variants, if they are here, say the same."""
+    shared tag is one of the media: the changes of its other variants, if they are here, say the same. An album that
+    loses its last media is deleted."""
     if not changes:
         return
 
@@ -215,6 +217,10 @@ def save_tag_changes(session: Session, changes: list[TagChange]) -> None:
 
     added = [(change.item_id, tag, origin) for change in changes for tag, origin in change.added.items()]
     add_tag_links(session, added, tag_ids)
+
+    left = {tag.name for _item_id, tag in all_removed if tag.namespace == ALBUM_NAMESPACE}
+    if left:
+        delete_emptied_albums(session, session.scalars(select(Album.id).where(Album.tag.in_(left))).all())
 
     _save_blocks(session, changes, tag_ids)
 
