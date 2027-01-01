@@ -14,14 +14,16 @@ def test_every_user_can_list_namespaces(client: TestClient, user_headers: dict[s
     response = client.get("/api/v1/namespaces", headers=user_headers)
 
     assert response.status_code == 200
-    assert response.json()["items"][0] == {
-        "name": "category",
+    namespaces = {item["name"]: item for item in response.json()["items"]}
+    assert namespaces["rating"] == {
+        "name": "rating",
         "single_value": True,
         "is_builtin": True,
-        "in_path_template": True,
+        "in_path_template": False,
         "user_editable": True,
-        "allowed_values": ["photo", "artwork"],
+        "allowed_values": ["public", "private"],
     }
+    assert not {"author", "category", "album"} & namespaces.keys()
 
 
 def test_users_cannot_edit_the_server_set_namespace(client: TestClient, user_headers: dict[str, str]) -> None:

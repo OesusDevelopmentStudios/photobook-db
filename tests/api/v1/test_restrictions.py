@@ -17,7 +17,7 @@ from photobook_db.services.tags import TagName
 
 from ...helpers import (
     PASSWORD, album_id, album_path, change_tags, delete_item, delete_media, jpeg_bytes, link_media, make_video,
-    media_id_of, restrict, shown_ids, upload,
+    media_id_of, restrict, shown_ids, tags_of_item, upload,
 )
 from .conftest import log_in, token_headers
 
@@ -47,10 +47,6 @@ def setup(client: TestClient) -> Setup:
 def found(client: TestClient, headers: dict[str, str], params: dict[str, object]) -> set[int]:
     body = client.get("/api/v1/media", params=params, headers=headers).json()
     return set(shown_ids(body))
-
-
-def tags_of(client: TestClient, setup: Setup, media_id: int) -> list[str]:
-    return client.get(f"/api/v1/items/{media_id}", headers=setup.admin).json()["tags"]
 
 
 @pytest.mark.parametrize(
@@ -109,7 +105,7 @@ def test_an_album_cannot_get_the_tag_of_a_restricted_one(client: TestClient, set
 
     for response in (changed, made):
         assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
-    assert "album:trip" in tags_of(client, setup, setup.safe_id)
+    assert "album:trip" in tags_of_item(client, setup.safe_id)
 
 
 def test_duplicate_of_a_restricted_item_does_not_say_which(client: TestClient, setup: Setup) -> None:
@@ -124,23 +120,23 @@ def test_adding_a_restricted_tag_is_refused(client: TestClient, setup: Setup) ->
     response = change_tags(client, setup.restricted_user, setup.safe_id, ["rating:private"])
 
     assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
-    assert "rating:public" in tags_of(client, setup, setup.safe_id)
+    assert "rating:public" in tags_of_item(client, setup.safe_id)
 
 
 def test_restricted_item_cannot_be_tagged(client: TestClient, setup: Setup) -> None:
     response = change_tags(client, setup.restricted_user, setup.private_id, ["beach"])
 
     assert response.status_code == 404
-    assert "general:beach" not in tags_of(client, setup, setup.private_id)
+    assert "general:beach" not in tags_of_item(client, setup.private_id)
 
 
 def test_bulk_change_with_a_restricted_item_changes_nothing(client: TestClient, setup: Setup) -> None:
-    body = {"item_ids": [setup.safe_id, setup.private_id], "add_tags": ["album:trip"]}
+    body = {"item_ids": [setup.safe_id, setup.private_id], "add_tags": ["trip"]}
 
     response = client.post("/api/v1/items/bulk-tags", json=body, headers=setup.restricted_user)
 
     assert response.status_code == 404
-    assert "album:trip" not in tags_of(client, setup, setup.safe_id)
+    assert "general:trip" not in tags_of_item(client, setup.safe_id)
 
 
 def expect_not_found(method: str, path: str) -> Callable[[TestClient, Setup], None]:
@@ -170,6 +166,22 @@ def check_upload_refuses(client: TestClient, setup: Setup) -> None:
 def check_bulk_refuses(client: TestClient, setup: Setup) -> None:
     body = {"item_ids": [setup.private_id], "add_tags": ["beach"]}
     assert client.post("/api/v1/items/bulk-tags", json=body, headers=setup.restricted_user).status_code == 404
+
+
+def check_media_change_refuses(client: TestClient, setup: Setup) -> None:
+    """All or nothing, and a category they are restricted from is none they can give."""
+    safe, private = (media_id_of(client.app.state.database, one) for one in (setup.safe_id, setup.private_id))
+
+    def change(*media_ids: int, **changes: object) -> int:
+        body = {"media_ids": media_ids, **changes}
+        return client.post("/api/v1/media/bulk-change", json=body, headers=setup.restricted_user).status_code
+
+    assert change(safe, private, add_authors=["sample_artist"]) == 404
+    assert "author:sample_artist" not in tags_of_item(client, setup.safe_id)
+    restrict(client.app.state, setup.restricted_user_id, ["rating:private", "category:photo", "author:sample_*"])
+    assert change(safe, category="photo") == 422
+    assert change(safe, add_authors=["sample_artist"]) == 422
+    assert change(safe, category="artwork") == 200
 
 
 def check_autocomplete_hides(client: TestClient, setup: Setup) -> None:
@@ -280,7 +292,7 @@ def check_album_change_needs_a_visible_item(client: TestClient, setup: Setup) ->
     change = {"tag": "journey"}
     assert client.patch(album_path(client, "hidden"), json=change, headers=setup.restricted_user).status_code == 404
     assert client.patch(album_path(client, "trip"), json=change, headers=setup.restricted_user).status_code == 200
-    assert "album:journey" in tags_of(client, setup, setup.private_id)
+    assert "album:journey" in tags_of_item(client, setup.private_id)
 
 
 def check_bulk_album_change_refuses(client: TestClient, setup: Setup) -> None:
@@ -343,6 +355,7 @@ ACCESS_RULES = {
     ("GET", "/api/v1/media"): check_search_excludes,
     ("POST", "/api/v1/media"): check_upload_refuses,
     ("POST", "/api/v1/items/bulk-tags"): check_bulk_refuses,
+    ("POST", "/api/v1/media/bulk-change"): check_media_change_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
     ("POST", "/api/v1/media/link"): check_linking_refuses,
     ("GET", "/api/v1/media/{media_id}"): check_variants_leave_it_out,

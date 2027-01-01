@@ -159,6 +159,13 @@ class TagsService:
                 tags=refused,
             )
 
+    def check_of_one_variant(self, texts: Iterable[str]) -> None:
+        """Raises 422 invalid_tag for an author, a category or an album, which a media's variants have together."""
+        shared = next((tag for tag in self.parse_tags(texts) if tag.namespace in SHARED_NAMESPACES), None)
+        if shared is not None:
+            detail = "Authors, the category and albums belong to the whole photo or video, not to its tags."
+            raise Problem(422, "invalid_tag", "Not a tag", detail, tag=str(shared))
+
     def fixed_values(self) -> dict[str, list[str]]:
         """Ratings the most open first, other values in the order they were added."""
         query = (

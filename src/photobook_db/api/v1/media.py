@@ -20,6 +20,7 @@ from photobook_db.api.v1.dependencies import (
     ImportFailuresDependency,
     UploadsInProgressDependency,
     SearchServiceDependency,
+    TagsServiceDependency,
     VariantsServiceDependency,
 )
 from photobook_db.api.v1.items import Item, item_path, to_item
@@ -28,7 +29,7 @@ from photobook_db.services.album_library import AlbumLibrary
 from photobook_db.services.media import MediaRecord, VariantsService
 from photobook_db.services.importer import UploadMetadata
 from photobook_db.services.search import DEFAULT_LIMIT, MAX_LIMIT, MediaKind, Order, SearchRequest, Sort
-from photobook_db.services.tags import AUTHOR_NAMESPACE, CATEGORY_NAMESPACE
+from photobook_db.services.tags import AUTHOR_NAMESPACE, CATEGORY_NAMESPACE, TagsService
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem, problem_responses, validation_errors
 
@@ -77,6 +78,23 @@ class MediaList(BaseModel):
     )
 
 
+class BulkMediaChanges(BaseModel):
+    """What is left out stays."""
+
+    media_ids: list[Int64] = Field(min_length=1, max_length=1000)
+    add_authors: list[str] = Field(default=[], max_length=200, examples=[["sample_artist"]])
+    remove_authors: list[str] = Field(default=[], max_length=200)
+    category: str | None = Field(default=None, description="null: none any more", examples=["photo"])
+    add_album_ids: list[Int64] = Field(
+        default=[], max_length=200, description="They go to the end of each; an album they are in keeps their place"
+    )
+    remove_album_ids: list[Int64] = Field(default=[], max_length=200)
+
+
+class ChangedMedia(BaseModel):
+    items: list[Media] = Field(description="Every one of the request, in its order, with the first variant you see")
+
+
 class BulkDeletion(BaseModel):
     media_ids: list[Int64] = Field(min_length=1, max_length=1000)
 
@@ -101,7 +119,10 @@ class UploadMetadataModel(BaseModel):
     original_filename: str = Field(min_length=1, max_length=255, examples=["IMG_2041.jpg"])
     file_mtime: datetime | None = Field(default=None, description="The original file's modification time")
     client_sha256: str | None = Field(default=None, pattern="^[0-9a-fA-F]{64}$")
-    tags: list[str] = Field(default=[], max_length=200, examples=[["category:photo", "summer"]])
+    authors: list[str] = Field(default=[], max_length=200)
+    category: str | None = None
+    album_ids: list[Int64] = Field(default=[], max_length=200)
+    tags: list[str] = Field(default=[], max_length=200)
 
 
 _UPLOAD_REQUEST_BODY = {
@@ -115,8 +136,9 @@ _UPLOAD_REQUEST_BODY = {
                     "file": {"type": "string", "format": "binary", "description": "The photo or video"},
                     "metadata": {
                         "type": "string",
-                        "description": "JSON: original_filename, file_mtime?, client_sha256?, tags?",
-                        "example": '{"original_filename": "IMG_2041.jpg", "tags": ["category:photo", "summer"]}',
+                        "description": "JSON: original_filename, file_mtime?, client_sha256?, authors?, category?, "
+                        "album_ids?, tags?",
+                        "example": '{"original_filename": "IMG_2041.jpg", "category": "photo", "tags": ["summer"]}',
                     },
                 },
             }
@@ -178,7 +200,7 @@ def search_media(
     "",
     status_code=status.HTTP_201_CREATED,
     summary="Upload one photo or video",
-    responses=problem_responses(401, 409, 413, 415, 422),
+    responses=problem_responses(401, 404, 409, 413, 415, 422),
     openapi_extra={"requestBody": _UPLOAD_REQUEST_BODY},
 )
 async def upload_media(
@@ -189,7 +211,10 @@ async def upload_media(
     importer: ImporterServiceDependency,
     import_failures: ImportFailuresDependency,
     uploads: UploadsInProgressDependency,
+    tags: TagsServiceDependency,
+    album_library: AlbumLibraryDependency,
 ) -> Item:
+    """404 not_found if one of the albums is unknown or hidden for you."""
     # Async only to stream the file in; the database and the files are used from the thread pool.
     incoming = await run_in_threadpool(importer.new_incoming_path)
     largest = await run_in_threadpool(importer.largest_upload_bytes)
@@ -198,8 +223,10 @@ async def upload_media(
             # The importer checks the limit for the kind of file once it knows what the file is.
             metadata_json = await receive_upload(request, incoming, largest, progress)
             try:
-                metadata = _parse_metadata(metadata_json)
-            except Problem:
+                metadata = await run_in_threadpool(
+                    _parse_metadata, metadata_json, restrictions, tags, album_library
+                )
+            except Exception:
                 incoming.unlink(missing_ok=True)
                 raise
 
@@ -212,7 +239,35 @@ async def upload_media(
             raise
 
     response.headers["Location"] = item_path(record.id)
-    return await run_in_threadpool(to_item, record, restrictions)
+    return await run_in_threadpool(to_item, record)
+
+
+@router.post(
+    "/bulk-change",
+    summary="Change the authors, category and albums of photos and videos, one or many; all or nothing",
+    responses=problem_responses(401, 404, 422),
+)
+def change_many(
+    changes: BulkMediaChanges,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+    variants: VariantsServiceDependency,
+    tags: TagsServiceDependency,
+    album_library: AlbumLibraryDependency,
+) -> ChangedMedia:
+    """All their variants have these together. An author nobody has yet is made; a category must be one of GET
+    /categories. 404 if one of the photos, videos or albums is unknown or hidden for you. An album goes with its last
+    photo or video."""
+    removed = _shared_tags(changes.remove_authors, None, changes.remove_album_ids, restrictions, album_library)
+    if changes.category is None and "category" in changes.model_fields_set:
+        removed += [f"{CATEGORY_NAMESPACE}:{name}" for name in tags.fixed_values()[CATEGORY_NAMESPACE]]
+
+    added = _shared_tags(changes.add_authors, changes.category, changes.add_album_ids, restrictions, album_library)
+    media_service.change_media(changes.media_ids, added, removed, restrictions)
+    shown = variants.first_variants(changes.media_ids, restrictions)
+    return ChangedMedia(
+        items=_media_shown_by(media_service.get_media_list(shown), restrictions, variants, album_library)
+    )
 
 
 @router.post(
@@ -278,17 +333,36 @@ def order_variants(
     variants.set_order(media_id, order.item_ids, restrictions)
 
 
-def _parse_metadata(metadata_json: bytes) -> UploadMetadata:
+def _shared_tags(
+    authors: list[str],
+    category: str | None,
+    album_ids: list[int],
+    restrictions: Restrictions,
+    album_library: AlbumLibrary,
+) -> list[str]:
+    """As the services name what a media's variants have together"""
+    return [
+        *(f"{AUTHOR_NAMESPACE}:{name}" for name in authors),
+        *([] if category is None else [f"{CATEGORY_NAMESPACE}:{category}"]),
+        *album_library.tags_of(album_ids, restrictions),
+    ]
+
+
+def _parse_metadata(
+    metadata_json: bytes, restrictions: Restrictions, tags: TagsService, album_library: AlbumLibrary
+) -> UploadMetadata:
     try:
         model = UploadMetadataModel.model_validate_json(metadata_json)
     except ValidationError as error:
         raise validation_errors(error.errors(), METADATA_PART) from None
 
+    tags.check_of_one_variant(model.tags)
+    shared = _shared_tags(model.authors, model.category, model.album_ids, restrictions, album_library)
     return UploadMetadata(
         original_filename=model.original_filename,
         file_mtime=model.file_mtime,
         client_sha256=model.client_sha256,
-        tags=tuple(model.tags),
+        tags=(*model.tags, *shared),
     )
 
 
@@ -297,7 +371,7 @@ def _with_variants(
 ) -> MediaWithVariants:
     """records: all of one media the user sees, in their order"""
     [media] = _media_shown_by(records[:1], restrictions, variants, album_library)
-    return MediaWithVariants(**dict(media), variants=[to_item(record, restrictions) for record in records])
+    return MediaWithVariants(**dict(media), variants=[to_item(record) for record in records])
 
 
 def _media_shown_by(
@@ -317,7 +391,7 @@ def _media_shown_by(
                 for album in albums.get(record.media_id, [])
             ],
             variant_count=counts.get(record.media_id, 1),  # 1: it was deleted since it was found
-            shown=to_item(record, restrictions),
+            shown=to_item(record),
         )
         for record in records
     ]

@@ -41,6 +41,18 @@ class VariantsService:
         with self._database.session() as session:
             return _seen(variants_in(session, media_id, restrictions))
 
+    def first_variants(self, media_ids: list[int], restrictions: Restrictions) -> list[int]:
+        """Of each of these media, in this order, the first one the user sees; without media they see nothing of."""
+        items = (
+            select(MediaItem.media_id, MediaItem.id)
+            .where(MediaItem.media_id.in_(media_ids), restrictions.visible_media_filter())
+            .order_by(MediaItem.rank.desc())
+        )
+        with self._database.session() as session:
+            firsts = dict(session.execute(items).all())  # of each media the last one here stays
+
+        return [firsts[media_id] for media_id in dict.fromkeys(media_ids) if media_id in firsts]
+
     def visible_counts(self, media_ids: Collection[int], restrictions: Restrictions) -> dict[int, int]:
         """How many variants the user sees of each of these media; without media they see nothing of."""
         counts = (

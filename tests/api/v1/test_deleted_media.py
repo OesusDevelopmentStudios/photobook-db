@@ -16,7 +16,7 @@ from photobook_db.services.auth import Role
 
 from ...helpers import (
     PASSWORD, album_id, album_path, delete_item, delete_media, jpeg_bytes, link_media, make_video, media_id_of,
-    shown_ids, upload,
+    shown_ids, tags_of_item, upload,
 )
 from .conftest import token_headers
 
@@ -84,7 +84,7 @@ def check_upload_brings_it_back(client: TestClient, setup: Setup) -> None:
     """Its file uploaded again: as if Undo had brought it back, with the upload's tags too."""
     response = upload(client, setup.user, setup.deleted_bytes, tags=["beach"])
     assert (response.status_code, response.json()["id"]) == (201, setup.deleted_id)
-    assert {"general:beach", "general:summer", "album:trip"} <= set(response.json()["tags"])
+    assert {"general:beach", "general:summer", "album:trip"} <= set(tags_of_item(client, setup.deleted_id))
     assert client.get(f"/api/v1/items/{setup.deleted_id}", headers=setup.admin).status_code == 200
 
 
@@ -92,6 +92,14 @@ def check_bulk_refuses(client: TestClient, setup: Setup) -> None:
     body = {"item_ids": [setup.kept_id, setup.deleted_id], "add_tags": ["beach"]}
     assert client.post("/api/v1/items/bulk-tags", json=body, headers=setup.admin).status_code == 404
     assert "general:beach" not in client.get(f"/api/v1/items/{setup.kept_id}", headers=setup.admin).json()["tags"]
+
+
+def check_media_change_refuses(client: TestClient, setup: Setup) -> None:
+    """All or nothing"""
+    media_ids = [media_id_of(client.app.state.database, one) for one in (setup.kept_id, setup.deleted_id)]
+    body = {"media_ids": media_ids, "add_authors": ["sample_artist"]}
+    assert client.post("/api/v1/media/bulk-change", json=body, headers=setup.admin).status_code == 404
+    assert "author:sample_artist" not in tags_of_item(client, setup.kept_id)
 
 
 def check_linking_refuses(client: TestClient, setup: Setup) -> None:
@@ -216,6 +224,7 @@ DELETED_RULES = {
     ("GET", "/api/v1/media"): check_search_leaves_it_out,
     ("POST", "/api/v1/media"): check_upload_brings_it_back,
     ("POST", "/api/v1/items/bulk-tags"): check_bulk_refuses,
+    ("POST", "/api/v1/media/bulk-change"): check_media_change_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
     ("POST", "/api/v1/media/link"): check_linking_refuses,
     ("GET", "/api/v1/media/{media_id}"): check_variants_leave_it_out,

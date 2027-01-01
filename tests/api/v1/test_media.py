@@ -40,7 +40,7 @@ def incoming_files(config: Config) -> list[str]:
 @pytest.fixture
 def uploaded(client: TestClient, user_headers: dict[str, str]) -> dict:
     content = jpeg_bytes()
-    metadata = {"original_filename": "beach.jpg", "tags": ["category:photo", "summer"]}
+    metadata = {"original_filename": "beach.jpg", "category": "photo", "tags": ["summer"]}
     response = upload(client, user_headers, content, metadata)
     assert response.status_code == 201
     return response.json() | {"content": content}
@@ -52,7 +52,9 @@ def test_upload_returns_the_item(client: TestClient, user_headers: dict[str, str
         "original_filename": "beach.jpg",
         "file_mtime": "2018-07-14T16:02:11",
         "client_sha256": hashlib.sha256(content).hexdigest(),
-        "tags": ["category:photo", "summer"],
+        "authors": ["Sample Artist"],
+        "category": "photo",
+        "tags": ["summer"],
     }
 
     response = upload(client, user_headers, content, metadata)
@@ -63,7 +65,9 @@ def test_upload_returns_the_item(client: TestClient, user_headers: dict[str, str
     assert image["sha256"] == hashlib.sha256(content).hexdigest()
     assert (image["mime_type"], image["width"], image["height"]) == ("image/jpeg", 40, 30)
     assert (image["taken_at"], image["taken_at_source"]) == ("2018-07-14T16:02:11", "file_mtime")
-    assert user_tags(image["tags"]) == ["category:photo", "general:summer"]
+    assert user_tags(image["tags"]) == ["general:summer"]
+    media = client.get(f"/api/v1/media/{image['media_id']}", headers=user_headers).json()
+    assert (media["authors"], media["category"], media["shown"]) == (["sample_artist"], "photo", image)
     assert image["imported_at"].endswith("Z")
     assert image["links"] == {
         "self": f"/api/v1/items/{image['id']}",
@@ -604,7 +608,7 @@ def test_counts_the_media_of_each_of_its_tags(client: TestClient, user_headers: 
     response = client.get(f"/api/v1/items/{uploaded['id']}/tag-counts", headers=user_headers)
 
     counts = {item["tag"]: item["media_count"] for item in response.json()["items"]}
-    assert [item["tag"] for item in response.json()["items"]] == uploaded["tags"]
+    assert [item["tag"] for item in response.json()["items"]] == ["category:photo", *uploaded["tags"]]
     assert (counts["general:summer"], counts["category:photo"], counts["meta:jpeg"]) == (2, 1, 2)
 
 
@@ -612,13 +616,13 @@ def test_adds_and_removes_tags(client: TestClient, user_headers: dict[str, str],
     response = change_tags(client, user_headers, uploaded["id"], ["Sunset"], ["summer"])
 
     assert response.status_code == 200
-    assert user_tags(response.json()["items"][0]["tags"]) == ["category:photo", "general:sunset"]
+    assert user_tags(response.json()["items"][0]["tags"]) == ["general:sunset"]
 
 
 def test_a_folder_forming_tag_moves_the_file(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
     response = change_tags(client, user_headers, uploaded["id"], ["category:artwork"])
 
-    assert response.json()["items"][0]["storage_path"].startswith("artwork/")
+    assert response.json()["items"][0]["shown"]["storage_path"].startswith("artwork/")
     file_response = client.get(f"/api/v1/items/{uploaded['id']}/file", headers=user_headers)
     assert file_response.content == uploaded["content"]
 
@@ -630,6 +634,9 @@ def test_a_folder_forming_tag_moves_the_file(client: TestClient, user_headers: d
         (999, {"add_tags": ["summer"]}, 404, "not_found"),
         (None, {"add_tags": ["meta:video"]}, 422, "tag_read_only"),
         (None, {"remove_tags": ["meta:jpeg"]}, 422, "tag_read_only"),
+        (None, {"add_tags": ["summer", "Author:sample_artist"]}, 422, "invalid_tag"),
+        (None, {"add_tags": ["category:photo"]}, 422, "invalid_tag"),
+        (None, {"remove_tags": ["album:trip"]}, 422, "invalid_tag"),
     ],
 )
 def test_tag_change_refusals(
@@ -650,14 +657,15 @@ def test_tag_change_refusals(
 def test_bulk_changes_every_item(client: TestClient, user_headers: dict[str, str]) -> None:
     ids = [upload(client, user_headers, jpeg_bytes(colour=colour)).json()["id"] for colour in ("red", "green")]
 
-    body = {"item_ids": ids, "add_tags": ["album:trip"]}
+    body = {"item_ids": ids, "add_tags": ["trip"]}
 
     response = client.post("/api/v1/items/bulk-tags", json=body, headers=user_headers)
 
     assert [item["id"] for item in response.json()["items"]] == ids
-    assert [user_tags(item["tags"]) for item in response.json()["items"]] == [["album:trip"], ["album:trip"]]
-    for media_id in ids:
-        assert user_tags(client.get(f"/api/v1/items/{media_id}", headers=user_headers).json()["tags"]) == ["album:trip"]
+    assert [user_tags(item["tags"]) for item in response.json()["items"]] == [["general:trip"], ["general:trip"]]
+    for item_id in ids:
+        item = client.get(f"/api/v1/items/{item_id}", headers=user_headers).json()
+        assert user_tags(item["tags"]) == ["general:trip"]
 
 
 def test_bulk_refuses_meta_tags(client: TestClient, user_headers: dict[str, str], uploaded: dict) -> None:
@@ -671,15 +679,17 @@ def test_bulk_refuses_meta_tags(client: TestClient, user_headers: dict[str, str]
 def test_bulk_with_an_unknown_id_changes_nothing(
     client: TestClient, user_headers: dict[str, str], uploaded: dict
 ) -> None:
-    body = {"item_ids": [uploaded["id"], 999], "add_tags": ["album:trip"]}
+    body = {"item_ids": [uploaded["id"], 999], "add_tags": ["trip"]}
 
     response = client.post("/api/v1/items/bulk-tags", json=body, headers=user_headers)
 
     assert response.status_code == 404
-    assert "album:trip" not in client.get(f"/api/v1/items/{uploaded['id']}", headers=user_headers).json()["tags"]
+    assert "general:trip" not in client.get(f"/api/v1/items/{uploaded['id']}", headers=user_headers).json()["tags"]
 
 
-@pytest.mark.parametrize("route, field", [("items/bulk-tags", "item_ids"), ("media/bulk-delete", "media_ids")])
+@pytest.mark.parametrize("route, field", [
+    ("items/bulk-tags", "item_ids"), ("media/bulk-change", "media_ids"), ("media/bulk-delete", "media_ids"),
+])
 @pytest.mark.parametrize("ids", [[], list(range(1, 1002))], ids=["none", "over 1000"])
 def test_bulk_takes_1_to_1000(
     client: TestClient, user_headers: dict[str, str], route: str, field: str, ids: list[int]

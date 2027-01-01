@@ -187,8 +187,7 @@ def test_makes_an_album_and_fills_it(
     assert request_albums("GET", "/summer_party").json() == album
     assert "summer_party" not in [one["tag"] for one in request_albums("GET").json()["items"]]
 
-    body = {"item_ids": [photos["red"]], "add_tags": ["album:summer_party"]}
-    client.post("/api/v1/items/bulk-tags", json=body, headers=user_headers)
+    change_tags(client, user_headers, photos["red"], ["album:summer_party"])
     assert request_albums("GET").json()["items"][0]["name"] == "Party!"
 
 
@@ -238,8 +237,8 @@ def test_changes_only_what_is_given(request_albums: Request, photos: dict[str, i
 def test_an_albums_year_follows_its_photos(
     client: TestClient, request_albums: Request, user_headers: dict[str, str], photos: dict[str, int]
 ) -> None:
-    body = {"item_ids": [photos["green"], photos["yellow"]], "remove_tags": ["album:trip_2015"]}
-    client.post("/api/v1/items/bulk-tags", json=body, headers=user_headers)
+    for colour in ("green", "yellow"):
+        change_tags(client, user_headers, photos[colour], [], ["album:trip_2015"])
 
     assert request_albums("GET", "/trip_2015").json()["tags"] == ["category:comic", "general:summer", "meta:2019"]
 

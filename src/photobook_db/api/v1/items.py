@@ -28,6 +28,7 @@ from photobook_db.services.access import Restrictions
 from photobook_db.services.media import MediaRecord, MediaService
 from photobook_db.services.previews import THUMBNAIL_SIZES, PreviewsService, StoryboardLayout
 from photobook_db.services.storage import StorageService
+from photobook_db.services.tags import SHARED_NAMESPACES
 from photobook_db.utils.integers import Int64
 from photobook_db.utils.problems import Problem, problem_responses, validation_error
 from photobook_db.utils.time import as_utc
@@ -85,8 +86,8 @@ class Item(BaseModel):
     )
     revision: int = Field(description="Grows when the file changes, e.g. a saved rotation")
     tags: list[str] = Field(
-        description="Sorted by namespace, then name. The authors, category and albums of its media are among them",
-        examples=[["category:photo", "general:summer"]],
+        description="Its own, sorted by namespace, then name. Its media has the authors, category and albums",
+        examples=[["general:summer", "rating:public"]],
     )
     auto_tags: list[str] = Field(
         description="Those of `tags` the server added automatically, in the same order. A copyright tag nobody set by "
@@ -122,12 +123,15 @@ class StreamUrl(BaseModel):
 
 
 class TagCountList(BaseModel):
-    items: list[TagWithCount] = Field(description="Every tag of the variant, in the order of its `tags`")
+    items: list[TagWithCount] = Field(
+        description="Of every tag of the variant, and of the authors (author:…), category (category:…) and albums "
+        "(album:…) of its media; sorted by namespace, then name"
+    )
 
 
 class BulkTagChanges(BaseModel):
     item_ids: list[Int64] = Field(min_length=1, max_length=1000)
-    add_tags: list[str] = Field(default=[], max_length=200, examples=[["author:sample_artist"]])
+    add_tags: list[str] = Field(default=[], max_length=200, examples=[["general:beach"]])
     remove_tags: list[str] = Field(default=[], max_length=200, examples=[["general:summer"]])
     include_variants: bool = Field(default=False, description="Also change their other variants that you can see")
 
@@ -149,18 +153,22 @@ class RotationSupport(BaseModel):
 @router.post(
     "/bulk-tags",
     summary="Change the tags of variants, one or many; all or nothing",
-    description="A change of authors, category or albums is one of the media, with all its variants. A rating can be "
-    "replaced, not taken off: without another it stays, as every photo and video has one.",
+    description="Not authors, category or albums: see POST /media/bulk-change. A rating can be replaced, not taken "
+    "off: without another it stays, as every photo and video has one.",
     responses=problem_responses(401, 404, 422),
 )
 def change_tags_of_many(
-    changes: BulkTagChanges, restrictions: CurrentRestrictions, media_service: MediaServiceDependency
+    changes: BulkTagChanges,
+    restrictions: CurrentRestrictions,
+    media_service: MediaServiceDependency,
+    tags: TagsServiceDependency,
 ) -> ChangedItems:
+    tags.check_of_one_variant([*changes.add_tags, *changes.remove_tags])
     changed_ids = media_service.change_tags_of_many(
         changes.item_ids, changes.add_tags, changes.remove_tags, restrictions, changes.include_variants
     )
     records = media_service.get_media_list(changed_ids)
-    return ChangedItems(items=[to_item(record, restrictions) for record in records])
+    return ChangedItems(items=[to_item(record) for record in records])
 
 
 @router.get(
@@ -192,12 +200,12 @@ def rotate_item(
     restrictions: CurrentRestrictions,
     rotations: RotationServiceDependency,
 ) -> Item:
-    return to_item(rotations.rotate(item_id, rotation.degrees, restrictions), restrictions)
+    return to_item(rotations.rotate(item_id, rotation.degrees, restrictions))
 
 
 @router.get("/{item_id}", summary="One variant", responses=problem_responses(401, 404, 422))
 def get_item(item_id: Int64, restrictions: CurrentRestrictions, media_service: MediaServiceDependency) -> Item:
-    return to_item(media_service.get_visible_media(item_id, restrictions), restrictions)
+    return to_item(media_service.get_visible_media(item_id, restrictions))
 
 
 @router.delete(
@@ -393,7 +401,7 @@ def _client_has(request: Request, etag: str) -> bool:
     return etag in (tag.strip() for tag in if_none_match.split(",")) or if_none_match.strip() == "*"
 
 
-def to_item(record: MediaRecord, restrictions: Restrictions) -> Item:
+def to_item(record: MediaRecord) -> Item:
     base = item_path(record.id)
     rev = revision_query(record.revision)
     return Item(
@@ -414,7 +422,7 @@ def to_item(record: MediaRecord, restrictions: Restrictions) -> Item:
         camera_model=record.camera_model,
         software=record.software,
         revision=record.revision,
-        tags=[str(tag) for tag in restrictions.visible_tags(record.tags)],
+        tags=[str(tag) for tag in record.tags if tag.namespace not in SHARED_NAMESPACES],
         auto_tags=[str(tag) for tag in record.auto_tags],
         links=ItemLinks(
             self=base,

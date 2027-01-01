@@ -177,11 +177,7 @@ class MediaService:
         of item_ids first, each once. Media the user is restricted from count as unknown. Raises 404 not_found without
         saying which id, 422 invalid_tag (also if a media item would become restricted), or 422 tag_read_only for a tag
         only the server sets."""
-        additions = self._tags.resolve_tags(add_tags)
-        removals = set(self._tags.with_stored_owners(self._tags.parse_tags(remove_tags)))
-        self._tags.check_user_editable(removals)
-        restrictions.check_tags_given(additions)
-        removals = set(restrictions.visible_tags(removals))  # a hidden album keeps its media, and nothing tells
+        additions, removals = self._tags_a_user_changes(add_tags, remove_tags, restrictions)
         unique_ids = list(dict.fromkeys(item_ids))
         with self._database.session() as session:
             visible = select(MediaItem).where(restrictions.visible_media_filter())
@@ -201,6 +197,36 @@ class MediaService:
 
         self.move_files_to_layout(changed_ids)
         return unique_ids
+
+    def change_media(
+        self, media_ids: list[int], add_tags: list[str], remove_tags: list[str], restrictions: Restrictions
+    ) -> None:
+        """change_tags_of_many() for whole media, with tags all their variants have together: authors, a category,
+        albums. Raises 404 not_found also for a media the user sees nothing of."""
+        additions, removals = self._tags_a_user_changes(add_tags, remove_tags, restrictions)
+        with self._database.session() as session:
+            seen = MediaItem.media_id.in_(media_ids), restrictions.visible_media_filter()
+            item_rows = session.scalars(select(MediaItem).where(*seen).order_by(MediaItem.id)).all()
+            if {media.media_id for media in item_rows} != set(media_ids):
+                raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
+
+            item_ids = [media.id for media in item_rows]
+            changed_ids = self.change_tags_in(
+                session, item_rows, item_ids, additions, removals, restrictions.check_tags_allowed, by="user"
+            )
+            session.commit()
+
+        self.move_files_to_layout(changed_ids)
+
+    def _tags_a_user_changes(
+        self, add_tags: list[str], remove_tags: list[str], restrictions: Restrictions
+    ) -> tuple[list[TagName], set[TagName]]:
+        """Those to add and to remove. Raises 422 invalid_tag or 422 tag_read_only."""
+        additions = self._tags.resolve_tags(add_tags)
+        removals = set(self._tags.with_stored_owners(self._tags.parse_tags(remove_tags)))
+        self._tags.check_user_editable(removals)
+        restrictions.check_tags_given(additions)
+        return additions, set(restrictions.visible_tags(removals))  # a hidden album keeps its media, and nothing tells
 
     def set_meta_tags(self, item_id: int, meta_tags: list[TagName]) -> None:
         """The file's; its year stays. No restrictions apply: they describe the file, and no user asked for them. Raises

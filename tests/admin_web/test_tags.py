@@ -21,7 +21,7 @@ def library(admin_browser: TestClient) -> None:
     """Three images: author:sample_artist on two of them, author:sam_other on one, summer on all."""
     token = admin_browser.app.state.auth.create_token("admin_user", PASSWORD, "test").token
     for colour, author in [("red", "sample_artist"), ("teal", "sample_artist"), ("navy", "sam_other")]:
-        metadata = json.dumps({"original_filename": "beach.jpg", "tags": [f"author:{author}", "summer", "q&a?#1"]})
+        metadata = json.dumps({"original_filename": "beach.jpg", "authors": [author], "tags": ["summer", "q&a?#1"]})
         response = admin_browser.post(
             "/api/v1/media",
             headers={"Authorization": f"Bearer {token}"},

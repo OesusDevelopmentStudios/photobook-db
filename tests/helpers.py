@@ -8,6 +8,7 @@ import json
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Protocol
 
 import pytest
@@ -22,7 +23,7 @@ from photobook_db.db.models import MediaItem as MediaModel
 from photobook_db.db.models import Album, Author, Category, Namespace, Tag, album_media, item_tag, media_author
 from photobook_db.services.access import AccessService
 from photobook_db.services.auth import AuthService
-from photobook_db.services.tags import TagsService
+from photobook_db.services.tags import TagName, TagsService, stored_shared_name_id
 from photobook_db.services.jobs import JobInfo, JobsService, JobStatus
 from photobook_db.utils.problems import Problem
 from photobook_db.utils.time import utc_now
@@ -159,9 +160,17 @@ def upload(
     tags: Iterable[str] = (),
 ) -> Response:
     """POST /api/v1/media as the app sends it. Without metadata it is called file_name and has those tags; a str is
-    sent as it is, e.g. broken JSON."""
-    default_metadata = {"original_filename": file_name, "tags": list(tags)}
-    metadata_text = metadata if isinstance(metadata, str) else json.dumps(metadata or default_metadata)
+    sent as it is, e.g. broken JSON. tags: as change_tags() takes them"""
+    if metadata is None:
+        names = _by_kind(client.app.state.database, tags)
+        metadata = {
+            "original_filename": file_name,
+            "authors": names.authors,
+            "category": next(iter(names.categories), None),
+            "album_ids": names.album_ids,
+            "tags": names.tags,
+        }
+    metadata_text = metadata if isinstance(metadata, str) else json.dumps(metadata)
     files = {"file": (file_name, content, content_type)}
     return client.post("/api/v1/media", headers=headers, files=files, data={"metadata": metadata_text})
 
@@ -183,15 +192,62 @@ def make_video(client: TestClient, media_id: int) -> None:
         session.commit()
 
 
+@dataclass(frozen=True)
+class _Names:
+    authors: list[str]
+    categories: list[str]
+    album_ids: list[int]
+    tags: list[str]
+
+
+def _by_kind(database: Database, tags: Iterable[str]) -> _Names:
+    """An album there is not is made."""
+    given = list(tags)
+
+    def of(namespace: str) -> list[str]:
+        return [tag.removeprefix(f"{namespace}:") for tag in given if tag.startswith(f"{namespace}:")]
+
+    with database.session() as session:
+        album_ids = [stored_shared_name_id(session, TagName("album", name)) for name in of("album")]
+        session.commit()
+    shared = ("author:", "category:", "album:")
+    return _Names(of("author"), of("category"), album_ids, [tag for tag in given if not tag.startswith(shared)])
+
+
 def change_tags(
     client: TestClient,
     headers: dict[str, str],
-    media_id: int,
+    item_id: int,
     add_tags: Iterable[str] = (),
     remove_tags: Iterable[str] = (),
 ) -> Response:
-    body = {"item_ids": [media_id], "add_tags": list(add_tags), "remove_tags": list(remove_tags)}
-    return client.post("/api/v1/items/bulk-tags", json=body, headers=headers)
+    """author:sample_artist, category:photo and album:trip change its media, the others the item. The answer is the
+    last request's, or that of the one refused."""
+    added, removed = (_by_kind(client.app.state.database, tags) for tags in (add_tags, remove_tags))
+    response = None
+    of_media = {
+        "add_authors": added.authors,
+        "remove_authors": removed.authors,
+        "add_album_ids": added.album_ids,
+        "remove_album_ids": removed.album_ids,
+        **({"category": next(iter(added.categories), None)} if added.categories or removed.categories else {}),
+    }
+    if any(of_media.values()) or removed.categories:
+        body = {"media_ids": [media_id_of(client.app.state.database, item_id)], **of_media}
+        response = client.post("/api/v1/media/bulk-change", json=body, headers=headers)
+        if response.status_code != 200:
+            return response
+
+    if added.tags or removed.tags or response is None:
+        body = {"item_ids": [item_id], "add_tags": added.tags, "remove_tags": removed.tags}
+        response = client.post("/api/v1/items/bulk-tags", json=body, headers=headers)
+
+    return response
+
+
+def tags_of_item(client: TestClient, item_id: int) -> list[str]:
+    """All, with the authors, category and albums of its media, whoever may see them"""
+    return [str(tag) for tag in client.app.state.media.get_media(item_id).tags]
 
 
 def delete_item(client: TestClient, headers: dict[str, str] | None, item_id: int) -> Response:

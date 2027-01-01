@@ -494,6 +494,7 @@
           "media"
         ],
         "summary": "Upload one photo or video",
+        "description": "404 not_found if one of the albums is unknown or hidden for you.",
         "operationId": "upload_media_api_v1_media_post",
         "security": [
           {
@@ -512,6 +513,16 @@
             }
           },
           "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -580,14 +591,81 @@
                   },
                   "metadata": {
                     "type": "string",
-                    "description": "JSON: original_filename, file_mtime?, client_sha256?, tags?",
-                    "example": "{\"original_filename\": \"IMG_2041.jpg\", \"tags\": [\"category:photo\", \"summer\"]}"
+                    "description": "JSON: original_filename, file_mtime?, client_sha256?, authors?, category?, album_ids?, tags?",
+                    "example": "{\"original_filename\": \"IMG_2041.jpg\", \"category\": \"photo\", \"tags\": [\"summer\"]}"
                   }
                 }
               }
             }
           }
         }
+      }
+    },
+    "/api/v1/media/bulk-change": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Change the authors, category and albums of photos and videos, one or many; all or nothing",
+        "description": "All their variants have these together. An author nobody has yet is made; a category must be one of GET\n/categories. 404 if one of the photos, videos or albums is unknown or hidden for you. An album goes with its last\nphoto or video.",
+        "operationId": "change_many_api_v1_media_bulk_change_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkMediaChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedMedia"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/media/bulk-delete": {
@@ -900,7 +978,7 @@
           "items"
         ],
         "summary": "Change the tags of variants, one or many; all or nothing",
-        "description": "A change of authors, category or albums is one of the media, with all its variants. A rating can be replaced, not taken off: without another it stays, as every photo and video has one.",
+        "description": "Not authors, category or albums: see POST /media/bulk-change. A rating can be replaced, not taken off: without another it stays, as every photo and video has one.",
         "operationId": "change_tags_of_many_api_v1_items_bulk_tags_post",
         "requestBody": {
           "content": {
@@ -1863,11 +1941,11 @@
             "schema": {
               "type": "string",
               "maxLength": 200,
-              "description": "May include a namespace: author:sam; after a name, an owner's: hero@st",
+              "description": "May include a namespace: character:he; after a name, an owner's: hero@st",
               "default": "",
               "title": "Prefix"
             },
-            "description": "May include a namespace: author:sam; after a name, an owner's: hero@st"
+            "description": "May include a namespace: character:he; after a name, an owner's: hero@st"
           },
           {
             "name": "namespace",
@@ -1925,11 +2003,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "What GET /media searches by: no albums, but also meta:in_album and meta:has_variants",
+              "description": "What GET /media searches by: also author:, category:, meta:in_album, meta:has_variants",
               "default": false,
               "title": "For Search"
             },
-            "description": "What GET /media searches by: no albums, but also meta:in_album and meta:has_variants"
+            "description": "What GET /media searches by: also author:, category:, meta:in_album, meta:has_variants"
           }
         ],
         "responses": {
@@ -1964,6 +2042,133 @@
             "description": "Problem details (RFC 9457)"
           }
         }
+      }
+    },
+    "/api/v1/authors": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Authors starting with a prefix, most used first",
+        "operationId": "list_authors_api_v1_authors_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "prefix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Prefix"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "next_cursor of the previous page",
+              "title": "Cursor"
+            },
+            "description": "next_cursor of the previous page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/categories": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "The categories you may give",
+        "description": "In the order an admin added them, as only an admin does.",
+        "operationId": "list_categories_api_v1_categories_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/albums": {
@@ -2715,7 +2920,8 @@
         "tags": [
           "namespaces"
         ],
-        "summary": "All namespaces",
+        "summary": "The namespaces of tags",
+        "description": "Not author and category, which only a search names like tags.",
         "operationId": "list_namespaces_api_v1_namespaces_get",
         "responses": {
           "200": {
@@ -3308,6 +3514,35 @@
         ],
         "title": "AlbumTagList"
       },
+      "AuthorList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NameWithCount"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Pass as `cursor` for the next page; null on the last page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "AuthorList"
+      },
       "BulkAlbumChanges": {
         "properties": {
           "album_ids": {
@@ -3387,6 +3622,85 @@
         ],
         "title": "BulkDeletion"
       },
+      "BulkMediaChanges": {
+        "properties": {
+          "media_ids": {
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Media Ids"
+          },
+          "add_authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Add Authors",
+            "default": [],
+            "examples": [
+              [
+                "sample_artist"
+              ]
+            ]
+          },
+          "remove_authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Remove Authors",
+            "default": []
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "description": "null: none any more",
+            "examples": [
+              "photo"
+            ]
+          },
+          "add_album_ids": {
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Add Album Ids",
+            "description": "They go to the end of each; an album they are in keeps their place",
+            "default": []
+          },
+          "remove_album_ids": {
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Remove Album Ids",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "media_ids"
+        ],
+        "title": "BulkMediaChanges",
+        "description": "What is left out stays."
+      },
       "BulkTagChanges": {
         "properties": {
           "item_ids": {
@@ -3409,7 +3723,7 @@
             "default": [],
             "examples": [
               [
-                "author:sample_artist"
+                "general:beach"
               ]
             ]
           },
@@ -3440,6 +3754,22 @@
         ],
         "title": "BulkTagChanges"
       },
+      "CategoryList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NameWithCount"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "CategoryList"
+      },
       "ChangedItems": {
         "properties": {
           "items": {
@@ -3456,6 +3786,23 @@
           "items"
         ],
         "title": "ChangedItems"
+      },
+      "ChangedMedia": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Every one of the request, in its order, with the first variant you see"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ChangedMedia"
       },
       "CreatedToken": {
         "properties": {
@@ -3715,11 +4062,11 @@
             },
             "type": "array",
             "title": "Tags",
-            "description": "Sorted by namespace, then name. The authors, category and albums of its media are among them",
+            "description": "Its own, sorted by namespace, then name. Its media has the authors, category and albums",
             "examples": [
               [
-                "category:photo",
-                "general:summer"
+                "general:summer",
+                "rating:public"
               ]
             ]
           },
@@ -4097,6 +4444,28 @@
           "variants"
         ],
         "title": "MediaWithVariants"
+      },
+      "NameWithCount": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "sample_artist"
+            ]
+          },
+          "media_count": {
+            "type": "integer",
+            "title": "Media Count",
+            "description": "All photos and videos with it, each variant as one, also ones the user cannot see"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "media_count"
+        ],
+        "title": "NameWithCount"
       },
       "NamespaceDetails": {
         "properties": {
@@ -4553,7 +4922,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Every tag of the variant, in the order of its `tags`"
+            "description": "Of every tag of the variant, and of the authors (author:\u2026), category (category:\u2026) and albums (album:\u2026) of its media; sorted by namespace, then name"
           }
         },
         "type": "object",
@@ -4597,7 +4966,7 @@
             "type": "string",
             "title": "Tag",
             "examples": [
-              "author:sample_artist"
+              "character:hero"
             ]
           },
           "media_count": {

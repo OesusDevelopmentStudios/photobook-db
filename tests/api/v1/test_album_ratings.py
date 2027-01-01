@@ -14,7 +14,9 @@ from sqlalchemy import update
 from photobook_db.db.models import MediaItem
 from photobook_db.services.auth import Role, UserLimits
 
-from ...helpers import PASSWORD, album_id, delete_item, jpeg_bytes, media_id_of, shown_ids, upload, upload_jpeg
+from ...helpers import (
+    PASSWORD, album_id, change_tags, delete_item, jpeg_bytes, media_id_of, shown_ids, upload, upload_jpeg,
+)
 from .conftest import log_in, token_headers
 
 
@@ -42,11 +44,15 @@ class Setup:
         return set(shown_ids(body))
 
     def change(self, user: dict[str, str], media_id: int, add: list[str], remove: list[str] | None = None) -> Response:
-        body = {"item_ids": [media_id], "add_tags": add, "remove_tags": remove or []}
-        return self.client.post("/api/v1/items/bulk-tags", json=body, headers=user)
+        return change_tags(self.client, user, media_id, add, remove or [])
 
-    def tags(self, media_id: int, user: dict[str, str] | None = None) -> list[str]:
-        return self.get(f"/items/{media_id}", user).json()["tags"]
+    def tags(self, media_id: int) -> list[str]:
+        return self.get(f"/items/{media_id}", self.admin).json()["tags"]
+
+    def albums(self, item_id: int, user: dict[str, str] | None = None) -> list[str]:
+        """The names of those the item's media is in, as the user is told"""
+        media_id = media_id_of(self.client.app.state.database, item_id)
+        return [album["name"] for album in self.get(f"/media/{media_id}", user).json()["albums"]]
 
 
 @pytest.fixture
@@ -78,14 +84,14 @@ def test_it_is_not_listed(setup: Setup) -> None:
 
 def test_its_photos_show_without_it(setup: Setup) -> None:
     assert setup.found() == {setup.beach, setup.lake}
-    assert "album:surprise" in setup.tags(setup.beach, setup.admin)
-    assert [tag for tag in setup.tags(setup.beach) if tag.startswith("album:")] == ["album:holiday"]
+    assert setup.albums(setup.beach, setup.admin) == ["holiday", "surprise"]
+    assert setup.albums(setup.beach) == ["holiday"]
 
     [listed] = [media for media in setup.get("/media").json()["items"] if media["shown"]["id"] == setup.beach]
     on_its_own = setup.get(f"/media/{listed['id']}").json()
     for media in (listed, on_its_own):
         assert [album["id"] for album in media["albums"]] == [setup.album_id("holiday")]
-        assert "album:surprise" not in media["shown"]["tags"]
+        assert "surprise" not in str(media)
 
 
 def test_no_search_tells_of_it(setup: Setup) -> None:
@@ -99,7 +105,7 @@ def test_no_search_tells_of_it(setup: Setup) -> None:
 
 
 def test_neither_suggestions_nor_counts_tell_of_it(setup: Setup) -> None:
-    assert [item["tag"] for item in setup.get("/tags", prefix="album:").json()["items"]] == ["album:holiday"]
+    assert setup.get("/tags", prefix="surprise").json()["items"] == []
     setup.change(setup.admin, setup.beach, [], ["album:holiday"])
     [in_album] = setup.get("/tags", prefix="meta:in_", for_search=True).json()["items"]
     assert in_album == {"tag": "meta:in_album", "media_count": 0}
@@ -110,22 +116,30 @@ def test_neither_suggestions_nor_counts_tell_of_it(setup: Setup) -> None:
 
 
 def test_other_tags_can_be_changed_and_the_photo_stays_in_it(setup: Setup) -> None:
-    response = setup.change(setup.kid, setup.beach, ["sunny"], ["album:surprise", "beach"])
+    assert setup.change(setup.kid, setup.beach, ["sunny"], ["beach"]).status_code == 200
+    response = setup.change(setup.kid, setup.beach, ["author:sample_artist"], ["album:holiday"])
 
     assert response.status_code == 200
-    assert "album:surprise" not in response.json()["items"][0]["tags"]
-    after = setup.tags(setup.beach, setup.admin)
-    assert "album:surprise" in after and "general:sunny" in after and "general:beach" not in after
+    assert "surprise" not in response.text
+    assert "general:sunny" in setup.tags(setup.beach) and "general:beach" not in setup.tags(setup.beach)
+    assert setup.albums(setup.beach, setup.admin) == ["surprise"]
+
+
+def test_nothing_can_be_taken_out_of_it(setup: Setup) -> None:
+    response = setup.change(setup.kid, setup.beach, ["author:sample_artist"], ["album:surprise"])
+
+    assert (response.status_code, response.json()["code"]) == (404, "not_found")
+    assert setup.albums(setup.beach, setup.admin) == ["holiday", "surprise"]
 
 
 def test_nothing_can_be_put_in_it(setup: Setup) -> None:
-    """As for a restricted tag: refused as if the tag were malformed."""
+    """As if there were no such album"""
     given = setup.change(setup.kid, setup.lake, ["album:surprise"])
     uploaded = upload(setup.client, setup.kid, jpeg_bytes("green"), tags=["album:surprise"])
 
     for response in (given, uploaded):
-        assert (response.status_code, response.json()["code"]) == (422, "invalid_tag")
-    assert "album:surprise" not in setup.tags(setup.lake, setup.admin)
+        assert (response.status_code, response.json()["code"]) == (404, "not_found")
+    assert setup.albums(setup.lake, setup.admin) == []
 
 
 def test_it_can_be_neither_changed_nor_guessed(setup: Setup) -> None:
@@ -159,7 +173,7 @@ def test_an_album_rated_strictly_is_hidden_though_its_photos_are_not(setup: Setu
 
     assert setup.get("/albums").json()["items"] == []
     assert setup.found() == {setup.beach, setup.lake}
-    assert not any(tag.startswith("album:") for tag in setup.tags(setup.beach))
+    assert setup.albums(setup.beach) == []
 
 
 def test_nobody_rates_an_album_out_of_their_sight(setup: Setup) -> None:
@@ -212,7 +226,7 @@ def test_who_emptied_an_album_can_fill_it_again(setup: Setup) -> None:
     setup.change(setup.kid, setup.beach, [], ["album:holiday"])
 
     assert setup.change(setup.kid, setup.lake, ["album:holiday"]).status_code == 200
-    assert "album:holiday" in setup.tags(setup.lake)
+    assert setup.albums(setup.lake) == ["holiday"]
 
 
 def test_a_tag_of_the_same_name_is_not_hidden(setup: Setup) -> None:
@@ -226,13 +240,13 @@ def test_an_upload_brings_back_a_deleted_photo_without_telling_of_it(setup: Setu
     delete(setup, setup.beach)
 
     refused = upload(setup.client, setup.kid, jpeg_bytes("yellow", (8, 8)), tags=["album:surprise"])
-    assert (refused.status_code, refused.json()["code"]) == (422, "invalid_tag")
+    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
     assert setup.found() == {setup.lake}
 
     brought_back = upload(setup.client, setup.kid, jpeg_bytes("yellow", (8, 8)))
     assert (brought_back.status_code, brought_back.json()["id"]) == (201, setup.beach)
-    assert "album:surprise" not in brought_back.json()["tags"]
-    assert "album:surprise" in setup.tags(setup.beach, setup.admin)
+    assert setup.albums(setup.beach) == ["holiday"]
+    assert setup.albums(setup.beach, setup.admin) == ["holiday", "surprise"]
 
 
 def test_a_deleted_photo_does_not_make_its_album_strict(setup: Setup) -> None:

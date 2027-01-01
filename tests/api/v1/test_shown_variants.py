@@ -212,7 +212,9 @@ def test_variants_the_user_does_not_see_are_no_variants(client: TestClient, libr
         ({"prefix": "album", "for_search": True}, {}),
         ({"prefix": "in_a@", "for_search": True}, {}),
         ({"prefix": "in_a"}, {}),  # to add to photos: the server alone gives meta tags
-        ({"prefix": "holi"}, {"album:holiday": 4}),
+        ({"prefix": "holi"}, {}),
+        ({"prefix": "sample_ar"}, {}),  # authors: see GET /authors
+        ({"prefix": "sample_ar", "for_search": True}, {"author:sample_artist": 4}),
         ({"prefix": "holi", "for_search": True}, {"general:holiday_mood": 1}),
         ({"prefix": "album:holi", "for_search": True}, {}),
         ({"prefix": "", "namespace": "album", "for_search": True}, {}),
@@ -221,8 +223,8 @@ def test_variants_the_user_does_not_see_are_no_variants(client: TestClient, libr
 def test_suggests_what_a_search_knows(
     client: TestClient, library: Library, params: dict[str, object], expected: dict[str, int]
 ) -> None:
-    """An album counts all its items, as other tags do; the two that only a search knows, what it shows."""
-    library.tag(["red", "grey"], "album:holiday")
+    """An author counts all their items, as tags do; the two that only a search knows, what it shows."""
+    library.tag(["red", "grey"], "album:holiday", "author:sample_artist")
     if params["prefix"] == "holi" and "for_search" in params:
         library.tag(["yellow"], "holiday_mood")
 

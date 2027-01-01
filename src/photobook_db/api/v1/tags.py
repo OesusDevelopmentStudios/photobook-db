@@ -8,13 +8,14 @@ from pydantic import BaseModel, Field
 
 from photobook_db.api.v1.dependencies import CurrentRestrictions, SearchServiceDependency, TagsServiceDependency
 from photobook_db.services.search import REFUSED_NAMESPACES
+from photobook_db.services.tags import SHARED_NAMESPACES
 from photobook_db.utils.problems import problem_responses
 
 router = APIRouter(prefix="/tags", tags=["tags"])
 
 
 class TagWithCount(BaseModel):
-    tag: str = Field(examples=["author:sample_artist"])
+    tag: str = Field(examples=["character:hero"])
     media_count: int = Field(
         description="All photos and videos with this tag, also ones the user cannot see; of meta:in_album and "
         "meta:has_variants those a search finds"
@@ -33,18 +34,18 @@ def list_tags(
     search: SearchServiceDependency,
     prefix: Annotated[
         str,
-        Query(max_length=200, description="May include a namespace: author:sam; after a name, an owner's: hero@st"),
+        Query(max_length=200, description="May include a namespace: character:he; after a name, an owner's: hero@st"),
     ] = "",
     namespace: Annotated[str | None, Query(max_length=100, description="Only this namespace")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=500, description="next_cursor of the previous page")] = None,
     for_search: Annotated[
         bool,
-        Query(description="What GET /media searches by: no albums, but also meta:in_album and meta:has_variants"),
+        Query(description="What GET /media searches by: also author:, category:, meta:in_album, meta:has_variants"),
     ] = False,
 ) -> TagList:
     is_hidden = restrictions.is_tag_hidden if restrictions.active else None
-    left_out, more = (), None
+    left_out, more = SHARED_NAMESPACES, None
     if for_search:
         left_out = REFUSED_NAMESPACES
         more = search.search_only_tags(restrictions.visible_media_filter(), restrictions.hidden_albums)

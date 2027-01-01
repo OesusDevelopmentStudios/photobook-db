@@ -172,6 +172,16 @@ class AlbumLibrary:
 
         return albums
 
+    def tags_of(self, album_ids: Collection[int], restrictions: Restrictions) -> list[str]:
+        """What to give media, or take off them, for them to be in these albums. Raises 404 not_found without saying
+        which album."""
+        tags = self._albums.tags_by_id(album_ids)
+        found = [tags[one] for one in album_ids if one in tags and self._find(tags[one], restrictions) is not None]
+        if len(found) != len(album_ids):
+            raise Problem(404, "not_found", "Not found", "One of the albums does not exist.")
+
+        return [str(TagName(ALBUM_NAMESPACE, tag)) for tag in found]
+
     def create(
         self,
         tag: str,

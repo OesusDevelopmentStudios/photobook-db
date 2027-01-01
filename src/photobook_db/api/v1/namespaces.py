@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from photobook_db.api.v1.dependencies import CurrentRestrictions, TagsServiceDependency
 from photobook_db.services.access import Restrictions
-from photobook_db.services.tags import NamespaceInfo, TagName
+from photobook_db.services.tags import SHARED_NAMESPACES, NamespaceInfo, TagName
 from photobook_db.utils.problems import problem_responses
 
 router = APIRouter(prefix="/namespaces", tags=["namespaces"])
@@ -28,9 +28,11 @@ class NamespaceList(BaseModel):
     items: list[NamespaceDetails]
 
 
-@router.get("", summary="All namespaces", responses=problem_responses(401))
+@router.get("", summary="The namespaces of tags", responses=problem_responses(401))
 def list_namespaces(restrictions: CurrentRestrictions, tags: TagsServiceDependency) -> NamespaceList:
-    return NamespaceList(items=[_namespace_details(namespace, restrictions) for namespace in tags.list_namespaces()])
+    """Not author and category, which only a search names like tags."""
+    namespaces = [one for one in tags.list_namespaces() if one.name not in SHARED_NAMESPACES]
+    return NamespaceList(items=[_namespace_details(namespace, restrictions) for namespace in namespaces])
 
 
 def _namespace_details(namespace: NamespaceInfo, restrictions: Restrictions) -> NamespaceDetails:
