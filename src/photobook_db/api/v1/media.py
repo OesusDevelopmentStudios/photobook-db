@@ -78,16 +78,22 @@ class MediaList(BaseModel):
 
 
 class BulkDeletion(BaseModel):
-    item_ids: list[Int64] = Field(min_length=1, max_length=1000)
+    media_ids: list[Int64] = Field(min_length=1, max_length=1000)
 
 
 class DeletedCount(BaseModel):
-    deleted: int = Field(description="How many photos and videos; an id given twice counts once")
+    deleted: int = Field(description="How many photos and videos, each variant you can see as one")
 
 
-class VariantLink(BaseModel):
+class MediaLink(BaseModel):
+    media_ids: list[Int64] = Field(
+        min_length=2, max_length=1000, description="The variants of the first one come first, then the next one's"
+    )
+
+
+class VariantOrder(BaseModel):
     item_ids: list[Int64] = Field(
-        min_length=2, max_length=1000, description="The first one becomes the first variant you see"
+        min_length=1, max_length=1000, description="All its variants that you can see, in their new order"
     )
 
 
@@ -211,8 +217,7 @@ async def upload_media(
 
 @router.post(
     "/bulk-delete",
-    summary="Delete photos and videos, one or many, all or nothing: hidden at once; an admin can undo it for "
-    "some days (7, unless the admin changes it), then it is deleted for good",
+    summary="Delete photos and videos with all their variants, one or many, all or nothing",
     responses=problem_responses(401, 403, 404, 422),
 )
 def delete_many(
@@ -221,24 +226,27 @@ def delete_many(
     restrictions: CurrentRestrictions,
     deletions: DeletionsServiceDependency,
 ) -> DeletedCount:
-    """403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user."""
-    return DeletedCount(deleted=deletions.delete_media(deletion.item_ids, authentication.user, restrictions))
+    """Hidden at once; an admin can undo it for some days (7, unless the admin changes it), then it is deleted for good.
+    403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user."""
+    return DeletedCount(deleted=deletions.delete_whole_media(deletion.media_ids, authentication.user, restrictions))
 
 
 @router.post(
-    "/variants",
-    summary="Link photos and videos as variants of each other, all or nothing",
-    description="Each keeps its own tags. Those that have variants already bring them along.",
-    responses=problem_responses(401, 404, 422),
+    "/link",
+    summary="Make photos and videos variants of each other, all or nothing",
+    description="They become one, in all their albums, with the first one's variants first; each variant keeps its "
+    "own tags. One without authors gets the others', and so with the category. If they differ in these: 409 "
+    "variants_differ, whose `namespaces` names what differs, `author` or `category` or both.",
+    responses=problem_responses(401, 404, 409, 422),
 )
-def link_variants(
-    link: VariantLink,
+def link_media(
+    link: MediaLink,
     restrictions: CurrentRestrictions,
     media_service: MediaServiceDependency,
     variants: VariantsServiceDependency,
     album_library: AlbumLibraryDependency,
 ) -> MediaWithVariants:
-    linked = media_service.get_media_list(variants.link(link.item_ids, restrictions))
+    linked = media_service.get_media_list(variants.link_media(link.media_ids, restrictions))
     return _with_variants(linked, restrictions, variants, album_library)
 
 
@@ -254,6 +262,20 @@ def get_media(
 ) -> MediaWithVariants:
     records = media_service.get_media_list(variants.variants_of(media_id, restrictions))
     return _with_variants(records, restrictions, variants, album_library)
+
+
+@router.post(
+    "/{media_id}/order",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Order its variants, for everyone",
+    description="The first one is shown for it. 409 variants_changed if `item_ids` are not exactly the variants you "
+    "can see, as when another was linked meanwhile.",
+    responses=problem_responses(401, 404, 409, 422),
+)
+def order_variants(
+    media_id: Int64, order: VariantOrder, restrictions: CurrentRestrictions, variants: VariantsServiceDependency
+) -> None:
+    variants.set_order(media_id, order.item_ids, restrictions)
 
 
 def _parse_metadata(metadata_json: bytes) -> UploadMetadata:

@@ -15,8 +15,8 @@ from sqlalchemy import update
 from photobook_db.db.models import MediaItem
 
 from ...helpers import (
-    PASSWORD, album_id, album_path, change_tags, delete_media, jpeg_bytes, make_video, media_id_of, restrict, upload,
-    upload_jpeg,
+    PASSWORD, album_id, album_path, change_tags, delete_item, jpeg_bytes, link_media, make_video, media_id_of, restrict,
+    upload, upload_jpeg,
 )
 from .conftest import token_headers
 
@@ -43,8 +43,9 @@ class Library:
         self.link("red", "green", "blue")
 
     def link(self, *colours: str) -> None:
-        body = {"item_ids": [self.ids[colour] for colour in colours]}
-        assert self.client.post("/api/v1/media/variants", json=body, headers=self.admin).status_code == 200
+        """The media these are in"""
+        item_ids = [self.ids[colour] for colour in colours]
+        assert link_media(self.client, self.admin, *item_ids).status_code == 200
 
     def tag(self, colours: Iterable[str], *tags: str) -> None:
         """One after the other: an album has them in this order."""
@@ -138,9 +139,9 @@ def test_groups_do_not_mix(library: Library) -> None:
 
 
 def test_a_deleted_variant_lets_the_next_one_show(client: TestClient, library: Library) -> None:
-    deleted = delete_media(client, library.limited, library.ids["green"])
+    deleted = delete_item(client, library.limited, library.ids["green"])
 
-    assert deleted.status_code == 200
+    assert deleted.status_code == 204
     assert library.found(library.limited) == ["yellow", "blue", "grey"]
     assert library.found() == ["red", "yellow", "grey"]
 
@@ -194,7 +195,7 @@ def test_variants_the_user_does_not_see_are_no_variants(client: TestClient, libr
     assert library.found(library.limited, q="meta:has_variants") == ["green"]  # with the blue one
     assert library.found(library.limited, q="-meta:has_variants") == ["yellow", "grey"]
 
-    assert delete_media(client, library.limited, library.ids["blue"]).status_code == 200
+    assert delete_item(client, library.limited, library.ids["blue"]).status_code == 204
 
     assert library.found(library.limited, q="meta:has_variants") == []
     assert library.found(library.limited, q="-meta:has_variants") == ["yellow", "green", "grey"]
@@ -231,7 +232,7 @@ def test_suggests_what_a_search_knows(
 
 
 def test_suggests_no_variants_the_user_does_not_see(client: TestClient, library: Library) -> None:
-    assert delete_media(client, library.limited, library.ids["blue"]).status_code == 200
+    assert delete_item(client, library.limited, library.ids["blue"]).status_code == 204
 
     params = {"prefix": "meta:has_variants", "for_search": True}
     [item] = client.get("/api/v1/tags", params=params, headers=library.limited).json()["items"]
@@ -251,14 +252,14 @@ def test_a_media_gives_the_variants_the_user_sees(client: TestClient, library: L
     assert library.variants(library.media("red", library.limited)) == ["green", "green", "blue"]
     assert library.variants(library.media("grey")) == ["grey", "grey"]
 
-    delete_media(client, library.limited, library.ids["green"])
+    delete_item(client, library.limited, library.ids["green"])
 
     assert library.variants(library.media("red")) == ["red", "red", "blue"]
     assert library.variants(library.media("red", library.limited)) == ["blue", "blue"]  # nothing tells of the red one
 
 
 def test_a_deleted_variant_uploaded_again_is_back_among_them(client: TestClient, library: Library) -> None:
-    delete_media(client, library.limited, library.ids["green"])
+    delete_item(client, library.limited, library.ids["green"])
 
     item = upload(client, library.admin, jpeg_bytes("green", (8, 8))).json()
 
@@ -328,9 +329,7 @@ def test_albums_of_one_name_have_the_labels_of_the_album_list(client: TestClient
 
 
 def test_linking_gives_the_media(client: TestClient, library: Library) -> None:
-    body = {"item_ids": [library.ids["grey"], library.ids["blue"]]}
-
-    linked = client.post("/api/v1/media/variants", json=body, headers=library.limited)
+    linked = link_media(client, library.limited, library.ids["grey"], library.ids["blue"])
 
     assert library.variants(linked.json()) == ["grey", "grey", "green", "blue"]
     assert linked.json() == library.media("grey", library.limited)

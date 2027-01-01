@@ -165,11 +165,18 @@ class MediaService:
         return self.get_media(item_id)
 
     def change_tags_of_many(
-        self, item_ids: list[int], add_tags: list[str], remove_tags: list[str], restrictions: Restrictions
-    ) -> int:
-        """One transaction: if anything fails, nothing changes; files are moved after the commit. Media the user is
-        restricted from count as unknown. Raises 404 not_found without saying which id, 422 invalid_tag (also if a media
-        item would become restricted), or 422 tag_read_only for a tag only the server sets."""
+        self,
+        item_ids: list[int],
+        add_tags: list[str],
+        remove_tags: list[str],
+        restrictions: Restrictions,
+        include_variants: bool = False,
+    ) -> list[int]:
+        """One transaction: if anything fails, nothing changes; files are moved after the commit. include_variants: the
+        other variants the user sees change too; nothing tells of those they do not. Gives the ids of all these, those
+        of item_ids first, each once. Media the user is restricted from count as unknown. Raises 404 not_found without
+        saying which id, 422 invalid_tag (also if a media item would become restricted), or 422 tag_read_only for a tag
+        only the server sets."""
         additions = self._tags.resolve_tags(add_tags)
         removals = set(self._tags.with_stored_owners(self._tags.parse_tags(remove_tags)))
         self._tags.check_user_editable(removals)
@@ -177,11 +184,15 @@ class MediaService:
         removals = set(restrictions.visible_tags(removals))  # a hidden album keeps its media, and nothing tells
         unique_ids = list(dict.fromkeys(item_ids))
         with self._database.session() as session:
-            item_rows = session.scalars(
-                select(MediaItem).where(MediaItem.id.in_(unique_ids), restrictions.visible_media_filter())
-            ).all()
+            visible = select(MediaItem).where(restrictions.visible_media_filter())
+            item_rows = session.scalars(visible.where(MediaItem.id.in_(unique_ids))).all()
             if len(item_rows) != len(unique_ids):
                 raise Problem(404, "not_found", "Not found", "One of the photos or videos does not exist.")
+
+            if include_variants:
+                of_media = MediaItem.media_id.in_({media.media_id for media in item_rows})
+                item_rows = session.scalars(visible.where(of_media).order_by(MediaItem.media_id, MediaItem.rank)).all()
+                unique_ids = list(dict.fromkeys([*unique_ids, *(media.id for media in item_rows)]))
 
             changed_ids = self.change_tags_in(
                 session, item_rows, unique_ids, additions, removals, restrictions.check_tags_allowed, by="user"
@@ -189,7 +200,7 @@ class MediaService:
             session.commit()
 
         self.move_files_to_layout(changed_ids)
-        return len(unique_ids)
+        return unique_ids
 
     def set_meta_tags(self, item_id: int, meta_tags: list[TagName]) -> None:
         """The file's; its year stays. No restrictions apply: they describe the file, and no user asked for them. Raises

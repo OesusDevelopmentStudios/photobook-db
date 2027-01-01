@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from photobook_db.api.v1.dependencies import (
     CurrentAuthentication,
     CurrentRestrictions,
+    DeletionsServiceDependency,
     FileRestrictions,
     MediaServiceDependency,
     PreviewsServiceDependency,
@@ -128,10 +129,13 @@ class BulkTagChanges(BaseModel):
     item_ids: list[Int64] = Field(min_length=1, max_length=1000)
     add_tags: list[str] = Field(default=[], max_length=200, examples=[["author:sample_artist"]])
     remove_tags: list[str] = Field(default=[], max_length=200, examples=[["general:summer"]])
+    include_variants: bool = Field(default=False, description="Also change their other variants that you can see")
 
 
 class ChangedItems(BaseModel):
-    items: list[Item] = Field(description="Every one of the request, in its order, as it is now")
+    items: list[Item] = Field(
+        description="Every one of the request, in its order, then the variants included; as they are now"
+    )
 
 
 class Rotation(BaseModel):
@@ -152,8 +156,10 @@ class RotationSupport(BaseModel):
 def change_tags_of_many(
     changes: BulkTagChanges, restrictions: CurrentRestrictions, media_service: MediaServiceDependency
 ) -> ChangedItems:
-    media_service.change_tags_of_many(changes.item_ids, changes.add_tags, changes.remove_tags, restrictions)
-    records = media_service.get_media_list(list(dict.fromkeys(changes.item_ids)))
+    changed_ids = media_service.change_tags_of_many(
+        changes.item_ids, changes.add_tags, changes.remove_tags, restrictions, changes.include_variants
+    )
+    records = media_service.get_media_list(changed_ids)
     return ChangedItems(items=[to_item(record, restrictions) for record in records])
 
 
@@ -194,15 +200,20 @@ def get_item(item_id: Int64, restrictions: CurrentRestrictions, media_service: M
     return to_item(media_service.get_visible_media(item_id, restrictions), restrictions)
 
 
-@router.post(
-    "/{item_id}/first",
+@router.delete(
+    "/{item_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Make this the first of its variants, for everyone",
-    description="It goes ahead of all variants you can see. Without other variants, nothing changes.",
-    responses=problem_responses(401, 404, 422),
+    summary="Delete one variant; the others stay",
+    responses=problem_responses(401, 403, 404, 422),
 )
-def put_variant_first(item_id: Int64, restrictions: CurrentRestrictions, variants: VariantsServiceDependency) -> None:
-    variants.put_first(item_id, restrictions)
+def delete_item(
+    item_id: Int64,
+    authentication: CurrentAuthentication,
+    restrictions: CurrentRestrictions,
+    deletions: DeletionsServiceDependency,
+) -> None:
+    """An admin can undo it, as for POST /media/bulk-delete. 403 delete_not_allowed without the delete permission."""
+    deletions.delete_media([item_id], authentication.user, restrictions)
 
 
 @router.post(

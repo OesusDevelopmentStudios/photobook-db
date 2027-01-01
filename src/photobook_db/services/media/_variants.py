@@ -57,47 +57,49 @@ class VariantsService:
         those the user sees, in their order. All or nothing: raises 404 not_found, without saying which id, for one the
         user cannot see, 409 variants_differ if they have other authors or categories, and 422 validation_error for
         fewer than two."""
-        unique_ids = list(dict.fromkeys(item_ids))
-        if len(unique_ids) < 2:
-            raise validation_error("body.item_ids", "At least two photos or videos")
-
+        unique_ids = _two_or_more(item_ids, "body.item_ids")
         with self._database.session() as session:
             lock_for_writing(session)
-            linked = order_when_linked(session, unique_ids, restrictions)
-            shared = _agreed_tags(session, linked)
-            changed_ids = self._media.join_variants(session, linked, shared)
-            session.commit()
+            linked, changed_ids = self._link_in(session, unique_ids, restrictions)
 
         self._media.move_files_to_layout(changed_ids)
         return visible_variants(linked)
 
+    def link_media(self, media_ids: list[int], restrictions: Restrictions) -> list[int]:
+        """link() for whole media: the variants of each stay in their order, those of the first one ahead."""
+        unique_ids = _two_or_more(media_ids, "body.media_ids")
+        with self._database.session() as session:
+            lock_for_writing(session)
+            firsts = [_seen(variants_in(session, media_id, restrictions))[0] for media_id in unique_ids]
+            linked, changed_ids = self._link_in(session, firsts, restrictions)
+
+        self._media.move_files_to_layout(changed_ids)
+        return visible_variants(linked)
+
+    def _link_in(
+        self, session: Session, item_ids: list[int], restrictions: Restrictions
+    ) -> tuple[list[Member], list[int]]:
+        """Commits. Gives all variants, also those the user cannot see, and the ids of the items whose tags changed."""
+        linked = order_when_linked(session, item_ids, restrictions)
+        changed_ids = self._media.join_variants(session, linked, _agreed_tags(session, linked))
+        session.commit()
+        return linked, changed_ids
+
     def set_order(self, media_id: int, item_ids: list[int], restrictions: Restrictions) -> None:
-        """item_ids: all variants the user sees, in their new order. The others keep their places. Raises 404 not_found
-        for a media the user sees nothing of, and 409 variants_changed if these are not the ones they see."""
+        """item_ids: all variants the user sees, in their new order. The others keep their places; nothing changes if
+        they have this order already. Raises 404 not_found for a media the user sees nothing of, and 409
+        variants_changed if these are not the ones they see."""
         with self._database.session() as session:
             lock_for_writing(session)
             variants = variants_in(session, media_id, restrictions)
-            if sorted(item_ids) != sorted(_seen(variants)):
+            seen_ids = _seen(variants)
+            if sorted(item_ids) != sorted(seen_ids):
                 detail = "Look at them again, then order them."
                 raise Problem(409, "variants_changed", "The variants have changed", detail)
 
-            save_order(session, media_id, in_new_order(variants, item_ids))
-            session.commit()
-
-    def put_first(self, item_id: int, restrictions: Restrictions) -> list[int]:
-        """Ahead of all variants the user sees. Gives them in their order, or none if there is no other: then nothing
-        changes. Raises 404 not_found."""
-        with self._database.session() as session:
-            lock_for_writing(session)
-            variants = all_variants(session, item_id, restrictions)
-            visible_ids = visible_variants(variants)
-            if visible_ids:
-                visible_ids.remove(item_id)
-                visible_ids.insert(0, item_id)
-                save_order(session, variants[0].media_id, in_new_order(variants, visible_ids))
+            if item_ids != seen_ids:
+                save_order(session, media_id, in_new_order(variants, item_ids))
                 session.commit()
-
-        return visible_ids
 
     def unlink(self, item_id: int, restrictions: Restrictions) -> None:
         """It becomes a media of its own, with the same authors and category, and right behind the others in their
@@ -117,6 +119,15 @@ class VariantsService:
                 set_authors_and_category(session, own_media.id, shared_tags_of(session, media_id))
                 place_behind(session, own_media.id, media_id)
                 session.commit()
+
+
+def _two_or_more(ids: list[int], field: str) -> list[int]:
+    """Each once. Raises 422 validation_error for fewer."""
+    unique_ids = list(dict.fromkeys(ids))
+    if len(unique_ids) < 2:
+        raise validation_error(field, "At least two photos or videos")
+
+    return unique_ids
 
 
 def _seen(variants: list[Member]) -> list[int]:

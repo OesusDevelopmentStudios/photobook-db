@@ -6,7 +6,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from ...helpers import restrict, shown_ids, upload_jpeg
+from ...helpers import delete_item, restrict, shown_ids, upload_jpeg
 from .conftest import log_in
 
 
@@ -212,6 +212,5 @@ def test_a_studios_suggestion_counts_each_item_once(
 
     assert count() == 3
     deleter = log_in(client, "deleter", may_delete_media=True)
-    deleted = client.post("/api/v1/media/bulk-delete", json={"item_ids": [games["studio"]]}, headers=deleter)
-    assert deleted.status_code == 200, deleted.text
+    assert delete_item(client, deleter, games["studio"]).status_code == 204
     assert count() == 2

@@ -16,7 +16,8 @@ from photobook_db.services.auth import Role
 from photobook_db.services.tags import TagName
 
 from ...helpers import (
-    PASSWORD, album_id, album_path, change_tags, jpeg_bytes, make_video, media_id_of, restrict, shown_ids, upload,
+    PASSWORD, album_id, album_path, change_tags, delete_item, delete_media, jpeg_bytes, link_media, make_video,
+    media_id_of, restrict, shown_ids, upload,
 )
 from .conftest import log_in, token_headers
 
@@ -188,8 +189,19 @@ def check_albums_leave_it_out(client: TestClient, setup: Setup) -> None:
 
 
 def check_linking_refuses(client: TestClient, setup: Setup) -> None:
-    body = {"item_ids": [setup.safe_id, setup.private_id]}
-    assert client.post("/api/v1/media/variants", json=body, headers=setup.restricted_user).status_code == 404
+    assert link_media(client, setup.restricted_user, setup.safe_id, setup.private_id).status_code == 404
+
+
+def check_order_refuses(client: TestClient, setup: Setup) -> None:
+    """A media the user sees nothing of is unknown, and an unseen variant is none of those to order."""
+    path = f"/api/v1/media/{media_id_of(client.app.state.database, setup.private_id)}/order"
+    order = {"item_ids": [setup.private_id]}
+    assert client.post(path, json=order, headers=setup.restricted_user).status_code == 404
+
+    assert link_media(client, setup.admin, setup.private_id, setup.safe_id).status_code == 200
+    for item_ids, status in (([setup.safe_id], 204), ([setup.safe_id, setup.private_id], 409)):
+        order = {"item_ids": item_ids}
+        assert client.post(path, json=order, headers=setup.restricted_user).status_code == status
 
 
 def check_variants_leave_it_out(client: TestClient, setup: Setup) -> None:
@@ -197,8 +209,7 @@ def check_variants_leave_it_out(client: TestClient, setup: Setup) -> None:
     hidden_media = media_id_of(client.app.state.database, setup.private_id)
     assert client.get(f"/api/v1/media/{hidden_media}", headers=setup.restricted_user).status_code == 404
     third_id = upload(client, setup.admin, jpeg_bytes("yellow", (8, 8)), tags=[]).json()["id"]
-    body = {"item_ids": [setup.private_id, setup.safe_id, third_id]}
-    assert client.post("/api/v1/media/variants", json=body, headers=setup.admin).status_code == 200
+    assert link_media(client, setup.admin, setup.private_id, setup.safe_id, third_id).status_code == 200
 
     path = f"/api/v1/media/{media_id_of(client.app.state.database, setup.safe_id)}"
     media = client.get(path, headers=setup.restricted_user).json()
@@ -208,9 +219,14 @@ def check_variants_leave_it_out(client: TestClient, setup: Setup) -> None:
 
 def check_bulk_delete_refuses(client: TestClient, setup: Setup) -> None:
     client.app.state.auth.update_user(setup.restricted_user_id, may_delete_media=True)
-    body = {"item_ids": [setup.safe_id, setup.private_id]}
-    assert client.post("/api/v1/media/bulk-delete", json=body, headers=setup.restricted_user).status_code == 404
+    assert delete_media(client, setup.restricted_user, setup.safe_id, setup.private_id).status_code == 404
     assert client.get(f"/api/v1/items/{setup.safe_id}", headers=setup.admin).status_code == 200  # all or nothing
+
+
+def check_deleting_refuses(client: TestClient, setup: Setup) -> None:
+    client.app.state.auth.update_user(setup.restricted_user_id, may_delete_media=True)
+    assert delete_item(client, setup.restricted_user, setup.private_id).status_code == 404
+    assert client.get(f"/api/v1/items/{setup.private_id}", headers=setup.admin).status_code == 200
 
 
 def check_album_move_refuses(client: TestClient, setup: Setup) -> None:
@@ -328,9 +344,10 @@ ACCESS_RULES = {
     ("POST", "/api/v1/media"): check_upload_refuses,
     ("POST", "/api/v1/items/bulk-tags"): check_bulk_refuses,
     ("POST", "/api/v1/media/bulk-delete"): check_bulk_delete_refuses,
-    ("POST", "/api/v1/media/variants"): check_linking_refuses,
+    ("POST", "/api/v1/media/link"): check_linking_refuses,
     ("GET", "/api/v1/media/{media_id}"): check_variants_leave_it_out,
-    ("POST", "/api/v1/items/{item_id}/first"): expect_not_found("POST", "/api/v1/items/{item_id}/first"),
+    ("POST", "/api/v1/media/{media_id}/order"): check_order_refuses,
+    ("DELETE", "/api/v1/items/{item_id}"): check_deleting_refuses,
     ("POST", "/api/v1/items/{item_id}/unlink"): expect_not_found("POST", "/api/v1/items/{item_id}/unlink"),
     ("GET", "/api/v1/items/{item_id}"): expect_not_found("GET", "/api/v1/items/{item_id}"),
     ("GET", "/api/v1/items/{item_id}/tag-counts"): expect_not_found("GET", "/api/v1/items/{item_id}/tag-counts"),

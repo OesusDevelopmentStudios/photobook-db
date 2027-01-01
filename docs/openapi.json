@@ -595,8 +595,8 @@
         "tags": [
           "media"
         ],
-        "summary": "Delete photos and videos, one or many, all or nothing: hidden at once; an admin can undo it for some days (7, unless the admin changes it), then it is deleted for good",
-        "description": "403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user.",
+        "summary": "Delete photos and videos with all their variants, one or many, all or nothing",
+        "description": "Hidden at once; an admin can undo it for some days (7, unless the admin changes it), then it is deleted for good.\n403 delete_not_allowed without the delete permission; 404 if any of them is unknown or hidden for the user.",
         "operationId": "delete_many_api_v1_media_bulk_delete_post",
         "requestBody": {
           "content": {
@@ -667,19 +667,19 @@
         ]
       }
     },
-    "/api/v1/media/variants": {
+    "/api/v1/media/link": {
       "post": {
         "tags": [
           "media"
         ],
-        "summary": "Link photos and videos as variants of each other, all or nothing",
-        "description": "Each keeps its own tags. Those that have variants already bring them along.",
-        "operationId": "link_variants_api_v1_media_variants_post",
+        "summary": "Make photos and videos variants of each other, all or nothing",
+        "description": "They become one, in all their albums, with the first one's variants first; each variant keeps its own tags. One without authors gets the others', and so with the category. If they differ in these: 409 variants_differ, whose `namespaces` names what differs, `author` or `category` or both.",
+        "operationId": "link_media_api_v1_media_link_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/VariantLink"
+                "$ref": "#/components/schemas/MediaLink"
               }
             }
           },
@@ -707,6 +707,16 @@
             }
           },
           "404": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": {
@@ -780,6 +790,88 @@
             "description": "Problem details (RFC 9457)"
           },
           "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          }
+        }
+      }
+    },
+    "/api/v1/media/{media_id}/order": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Order its variants, for everyone",
+        "description": "The first one is shown for it. 409 variants_changed if `item_ids` are not exactly the variants you can see, as when another was linked meanwhile.",
+        "operationId": "order_variants_api_v1_media__media_id__order_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariantOrder"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "409": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1081,16 +1173,14 @@
             "description": "Problem details (RFC 9457)"
           }
         }
-      }
-    },
-    "/api/v1/items/{item_id}/first": {
-      "post": {
+      },
+      "delete": {
         "tags": [
           "items"
         ],
-        "summary": "Make this the first of its variants, for everyone",
-        "description": "It goes ahead of all variants you can see. Without other variants, nothing changes.",
-        "operationId": "put_variant_first_api_v1_items__item_id__first_post",
+        "summary": "Delete one variant; the others stay",
+        "description": "An admin can undo it, as for POST /media/bulk-delete. 403 delete_not_allowed without the delete permission.",
+        "operationId": "delete_item_api_v1_items__item_id__delete",
         "security": [
           {
             "HTTPBearer": []
@@ -1113,6 +1203,16 @@
             "description": "Successful Response"
           },
           "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemModel"
+                }
+              }
+            },
+            "description": "Problem details (RFC 9457)"
+          },
+          "403": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3270,7 +3370,7 @@
       },
       "BulkDeletion": {
         "properties": {
-          "item_ids": {
+          "media_ids": {
             "items": {
               "type": "integer",
               "format": "int64"
@@ -3278,12 +3378,12 @@
             "type": "array",
             "maxItems": 1000,
             "minItems": 1,
-            "title": "Item Ids"
+            "title": "Media Ids"
           }
         },
         "type": "object",
         "required": [
-          "item_ids"
+          "media_ids"
         ],
         "title": "BulkDeletion"
       },
@@ -3326,6 +3426,12 @@
                 "general:summer"
               ]
             ]
+          },
+          "include_variants": {
+            "type": "boolean",
+            "title": "Include Variants",
+            "description": "Also change their other variants that you can see",
+            "default": false
           }
         },
         "type": "object",
@@ -3342,7 +3448,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Every one of the request, in its order, as it is now"
+            "description": "Every one of the request, in its order, then the variants included; as they are now"
           }
         },
         "type": "object",
@@ -3379,7 +3485,7 @@
           "deleted": {
             "type": "integer",
             "title": "Deleted",
-            "description": "How many photos and videos; an id given twice counts once"
+            "description": "How many photos and videos, each variant you can see as one"
           }
         },
         "type": "object",
@@ -3857,6 +3963,26 @@
           "video"
         ],
         "title": "MediaKind"
+      },
+      "MediaLink": {
+        "properties": {
+          "media_ids": {
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 2,
+            "title": "Media Ids",
+            "description": "The variants of the first one come first, then the next one's"
+          }
+        },
+        "type": "object",
+        "required": [
+          "media_ids"
+        ],
+        "title": "MediaLink"
       },
       "MediaList": {
         "properties": {
@@ -4694,7 +4820,7 @@
         ],
         "title": "ValidationProblemModel"
       },
-      "VariantLink": {
+      "VariantOrder": {
         "properties": {
           "item_ids": {
             "items": {
@@ -4703,16 +4829,16 @@
             },
             "type": "array",
             "maxItems": 1000,
-            "minItems": 2,
+            "minItems": 1,
             "title": "Item Ids",
-            "description": "The first one becomes the first variant you see"
+            "description": "All its variants that you can see, in their new order"
           }
         },
         "type": "object",
         "required": [
           "item_ids"
         ],
-        "title": "VariantLink"
+        "title": "VariantOrder"
       },
       "VideoDetails": {
         "properties": {

@@ -20,7 +20,7 @@ from photobook_db.db.models import Deletion, MediaItem
 from photobook_db.services.auth import Role
 from photobook_db.services.media import DeletionInfo
 
-from ..helpers import PASSWORD, jpeg_bytes, make_video, upload, upload_jpeg
+from ..helpers import PASSWORD, delete_media, jpeg_bytes, make_video, upload, upload_jpeg
 from .conftest import post
 from .test_menu import current_section
 
@@ -45,7 +45,7 @@ def upload_to_trip(client: TestClient, headers: dict[str, str], colour: str) -> 
 
 
 def delete(client: TestClient, headers: dict[str, str], media_ids: list[int]) -> None:
-    response = client.post("/api/v1/media/bulk-delete", json={"item_ids": media_ids}, headers=headers)
+    response = delete_media(client, headers, *media_ids)
     assert response.status_code == 200
 
 

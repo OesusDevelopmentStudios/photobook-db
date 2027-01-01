@@ -230,7 +230,7 @@ def test_an_unknown_item_is_not_found(
         ("GET", f"/items/{2**63}", None, "path.item_id"),
         ("GET", f"/media?sort=random&seed={2**63}", None, "query.seed"),
         ("POST", "/items/bulk-tags", {"item_ids": [2**63], "add_tags": ["beach"]}, "body.item_ids.0"),
-        ("POST", "/media/bulk-delete", {"item_ids": [-(2**63) - 1]}, "body.item_ids.0"),
+        ("POST", "/media/bulk-delete", {"media_ids": [-(2**63) - 1]}, "body.media_ids.0"),
     ],
     ids=["a media's id in the path", "an item's id in the path", "the seed", "a bulk change", "a bulk deletion"],
 )
@@ -679,14 +679,12 @@ def test_bulk_with_an_unknown_id_changes_nothing(
     assert "album:trip" not in client.get(f"/api/v1/items/{uploaded['id']}", headers=user_headers).json()["tags"]
 
 
-@pytest.mark.parametrize("route", ["items/bulk-tags", "media/bulk-delete"])
-@pytest.mark.parametrize("item_ids", [[], list(range(1, 1002))], ids=["none", "over 1000"])
-def test_bulk_takes_1_to_1000_items(
-    client: TestClient, user_headers: dict[str, str], route: str, item_ids: list[int]
+@pytest.mark.parametrize("route, field", [("items/bulk-tags", "item_ids"), ("media/bulk-delete", "media_ids")])
+@pytest.mark.parametrize("ids", [[], list(range(1, 1002))], ids=["none", "over 1000"])
+def test_bulk_takes_1_to_1000(
+    client: TestClient, user_headers: dict[str, str], route: str, field: str, ids: list[int]
 ) -> None:
-    body = {"item_ids": item_ids} | ({"add_tags": ["x"]} if route == "items/bulk-tags" else {})
-
-    response = client.post(f"/api/v1/{route}", json=body, headers=user_headers)
+    response = client.post(f"/api/v1/{route}", json={field: ids}, headers=user_headers)
 
     assert response.status_code == 422
-    assert response.json()["errors"][0]["field"] == "body.item_ids"
+    assert response.json()["errors"][0]["field"] == f"body.{field}"

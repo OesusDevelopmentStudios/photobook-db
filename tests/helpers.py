@@ -194,8 +194,23 @@ def change_tags(
     return client.post("/api/v1/items/bulk-tags", json=body, headers=headers)
 
 
-def delete_media(client: TestClient, headers: dict[str, str] | None, *media_ids: int) -> Response:
-    return client.post("/api/v1/media/bulk-delete", json={"item_ids": list(media_ids)}, headers=headers)
+def delete_item(client: TestClient, headers: dict[str, str] | None, item_id: int) -> Response:
+    """Without its other variants"""
+    return client.delete(f"/api/v1/items/{item_id}", headers=headers)
+
+
+def delete_media(client: TestClient, headers: dict[str, str] | None, *item_ids: int) -> Response:
+    """All of the media these are in"""
+    return client.post("/api/v1/media/bulk-delete", json=_their_media(client, item_ids), headers=headers)
+
+
+def link_media(client: TestClient, headers: dict[str, str] | None, *item_ids: int) -> Response:
+    """All of the media these are in"""
+    return client.post("/api/v1/media/link", json=_their_media(client, item_ids), headers=headers)
+
+
+def _their_media(client: TestClient, item_ids: Iterable[int]) -> dict[str, list[int]]:
+    return {"media_ids": [media_id_of(client.app.state.database, item_id) for item_id in item_ids]}
 
 
 def wait_for_job(jobs: JobsService, job_id: int) -> JobInfo:

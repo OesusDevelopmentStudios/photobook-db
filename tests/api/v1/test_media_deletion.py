@@ -17,7 +17,7 @@ from photobook_db.services.auth import AuthService, Role
 from photobook_db.services.tags import TagName
 from photobook_db.utils.time import utc_now
 
-from ...helpers import change_tags, delete_media, jpeg_bytes, restrict
+from ...helpers import change_tags, delete_item, delete_media, jpeg_bytes, link_media, restrict
 from .conftest import log_in
 
 COLOURS = ("red", "green", "blue")
@@ -69,13 +69,33 @@ def test_deletes_one(client: TestClient, deleter: dict[str, str], media_ids: lis
 
 
 def test_deletes_many_as_one_deletion(client: TestClient, deleter: dict[str, str], media_ids: list[int]) -> None:
-    body = {"item_ids": [media_ids[0], media_ids[2], media_ids[0]]}
-
-    response = client.post("/api/v1/media/bulk-delete", json=body, headers=deleter)
+    response = delete_media(client, deleter, media_ids[0], media_ids[2], media_ids[0])
 
     assert (response.status_code, response.json()) == (200, {"deleted": 2})
     assert [exists(client, deleter, media_id) for media_id in media_ids] == [False, True, False]
     assert deletions(client) == [2]
+
+
+def test_a_media_goes_with_all_its_variants(
+    client: TestClient, deleter: dict[str, str], media_ids: list[int]
+) -> None:
+    link_media(client, deleter, *media_ids[:2])
+
+    response = delete_media(client, deleter, media_ids[0])
+
+    assert (response.status_code, response.json()) == (200, {"deleted": 2})
+    assert [exists(client, deleter, media_id) for media_id in media_ids] == [False, False, True]
+    assert deletions(client) == [2]
+
+
+def test_one_variant_goes_alone(client: TestClient, deleter: dict[str, str], media_ids: list[int]) -> None:
+    link_media(client, deleter, *media_ids[:2])
+
+    response = delete_item(client, deleter, media_ids[0])
+
+    assert (response.status_code, response.content) == (204, b"")
+    assert [exists(client, deleter, media_id) for media_id in media_ids] == [False, True, True]
+    assert delete_item(client, deleter, media_ids[0]).status_code == 404
 
 
 @pytest.mark.parametrize("role", [Role.USER, Role.ADMIN])
@@ -86,7 +106,8 @@ def test_without_the_permission_nothing_is_deleted(
     headers = log_in(client, "someone", role)
 
     assert is_refused(delete_media(client, headers, media_ids[0]))
-    assert is_refused(client.post("/api/v1/media/bulk-delete", json={"item_ids": media_ids}, headers=headers))
+    assert is_refused(delete_media(client, headers, *media_ids))
+    assert is_refused(delete_item(client, headers, media_ids[0]))
     assert all(exists(client, deleter, media_id) for media_id in media_ids)
 
 
@@ -109,7 +130,7 @@ def upload_again(client: TestClient, headers: dict[str, str], colour: str, tags:
 def test_an_upload_of_a_deleted_file_brings_it_back(
     client: TestClient, deleter: dict[str, str], media_ids: list[int]
 ) -> None:
-    client.post("/api/v1/media/bulk-delete", json={"item_ids": media_ids[:2]}, headers=deleter)
+    delete_media(client, deleter, *media_ids[:2])
 
     response = upload_again(client, deleter, COLOURS[0], ["beach"])
 

@@ -18,7 +18,7 @@ from photobook_db.services.auth import Role
 from photobook_db.services.auto_tagging import Fingerprints
 from photobook_db.services.auto_tagging._fingerprints import DuplicatePair
 
-from ..helpers import PASSWORD, change_tags, jpeg_bytes, make_video, media_id_of, upload_jpeg
+from ..helpers import PASSWORD, change_tags, delete_item, jpeg_bytes, make_video, media_id_of, upload_jpeg
 from .conftest import Edition, post
 from .test_menu import current_section, sections_in
 
@@ -209,7 +209,7 @@ def test_the_files_are_for_the_admin_and_not_of_deleted_media(
 ) -> None:
     browser = edition.browser
     kept, deleted = media_ids[:2]
-    browser.post("/api/v1/media/bulk-delete", json={"item_ids": [deleted]}, headers=app_user)
+    delete_item(browser, app_user, deleted)
 
     file = browser.get(f"/admin/duplicates/media/{kept}/file")
     assert (file.status_code, file.content) == (200, jpeg_bytes("red", (8, 8)))

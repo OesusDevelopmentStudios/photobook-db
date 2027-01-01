@@ -14,7 +14,7 @@ from sqlalchemy import update
 from photobook_db.db.models import MediaItem
 from photobook_db.services.auth import Role, UserLimits
 
-from ...helpers import PASSWORD, album_id, jpeg_bytes, media_id_of, shown_ids, upload, upload_jpeg
+from ...helpers import PASSWORD, album_id, delete_item, jpeg_bytes, media_id_of, shown_ids, upload, upload_jpeg
 from .conftest import log_in, token_headers
 
 
@@ -65,8 +65,7 @@ def setup(client: TestClient) -> Setup:
 
 def delete(setup: Setup, media_id: int) -> None:
     editor = log_in(setup.client, "editor", may_delete_media=True)
-    response = setup.client.post("/api/v1/media/bulk-delete", json={"item_ids": [media_id]}, headers=editor)
-    assert response.status_code == 200
+    assert delete_item(setup.client, editor, media_id).status_code == 204
 
 
 def test_it_is_not_listed(setup: Setup) -> None:

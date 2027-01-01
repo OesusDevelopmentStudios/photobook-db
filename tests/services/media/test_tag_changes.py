@@ -29,7 +29,7 @@ class Library(LibraryServices):
     def change_tags(self, item_id: int, add_tags: list[str], remove_tags: list[str]) -> MediaRecord:
         return self.media.change_tags(item_id, add_tags, remove_tags, NO_RESTRICTIONS)
 
-    def change_tags_of_many(self, item_ids: list[int], add_tags: list[str], remove_tags: list[str]) -> int:
+    def change_tags_of_many(self, item_ids: list[int], add_tags: list[str], remove_tags: list[str]) -> list[int]:
         return self.media.change_tags_of_many(item_ids, add_tags, remove_tags, NO_RESTRICTIONS)
 
     def folder_of(self, record: MediaRecord) -> str:
@@ -227,11 +227,11 @@ def test_failed_move_keeps_the_tags_and_the_file_where_recorded(
 def test_changes_many_items_and_moves_their_files(library: Library) -> None:
     images = [library.add_media(colour, ("category:photo",)) for colour in ("red", "green", "blue")]
 
-    updated = library.change_tags_of_many(
+    changed_ids = library.change_tags_of_many(
         [image.id for image in images], add_tags=["author:sample_artist", "album:trip"], remove_tags=[]
     )
 
-    assert updated == 3
+    assert changed_ids == [image.id for image in images]
     for record in library.media.get_media_list([image.id for image in images]):
         assert tag_texts(record) == ["album:trip", "author:sample_artist", "category:photo"]
         assert library.folder_of(record) == "photo/sample_artist/2024"
@@ -252,7 +252,7 @@ def test_unknown_id_changes_none_of_the_items(library: Library) -> None:
 def test_repeated_ids_count_once(library: Library) -> None:
     image = library.add_media("red", ())
 
-    assert library.change_tags_of_many([image.id, image.id], add_tags=["summer"], remove_tags=[]) == 1
+    assert library.change_tags_of_many([image.id, image.id], add_tags=["summer"], remove_tags=[]) == [image.id]
 
 
 def test_items_that_already_have_the_tag_are_not_touched(library: Library) -> None:

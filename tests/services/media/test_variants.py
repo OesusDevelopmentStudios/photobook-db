@@ -50,7 +50,14 @@ class Library:
         return self.colours(self.variants.link([self.ids[colour] for colour in colours], restrictions))
 
     def put_first(self, colour: str, restrictions: Restrictions = EVERYTHING) -> list[str]:
-        return self.colours(self.variants.put_first(self.ids[colour], restrictions))
+        """Ahead of those the user sees, which it gives in their order then"""
+        others = [one for one in self.variants_of(colour, restrictions) if one != colour]
+        self.set_order(colour, *others, restrictions=restrictions)
+        return self.variants_of(colour, restrictions)
+
+    def link_media(self, *colours: str, restrictions: Restrictions = EVERYTHING) -> list[str]:
+        """The media these are in"""
+        return self.colours(self.variants.link_media([self.media_of(colour) for colour in colours], restrictions))
 
     def unlink(self, colour: str, restrictions: Restrictions = EVERYTHING) -> None:
         self.variants.unlink(self.ids[colour], restrictions)
@@ -205,27 +212,27 @@ def test_nothing_tells_of_variants_the_user_cannot_see(library: Library) -> None
     library.link("red", "green")
 
     assert library.variants_of("green", RESTRICTED) == ["green"]
-    assert library.put_first("green", RESTRICTED) == []
+    assert library.put_first("green", RESTRICTED) == ["green"]
     library.unlink("green", RESTRICTED)
 
     assert library.variants_of("green") == ["red", "green"]
 
 
-def test_put_first_moves_a_variant_ahead_of_the_others(library: Library) -> None:
+def test_a_variant_moves_ahead_of_the_others(library: Library) -> None:
     library.link("red", "green", "blue")
 
     assert library.put_first("blue") == ["blue", "red", "green"]
     assert library.variants_of("red") == ["blue", "red", "green"]
 
 
-def test_put_first_leaves_an_unseen_first_variant_in_its_place(library: Library) -> None:
+def test_an_unseen_first_variant_stays_first(library: Library) -> None:
     library.link("red", "green", "blue")
 
     assert library.put_first("blue", RESTRICTED) == ["blue", "green"]
     assert library.variants_of("green") == ["red", "blue", "green"]
 
 
-def test_put_first_goes_ahead_of_unseen_variants_that_are_not_first(library: Library) -> None:
+def test_a_new_first_variant_goes_ahead_of_unseen_ones_that_are_not_first(library: Library) -> None:
     library.link("green", "red", "blue")
 
     library.put_first("blue", RESTRICTED)
@@ -300,6 +307,33 @@ def test_linking_leaves_unseen_first_variants_ahead(library: Library) -> None:
     assert library.variants_of("green") == ["red", "purple", "yellow", "green", "blue"]
 
 
+def test_linked_media_keep_the_order_of_their_variants(library: Library) -> None:
+    library.link("green", "blue")
+    library.link("yellow", "red")
+
+    assert library.link_media("red", "blue") == ["yellow", "red", "green", "blue"]
+
+
+def test_linking_media_leaves_unseen_first_variants_ahead(library: Library) -> None:
+    library.link("red", "green", "blue")
+
+    assert library.link_media("yellow", "blue", restrictions=RESTRICTED) == ["yellow", "green", "blue"]
+    assert library.variants_of("green") == ["red", "yellow", "green", "blue"]
+
+
+def test_a_media_the_user_sees_nothing_of_cannot_be_linked(library: Library) -> None:
+    assert raised_problem(lambda: library.link_media("green", "red", restrictions=RESTRICTED)).status == 404
+    assert library.variants_of("green") == ["green"]
+
+
+def test_a_media_is_not_linked_to_itself(library: Library) -> None:
+    library.link("green", "blue")
+
+    problem = raised_problem(lambda: library.link_media("green", "blue"))
+
+    assert (problem.status, problem.code) == (422, "validation_error")
+
+
 def test_unlink_takes_out_one(library: Library) -> None:
     library.link("red", "green", "blue")
 
@@ -336,7 +370,7 @@ def test_with_only_deleted_variants_left_nothing_changes(library: Library) -> No
     library.link("green", "blue")
     deletion_id = library.delete("green")
 
-    assert library.put_first("blue") == []
+    assert library.put_first("blue") == ["blue"]
     library.unlink("blue")
     library.services.deletions.undo_deletion(deletion_id)
 
@@ -437,6 +471,39 @@ def test_each_variant_keeps_its_own_tags(library: Library) -> None:
     library.services.media.change_tags(library.ids["green"], ["summer"], [], EVERYTHING)
 
     assert "general:summer" not in map(str, library.services.media.get_media(library.ids["blue"]).tags)
+
+
+def has_summer(library: Library) -> list[str]:
+    records = library.services.media.get_media_list(list(library.ids.values()))
+    return library.colours([one.id for one in records if "general:summer" in map(str, one.tags)])
+
+
+def test_a_tag_goes_to_all_variants_the_user_sees(library: Library) -> None:
+    library.link("red", "green", "blue")
+    change = library.services.media.change_tags_of_many
+    named = [library.ids["yellow"], library.ids["blue"]]
+
+    changed_ids = change(named, ["summer"], [], RESTRICTED, include_variants=True)
+
+    assert library.colours(changed_ids) == ["yellow", "blue", "green"]  # not a word of the red one
+    assert has_summer(library) == ["green", "blue", "yellow"]
+
+    assert library.colours(change(named[1:], [], ["summer"], EVERYTHING, include_variants=True)) == [
+        "blue", "red", "green",
+    ]
+    assert has_summer(library) == ["yellow"]
+
+
+def test_an_unseen_item_has_no_variants_to_change(library: Library) -> None:
+    library.link("red", "green")
+    change = library.services.media.change_tags_of_many
+
+    problem = raised_problem(
+        lambda: change([library.ids["red"]], ["summer"], [], RESTRICTED, include_variants=True)
+    )
+
+    assert problem.status == 404
+    assert has_summer(library) == []
 
 
 def test_links_made_at_the_same_time_are_all_kept(library: Library) -> None:
