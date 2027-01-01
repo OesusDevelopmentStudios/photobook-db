@@ -1091,7 +1091,7 @@ def test_undoing_0_4_0_gives_back_the_0_3_3_database(database_path: Path, tmp_pa
     assert rows(database_path, "SELECT kind FROM job") == []
 
 
-RELEASE_0_5_0 = "0015_album_author"
+RELEASE_0_5_0 = "0016_album_distinct"
 # The tables that hold files or point to them, by their names in 0.4.0, with their names now
 RENAMED_TABLES = {
     "media": "media_item", "media_tag": "item_tag", "file_move": "file_move", "auto_tag_block": "auto_tag_block",
@@ -1534,6 +1534,15 @@ def test_the_update_to_0_5_0_chooses_no_authors_for_albums(database_path: Path) 
 
     assert rows(database_path, "SELECT DISTINCT authors_chosen FROM album") == [(0,)]
     assert rows(database_path, "SELECT * FROM album_author") == []
+
+
+def test_albums_are_told_to_be_different_once(database: Database) -> None:
+    """Stored in one order only, else a pair could be there twice."""
+    with pytest.raises(IntegrityError, match="order"), database.engine.begin() as connection:
+        for album_id in (1, 2):
+            values = {"id": album_id, "tag": f"album_{album_id}"}
+            connection.execute(text("INSERT INTO album (id, tag, name, created_at) VALUES (:id, :tag, '', 0)"), values)
+        connection.execute(text("INSERT INTO album_distinct (first_id, second_id) VALUES (2, 1)"))
 
 
 def test_a_new_server_has_no_cameras_to_read(database: Database, database_path: Path) -> None:

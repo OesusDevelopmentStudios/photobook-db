@@ -7,13 +7,15 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import Select, delete, func, insert, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from photobook_db.db import Database
 from photobook_db.db.models import (
-    ALBUM_NAME_MAX_LENGTH, Album, AlbumNamespace, AlbumTag, Author, Tag, album_author, album_tag_link,
+    ALBUM_NAME_MAX_LENGTH, Album, AlbumNamespace, AlbumTag, Author, Tag, album_author, album_distinct, album_tag_link,
 )
+from photobook_db.services.albums._changes import merge_albums
 from photobook_db.services.albums._ratings import album_level, album_levels, media_level
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
@@ -120,6 +122,37 @@ class AlbumsService:
         """What the album's rating is without a chosen one. Raises 404 not_found."""
         with self._database.session() as session:
             return _rating_names(session).get(media_level(session, _album(session, tag).id))
+
+    def rating_after_merge(self, old_tag: str, new_tag: str) -> str | None:
+        """That of the new album once the old one is merged into it, which is tried and taken back. Raises 404
+        not_found."""
+        with self._database.session() as session:
+            old, new = _album(session, old_tag), _album(session, new_tag)
+            merge_albums(session, old.id, new.id)
+            rating = _rating_names(session).get(album_level(session, new.id))
+            session.rollback()
+            return rating
+
+    def keep_both(self, tag: str, other_tag: str) -> None:
+        """They are two albums, though they look the same: until one of them is merged or deleted. Raises 404
+        not_found."""
+        with self._database.session() as session:
+            first_id, second_id = sorted([_album(session, tag).id, _album(session, other_tag).id])
+            pair = sqlite_insert(album_distinct).values(first_id=first_id, second_id=second_id)
+            session.execute(pair.on_conflict_do_nothing())
+            session.commit()
+
+    def kept_pairs(self) -> set[frozenset[str]]:
+        """The two album: tags of each keep_both()"""
+        first, second = aliased(Album), aliased(Album)
+        pairs = (
+            select(first.tag, second.tag)
+            .select_from(album_distinct)
+            .join(first, first.id == album_distinct.c.first_id)
+            .join(second, second.id == album_distinct.c.second_id)
+        )
+        with self._database.session() as session:
+            return {frozenset(pair) for pair in session.execute(pairs)}
 
     def create(
         self,

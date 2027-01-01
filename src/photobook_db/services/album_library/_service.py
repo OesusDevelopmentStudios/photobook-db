@@ -29,6 +29,7 @@ from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
     AUTHOR_NAMESPACE,
     CATEGORY_NAMESPACE,
+    RATING_NAMESPACE,
     TagName,
     TagsService,
     normalized_name_prefix,
@@ -63,6 +64,7 @@ class UserAlbum:
     details: AlbumDetails  # with the year of its oldest media among its tags; without authors hidden from the user
     media: AlbumMedia | None  # None: it is empty
     label: AlbumLabel = AlbumLabel()  # only what it needs beside its name, among the albums the user sees
+    looks_like: tuple[str, ...] = ()  # the album: tags of those with the same name that the label does not tell it from
 
     @property
     def authors(self) -> tuple[str, ...]:
@@ -116,7 +118,7 @@ class AlbumLibrary:
             if album_matches(condition, album.details, album.media.taken_from.date(), album.media.taken_to.date())
         ]
         descending = sort != AlbumSort.NAME if order is None else order == Order.DESC
-        return _labelled(sorted(found, key=_SORT_KEYS[sort], reverse=descending), albums)
+        return self._labelled(sorted(found, key=_SORT_KEYS[sort], reverse=descending), albums)
 
     def album(self, tag: str, restrictions: Restrictions) -> UserAlbum:
         """By the name of its album: tag, as typed. Raises 404 not_found, or 422 invalid_tag."""
@@ -126,7 +128,7 @@ class AlbumLibrary:
 
         other_tags = [one for one in self._albums.tags_of_name(album.details.name) if one != album.details.tag]
         others = [self._find(other, restrictions) for other in other_tags]
-        [labelled] = _labelled([album], [one for one in others if one is not None and one.media is not None])
+        [labelled] = self._labelled([album], [one for one in others if one is not None and one.media is not None])
         return labelled
 
     def create(
@@ -194,6 +196,35 @@ class AlbumLibrary:
         self._albums.change_many(names, rating, add_tags, remove_tags)
         return self._find_all(names, restrictions)
 
+    def merge(self, tag: str, other_tag: str, restrictions: Restrictions, user_id: int) -> UserAlbum:
+        """The other album's media go to the end of this one, also those the user cannot see, and the other album goes.
+        What is said about this one stays, with the other's tags added; of the chosen ratings the stricter one counts.
+        Raises 404 not_found, 422 validation_error for one album given twice, or 409 album_too_strict if the user would
+        not see it any more."""
+        kept, other = self._two_albums(tag, other_tag, restrictions)
+        rating = self._albums.rating_after_merge(other.name, kept.name)
+        if rating is not None and restrictions.is_tag_hidden(TagName(RATING_NAMESPACE, rating)):
+            detail = "Together they would be an album you may not see."
+            raise Problem(409, "album_too_strict", "These albums cannot be merged", detail)
+
+        self._tag_admin.rename_tag(other, str(kept), user_id)
+        return self.album(kept.name, restrictions)
+
+    def keep_both(self, tag: str, other_tag: str, restrictions: Restrictions) -> None:
+        """Neither looks_like the other any more, for everyone. Raises 404 not_found, or 422 validation_error for one
+        album given twice."""
+        one, other = self._two_albums(tag, other_tag, restrictions)
+        self._albums.keep_both(one.name, other.name)
+
+    def _two_albums(self, tag: str, other_tag: str, restrictions: Restrictions) -> tuple[TagName, TagName]:
+        one, other = (
+            TagName(ALBUM_NAMESPACE, self.album(text, restrictions).details.tag) for text in (tag, other_tag)
+        )
+        if one == other:
+            raise validation_error("body.other", "Another album")
+
+        return one, other
+
     def tag_counts(self, restrictions: Restrictions, prefix: str = "") -> list[AlbumTagCount]:
         """The tags of the albums the user sees that start with the prefix, which may include a namespace; the most
         used first."""
@@ -236,7 +267,29 @@ class AlbumLibrary:
             albums.append(_as_seen(details[tag], media, restrictions))
 
         listed = [_as_seen(details[tag], media, restrictions) for tag, media in seen_media.items() if tag in details]
-        return _labelled(albums, listed)
+        return self._labelled(albums, listed)
+
+    def _labelled(self, albums: list[UserAlbum], listed: Iterable[UserAlbum]) -> list[UserAlbum]:
+        """listed: those the user sees in the list of albums. No other counts: a label would tell of it."""
+        same_name: dict[str, list[UserAlbum]] = {}
+        for one in listed:
+            same_name.setdefault(one.details.name.casefold(), []).append(one)
+
+        kept_pairs = self._albums.kept_pairs()
+        labelled = []
+        for album in albums:
+            tag, own = album.details.tag, album.full_label
+            others = {
+                one.details.tag: one.full_label
+                for one in same_name.get(album.details.name.casefold(), ()) if one.details.tag != tag
+            }
+            looks_like = sorted(
+                other for other, label in others.items() if label == own and {tag, other} not in kept_pairs
+            )
+            label = needed_label(own, others.values())
+            labelled.append(replace(album, label=label, looks_like=tuple(looks_like)))
+
+        return labelled
 
     def _exists(self, tag: str) -> bool:
         return self._tags.tag_exists(TagName(ALBUM_NAMESPACE, tag))
@@ -355,23 +408,6 @@ def _as_seen(details: AlbumDetails, media: AlbumMedia | None, restrictions: Rest
         details = replace(details, tags=tuple(tags))
 
     return UserAlbum(details, media)
-
-
-def _labelled(albums: list[UserAlbum], listed: Iterable[UserAlbum]) -> list[UserAlbum]:
-    """listed: those the user sees in the list of albums. No other counts: a label would tell of it."""
-    same_name: dict[str, list[UserAlbum]] = {}
-    for one in listed:
-        same_name.setdefault(one.details.name.casefold(), []).append(one)
-
-    labelled = []
-    for album in albums:
-        others = [
-            one.full_label for one in same_name.get(album.details.name.casefold(), ())
-            if one.details.tag != album.details.tag
-        ]
-        labelled.append(replace(album, label=needed_label(album.full_label, others)))
-
-    return labelled
 
 
 def _is_author_hidden(name: str, restrictions: Restrictions) -> bool:

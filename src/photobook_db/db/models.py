@@ -413,6 +413,16 @@ album_author = Table(
 )
 
 
+# A user said these two are different, though they look the same
+album_distinct = Table(
+    "album_distinct",
+    Base.metadata,
+    Column("first_id", ForeignKey("album.id", ondelete="CASCADE"), primary_key=True),
+    Column("second_id", ForeignKey("album.id", ondelete="CASCADE"), primary_key=True, index=True),
+    CheckConstraint("first_id < second_id", name="order"),
+)
+
+
 # The album itself, whatever it is renamed to
 album_restriction = Table(
     "album_restriction",
