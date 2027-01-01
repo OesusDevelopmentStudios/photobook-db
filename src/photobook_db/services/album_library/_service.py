@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 OesusDevelopmentStudios
 
 from collections import Counter
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
@@ -14,6 +14,7 @@ from photobook_db.db import Database
 from photobook_db.db.models import NOT_DELETED, Album, Author, MediaItem, album_media, media_author
 from photobook_db.services.access import Restrictions
 from photobook_db.services.album_library._filter import album_matches, parse_album_query
+from photobook_db.services.album_library._labels import AlbumLabel, needed_label
 from photobook_db.services.albums import (
     AUTOMATIC_RATING,
     AlbumDetails,
@@ -27,6 +28,7 @@ from photobook_db.services.tag_admin import TagAdmin
 from photobook_db.services.tags import (
     ALBUM_NAMESPACE,
     AUTHOR_NAMESPACE,
+    CATEGORY_NAMESPACE,
     TagName,
     TagsService,
     normalized_name_prefix,
@@ -60,6 +62,7 @@ class AlbumMedia:
 class UserAlbum:
     details: AlbumDetails  # with the year of its oldest media among its tags; without authors hidden from the user
     media: AlbumMedia | None  # None: it is empty
+    label: AlbumLabel = AlbumLabel()  # only what it needs beside its name, among the albums the user sees
 
     @property
     def authors(self) -> tuple[str, ...]:
@@ -68,6 +71,12 @@ class UserAlbum:
             return self.details.chosen_authors
 
         return () if self.media is None else self.media.authors
+
+    @property
+    def full_label(self) -> AlbumLabel:
+        """Without regard to other albums"""
+        category = next((tag.name for tag in self.details.tags if tag.namespace == CATEGORY_NAMESPACE), None)
+        return AlbumLabel(self.authors, None if self.media is None else self.media.taken_from.year, category)
 
 
 @dataclass(frozen=True)
@@ -107,7 +116,7 @@ class AlbumLibrary:
             if album_matches(condition, album.details, album.media.taken_from.date(), album.media.taken_to.date())
         ]
         descending = sort != AlbumSort.NAME if order is None else order == Order.DESC
-        return sorted(found, key=_SORT_KEYS[sort], reverse=descending)
+        return _labelled(sorted(found, key=_SORT_KEYS[sort], reverse=descending), albums)
 
     def album(self, tag: str, restrictions: Restrictions) -> UserAlbum:
         """By the name of its album: tag, as typed. Raises 404 not_found, or 422 invalid_tag."""
@@ -115,7 +124,10 @@ class AlbumLibrary:
         if album is None:
             raise Problem(404, "not_found", "Album not found")
 
-        return album
+        other_tags = [one for one in self._albums.tags_of_name(album.details.name) if one != album.details.tag]
+        others = [self._find(other, restrictions) for other in other_tags]
+        [labelled] = _labelled([album], [one for one in others if one is not None and one.media is not None])
+        return labelled
 
     def create(
         self,
@@ -223,7 +235,8 @@ class AlbumLibrary:
 
             albums.append(_as_seen(details[tag], media, restrictions))
 
-        return albums
+        listed = [_as_seen(details[tag], media, restrictions) for tag, media in seen_media.items() if tag in details]
+        return _labelled(albums, listed)
 
     def _exists(self, tag: str) -> bool:
         return self._tags.tag_exists(TagName(ALBUM_NAMESPACE, tag))
@@ -342,6 +355,23 @@ def _as_seen(details: AlbumDetails, media: AlbumMedia | None, restrictions: Rest
         details = replace(details, tags=tuple(tags))
 
     return UserAlbum(details, media)
+
+
+def _labelled(albums: list[UserAlbum], listed: Iterable[UserAlbum]) -> list[UserAlbum]:
+    """listed: those the user sees in the list of albums. No other counts: a label would tell of it."""
+    same_name: dict[str, list[UserAlbum]] = {}
+    for one in listed:
+        same_name.setdefault(one.details.name.casefold(), []).append(one)
+
+    labelled = []
+    for album in albums:
+        others = [
+            one.full_label for one in same_name.get(album.details.name.casefold(), ())
+            if one.details.tag != album.details.tag
+        ]
+        labelled.append(replace(album, label=needed_label(album.full_label, others)))
+
+    return labelled
 
 
 def _is_author_hidden(name: str, restrictions: Restrictions) -> bool:

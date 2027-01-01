@@ -3,6 +3,7 @@
 
 """The albums as one user knows them: those they see, with what they see in them, to find, make and change."""
 
+from photobook_db.services.album_library._labels import AlbumLabel
 from photobook_db.services.album_library._service import (
     AlbumLibrary,
     AlbumMedia,
@@ -12,6 +13,7 @@ from photobook_db.services.album_library._service import (
 )
 
 __all__ = [
+    "AlbumLabel",
     "AlbumLibrary",
     "AlbumMedia",
     "AlbumSort",

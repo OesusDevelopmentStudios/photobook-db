@@ -6,7 +6,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import Select, delete, insert, select
+from sqlalchemy import Select, delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -110,6 +110,11 @@ class AlbumsService:
                 )
                 for album in session.scalars(select(Album))
             }
+
+    def tags_of_name(self, name: str) -> list[str]:
+        """The album: tags of all albums called that, in any case"""
+        with self._database.session() as session:
+            return list(session.scalars(select(Album.tag).where(func.casefold(Album.name) == name.casefold())))
 
     def media_rating(self, tag: str) -> str | None:
         """What the album's rating is without a chosen one. Raises 404 not_found."""
